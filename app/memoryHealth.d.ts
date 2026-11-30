@@ -12,6 +12,9 @@ export type Issue = {
 export type LineGroup = { rel: string; line: number; targets: string[] };
 export type CategoryCount = { id: HealthCategory | 'left'; label: string; count: number };
 export const CATEGORIES: { id: HealthCategory; label: string }[];
+export const RULE_TYPE: 'rule:';
+export function typeOptions(findings?: { ruleId: string; rule: string }[]): [string, string][];
+export function pickedTypes(picked?: string[]): { any: boolean; links: HealthCategory[]; rules: string[]; issues: boolean; finding: (f: { ruleId: string }) => boolean };
 export const LEFT_LABEL: string;
 export function categoryOf(m: MissingLink): HealthCategory;
 export function topFolder(sources: string[]): { folder: string; count: number } | null;

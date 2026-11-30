@@ -28,6 +28,23 @@ export const CATEGORIES = [
   { id: 'elsewhere', label: 'Not a note' },
 ];
 export const LEFT_LABEL = 'Dismissed';
+// the Type filter in Memory health: the link categories, then one entry per review rule that has findings, as
+// rule:<rule id>. Findings list in one flat list, and this filter is the only way to narrow them by rule
+export const RULE_TYPE = 'rule:';
+export function typeOptions(findings = []) {
+  const rules = new Map();
+  for (const f of findings) if (f?.ruleId && !rules.has(f.ruleId)) rules.set(f.ruleId, f.rule || f.ruleId);
+  const byRule = [...rules].sort((a, b) => a[1].localeCompare(b[1])).map(([id, label]) => [`${RULE_TYPE}${id}`, label]);
+  return [...CATEGORIES.map((c) => [c.id, c.label]), ...byRule];
+}
+// the picked types as link categories and rule ids. With nothing picked every row shows; with only rules picked no
+// link issue does, and with only link categories picked no finding does
+export function pickedTypes(picked = []) {
+  const links = picked.filter((t) => !t.startsWith(RULE_TYPE));
+  const rules = picked.filter((t) => t.startsWith(RULE_TYPE)).map((t) => t.slice(RULE_TYPE.length));
+  const any = picked.length > 0;
+  return { any, links, rules, issues: !any || links.length > 0, finding: (f) => !any || rules.includes(f.ruleId) };
+}
 
 const OUTSIDE_RE = /^(\.\.\/|\/)|(^|\/)\.claude\//;
 const CATEGORY_OF = { alias: 'alias', relink: 'similar', create: 'missing', unlink: 'unlink', leave: 'outside' };

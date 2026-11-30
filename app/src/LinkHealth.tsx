@@ -3,7 +3,7 @@ import { batchSummary } from './batchSummary';
 import type { MissingLink } from './quorum';
 // every Quorum agent row shows the blue mark; review state shows through the badges and counts
 import markReview from '../assets/quorum-mark.png';
-import { CATEGORIES, HEALTH_SORTS, categoryCounts, countsLine, healthList, issueMeta, type HealthCategory, type HealthSort, type Issue } from '../memoryHealth.js';
+import { HEALTH_SORTS, categoryCounts, countsLine, healthList, issueMeta, pickedTypes, typeOptions, type HealthSort, type Issue } from '../memoryHealth.js';
 import { IconArchive, IconCheck, IconChevron, IconClose, IconReset, IconStop } from './icons';
 import { batchCancelled, lastFailures } from '../fixFailures.js';
 import { FixError } from './FixError';
@@ -75,7 +75,8 @@ export function LinkHealth({ focus, isLive, onReview, onClose, onChanged }: {
   const [items, setItems] = useState<MissingLink[] | null>(null);
   const [tab, setTab] = useState<Tab>('all');
   const [review, setReview] = useState(false);
-  const [cats, setCats] = useState<HealthCategory[]>([]);
+  // the Type filter's picks: link categories and review rules (memoryHealth.js typeOptions)
+  const [cats, setCats] = useState<string[]>([]);
   const [sort, setSort] = useState<HealthSort>('links');
   const [q, setQ] = useState('');
   const [searching, setSearching] = useState(false);
@@ -145,7 +146,8 @@ export function LinkHealth({ focus, isLive, onReview, onClose, onChanged }: {
   // an issue being fixed keeps its row and place, loading, until its run ends; then the run lists under Accepted
   // a batch is live for each link issue in it
   const liveRuns = new Map(runs.filter((r) => r.status === 'queued' || r.status === 'running').flatMap((r) => (r.kind === 'batch' ? (r.items ?? []).filter((i) => i.kind === 'link').map((i) => [i.key, r] as const) : [[r.key, r] as const])));
-  const open = healthList(all, { tab: 'open', categories: cats, q, sort, left });
+  const types = pickedTypes(cats);
+  const open = types.issues ? healthList(all, { tab: 'open', categories: types.links, q, sort, left }) : [];
   const openKeys = new Set(all.map((i) => i.target.toLowerCase()));
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
   // a fix that failed lists no row of its own while its issues are back in Needs review: they read as not yet approved
@@ -161,7 +163,7 @@ export function LinkHealth({ focus, isLive, onReview, onClose, onChanged }: {
   // Needs review keeps only the items
   const lively: Entry[] = [...open.map((issue) => ({ issue })), ...showing.map((run) => ({ run }))];
   const entries: Entry[] = gate.checking ? [] : tab === 'archived'
-    ? [...shelved.map((run) => ({ run })), ...healthList(all, { tab: 'left', categories: cats, q, sort, left }).map((issue) => ({ issue }))]
+    ? [...shelved.map((run) => ({ run })), ...(types.issues ? healthList(all, { tab: 'left', categories: types.links, q, sort, left }) : []).map((issue) => ({ issue }))]
     : review ? open.map((issue) => ({ issue })).filter((e) => tab !== 'unread' || unreadOf(e))
       : tab === 'unread' ? lively.filter(unreadOf) : lively;
   const unreadN = lively.filter(unreadOf).length;
@@ -197,8 +199,8 @@ export function LinkHealth({ focus, isLive, onReview, onClose, onChanged }: {
     await after(failed.length ? failed[0].error : r.review!.kind === 'past-fix' ? (v === 'approve' ? 'Approved the corrective fix' : 'Kept the fix') : v === 'approve' ? 'Stopped flagging them' : 'Archived it');
   };
   const archiveOther = async (r: FeedRow, on: boolean) => { await window.quorum.activityArchive([{ id: r.id }], on).catch(() => 0); await after(on ? 'Archived it' : 'Moved back to review'); };
-  // findings show under All, Needs review and Archived, and only when no link type filter is on
-  const findingsShown = !cats.length && tab !== 'unread' && !gate.checking && findings.some((f) => f.archived === (tab === 'archived'));
+  // findings show under All, Needs review and Archived, narrowed by the rules picked in the Type filter
+  const findingsShown = tab !== 'unread' && !gate.checking && findings.some((f) => f.archived === (tab === 'archived') && types.finding(f));
   // a fix writes the linking notes or the matched note, so it waits while a run is writing any of them
   const locked = (i: Issue) => [...i.sources, ...(i.candidate ? [i.candidate.rel] : [])].some(isLive);
 
@@ -267,7 +269,8 @@ export function LinkHealth({ focus, isLive, onReview, onClose, onChanged }: {
   const markRead = async (ids: string[]) => { await window.quorum.activityMark(ids.map((id) => ({ id, abs: "" })), false).catch(() => 0); load(); window.dispatchEvent(new Event(CHANGED)); };
   const toggle = (k: string) => setBulk((s) => toggleOne(k, s, pageIds));
   const clear = () => setBulk(NO_SELECTION);
-  const catLabel = Object.fromEntries(CATEGORIES.map((c) => [c.id, c.label])) as Record<HealthCategory, string>;
+  const typeList = typeOptions(findings);
+  const catLabel: Record<string, string> = Object.fromEntries(typeList);
 
   // View opens the note on its issue with the drawer open; a click on the row or the chevron folds the write-up open
   const [unfolded, setUnfolded] = useState<Set<string>>(new Set());
@@ -369,13 +372,13 @@ export function LinkHealth({ focus, isLive, onReview, onClose, onChanged }: {
         </button>
         <span className="nf-fill" />
         <SearchButton open={searching || !!q} label="Search Memory health" onToggle={() => { if (searching || q) { setQ(''); setSearching(false); } else { setSearching(true); window.setTimeout(() => searchRef.current?.focus(), 60); } }} />
-        <PickMenu label="Type" count={cats.length} multi options={CATEGORIES.map((c) => [c.id, c.label] as [HealthCategory, string])} picked={cats} onPick={(c) => setCats(cats.includes(c) ? cats.filter((x) => x !== c) : [...cats, c])} />
+        <PickMenu label="Type" count={cats.length} multi options={typeList} picked={cats} onPick={(c) => setCats(cats.includes(c) ? cats.filter((x) => x !== c) : [...cats, c])} />
         <PickMenu label={HEALTH_SORTS.find(([id]) => id === sort)?.[1] ?? 'Sort'} options={HEALTH_SORTS} picked={[sort]} onPick={(v) => setSort(v)} />
       </div>
       <SearchField open={searching || !!q} inputRef={searchRef} value={q} placeholder="Search Memory health" onChange={setQ} onClose={() => { setQ(''); setSearching(false); }} />
       {cats.length > 0 && (
         <div className="nf-chips" aria-label="Type filters">
-          {cats.map((c) => <span key={c} className="filter on nf-chip">{catLabel[c]}<button className="filter-x" aria-label={`Remove ${catLabel[c]}`} onClick={() => setCats(cats.filter((x) => x !== c))}>×</button></span>)}
+          {cats.map((c) => <span key={c} className="filter on nf-chip">{catLabel[c] ?? c}<button className="filter-x" aria-label={`Remove ${catLabel[c] ?? c}`} onClick={() => setCats(cats.filter((x) => x !== c))}>×</button></span>)}
           {cats.length > 1 && <button className="text-btn" onClick={() => setCats([])}>Clear all</button>}
         </div>
       )}
@@ -408,7 +411,7 @@ export function LinkHealth({ focus, isLive, onReview, onClose, onChanged }: {
           onOpenFile={(abs) => window.dispatchEvent(new CustomEvent('quorum:open-memory', { detail: abs }))} onMark={(unread) => { window.quorum.activityMark([{ id: r.id, abs: r.target.abs }], unread).catch(() => 0).then(() => load()); }}
           onDecide={(v) => decideOther(r, v)} onArchive={(on) => archiveOther(r, on)} />
       ))}</div>}
-      {findingsShown && <MemoryFindings findings={findings} drafts={drafts} archived={tab === 'archived'} q={q} unread={marks.unread} onArchive={archiveFindings} onApprove={approveFinding} onRead={markRead} />}
+      {findingsShown && <MemoryFindings findings={findings.filter(types.finding)} drafts={drafts} archived={tab === 'archived'} q={q} unread={marks.unread} onArchive={archiveFindings} onApprove={approveFinding} onRead={markRead} />}
       {!entries.length && !findingsShown && !othersShown.length && <div className="nf-empty"><p>{empty}</p></div>}
       {plan && <BulkPlan ids={plan.ids} onClose={() => setPlan(null)} onApplied={() => { clear(); load(); onChanged(); window.dispatchEvent(new Event(CHANGED)); }} />}
     </div>
