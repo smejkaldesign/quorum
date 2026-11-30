@@ -16,9 +16,11 @@ import { keeperHome, learnedFileIn, learnedLines } from './learned.mjs';
 import { MEMORY_TOOLS, memoryTool } from './memoryTools.mjs';
 import { untrusted } from './untrusted.mjs';
 import { meetingIndex, sameMeeting } from './sameMeeting.mjs';
+import { devBlocked } from '../devGuard.js';
 
 // a development copy of the app keeps its data in Quorum Dev (app/edition.js); QUORUM_ENV=development reads that folder
-const HOME = path.join(homedir(), 'Library/Application Support', process.env.QUORUM_ENV === 'development' ? 'Quorum Dev' : 'Quorum');
+const DEV = process.env.QUORUM_ENV === 'development';
+const HOME = path.join(homedir(), 'Library/Application Support', DEV ? 'Quorum Dev' : 'Quorum');
 const readJson = (f, fallback) => { try { return JSON.parse(readFileSync(f, 'utf8')); } catch { return fallback; } };
 const settings = () => readJson(path.join(HOME, 'settings.json'), {});
 // which agent is reading: the MCP client's name once it introduces itself, else the CLI
@@ -27,6 +29,8 @@ const logView = (file, bytes) => { try { appendFileSync(path.join(HOME, 'views.j
 
 function vault() {
   const s = settings();
+  // a development copy leaves the installed app's folders alone (devGuard.js)
+  if (devBlocked(s.brainRoot, { development: DEV }) || devBlocked(s.vaultPath, { development: DEV })) return null;
   if (s.vaultPath && existsSync(s.vaultPath)) return s.vaultPath;
   const root = s.brainRoot;
   if (!root || !existsSync(root)) return null;
@@ -36,7 +40,7 @@ function vault() {
 
 function meetingsDir() {
   const s = settings();
-  if (s.meetingsDir && existsSync(s.meetingsDir)) return s.meetingsDir;
+  if (s.meetingsDir && existsSync(s.meetingsDir) && !devBlocked(s.meetingsDir, { development: DEV })) return s.meetingsDir;
   const v = vault();
   if (!v) return null;
   const d = readdirSync(v).find((n) => /meetings?$/i.test(n.replace(/^\d+[-_ ]*/, '')) && statSync(path.join(v, n)).isDirectory());

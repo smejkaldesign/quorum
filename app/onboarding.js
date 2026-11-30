@@ -35,7 +35,8 @@ export function createVault(dir, name = 'My memory') {
 
 export const defaultVaultDir = () => path.join(homedir(), 'Documents', 'Quorum');
 
-export function registerOnboarding({ ipcMain, settings, saveSettings, inspectBrain, connect, systemPreferences, shell, helperAsk, axTrusted, pickDir, claudeStatus, modelStatus, log, hadSettings = false, runText = null, hasModel = () => false, owner = () => '', about = () => '' }) {
+// refuse: why a folder may not be used (the development copy and the installed app's folders, devGuard.js), or null
+export function registerOnboarding({ ipcMain, settings, saveSettings, inspectBrain, connect, refuse = () => null, systemPreferences, shell, helperAsk, axTrusted, pickDir, claudeStatus, modelStatus, log, hadSettings = false, runText = null, hasModel = () => false, owner = () => '', about = () => '' }) {
   // an install that already has settings is not a first run; mark it so the flag stays stable
   if (hadSettings && !settings.onboarded) { settings.onboarded = 'existing'; saveSettings(); }
   const within = (ms, p, fallback) => Promise.race([p, new Promise((r) => setTimeout(() => r(fallback), ms))]);
@@ -61,6 +62,9 @@ export function registerOnboarding({ ipcMain, settings, saveSettings, inspectBra
   // with interview answers the folder is shaped around the person (starter.js); without them it is the plain starter
   ipcMain.handle('onboarding-create-vault', (_e, dir, name, answers = null) => {
     const target = String(dir || defaultVaultDir());
+    // before any file is written
+    const no = refuse(target);
+    if (no) throw new Error(no);
     const title = String(name || 'My memory');
     if (answers && typeof answers === 'object') {
       const p = plan({ name: title, answers });
@@ -96,9 +100,11 @@ export function registerOnboarding({ ipcMain, settings, saveSettings, inspectBra
     return suggesting;
   });
   // the saved answers of a Quorum-built folder, and the interview again on the connected folder
-  ipcMain.handle('setup-read', () => (settings.brainRoot ? readSetup(settings.brainRoot) : null));
+  ipcMain.handle('setup-read', () => (settings.brainRoot && !refuse(settings.brainRoot) ? readSetup(settings.brainRoot) : null));
   ipcMain.handle('setup-rerun', (_e, answers) => {
     if (!settings.brainRoot || !existsSync(settings.brainRoot)) throw new Error('No memory system is connected');
+    const no = refuse(settings.brainRoot) ?? (settings.vaultPath ? refuse(settings.vaultPath) : null);
+    if (no) throw new Error(no);
     const prev = readSetup(settings.brainRoot);
     const name = prev?.name || savedBrain(settings)?.name || 'My memory';
     const r = rerunSetup(settings.brainRoot, { name, answers: answers ?? {} });

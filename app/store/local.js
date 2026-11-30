@@ -6,6 +6,7 @@ import path from 'node:path';
 import { writeAtomic } from '../relink.js';
 import { readFrontmatter, setFrontmatterKey } from '../frontmatter.js';
 import { DATA_DIR, isDevelopment } from '../edition.js';
+import { devBlocked } from '../devGuard.js';
 
 // DATA_DIR is ~/Library/Application Support/Quorum, or Quorum Dev for a development copy (edition.js)
 const SESSIONS = path.join(DATA_DIR, 'sessions');
@@ -57,7 +58,7 @@ export const notes = {
 const KNOWN_APPS = { granola: 'Granola' };
 // the folder your meeting notes live in: your pick, else the vault's existing meetings folder; Quorum saves into it directly, and `source:` in each note says which app made it
 function meetingsDir(vault) {
-  if (settingsData.meetingsDir && existsSync(settingsData.meetingsDir)) return settingsData.meetingsDir;
+  if (settingsData.meetingsDir && existsSync(settingsData.meetingsDir) && !devBlocked(settingsData.meetingsDir, { development: isDevelopment })) return settingsData.meetingsDir;
   if (!vault) return null;
   try {
     const d = readdirSync(vault).find((n) => /meetings?$/i.test(n.replace(/^\d+[-_ ]*/, '')) && statSync(path.join(vault, n)).isDirectory());
@@ -72,7 +73,7 @@ function meetingSources(vault) {
   const hidden = new Set(settingsData.meetingHidden ?? []);
   let subs = [];
   try { subs = root ? readdirSync(root, { withFileTypes: true }).filter((d) => d.isDirectory() && !d.name.startsWith('.') && d.name !== 'quorum').map((d) => path.join(root, d.name)) : []; } catch {}
-  const manual = (settingsData.meetingSources ?? []).filter((p) => existsSync(p) && !subs.includes(p) && p !== root);
+  const manual = (settingsData.meetingSources ?? []).filter((p) => existsSync(p) && !subs.includes(p) && p !== root && !devBlocked(p, { development: isDevelopment }));
   return [...subs.map((p) => ({ path: p, manual: false })), ...manual.map((p) => ({ path: p, manual: true }))]
     .filter((s) => !hidden.has(s.path))
     .map((s) => {

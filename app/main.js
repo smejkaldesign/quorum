@@ -22,6 +22,7 @@ import { addAlias, linkSources, relinkMoved, retargetLinks, rewriteLinks, unlink
 import store from './store/index.js';
 import { registerSources } from './sources/index.js';
 import { DATA_DIR, EDITION, ENV, loadEE, isDevelopment } from './edition.js';
+import { devBlocked, devBlockedText } from './devGuard.js';
 import { createGoogleCalendar, mergeEvents, repoRoot } from './sources/gcal.js';
 import { createTokenStore } from './sources/tokens.js';
 import { connectAccount, createAccounts, oauthClients } from './sources/accounts.js';
@@ -269,7 +270,8 @@ app.setPath('sessionData', DATA_DIR);
 // and this one exits here, before any start-up work and without the will-quit save that would overwrite the running
 // copy's state file
 if (!app.requestSingleInstanceLock()) process.exit(0);
-const installedCopyRunning = () => { try { return execFileSync('/usr/bin/pgrep', ['-f', '/Applications/Quorum.app/Contents/MacOS/Quorum'], { encoding: 'utf8' }).trim().length > 0; } catch { return false; } };
+// the installed app wherever it sits (/Applications, ~/Applications); the development copy runs as Quorum Dev.app
+const installedCopyRunning = () => { try { return execFileSync('/usr/bin/pgrep', ['-f', 'Quorum.app/Contents/MacOS/Quorum'], { encoding: 'utf8' }).trim().length > 0; } catch { return false; } };
 const autoListenAllowed = () => { if (isDevelopment && installedCopyRunning()) { log('auto-listen left to the installed Quorum, which is running'); return false; } return true; };
 // the packaged app carries its own audio helper; in development it comes straight from the Swift build
 const HELPER = app.isPackaged ? path.join(process.resourcesPath, 'QuorumHelper') : path.resolve(here, '../helper/.build/debug/QuorumHelper');
@@ -982,9 +984,23 @@ async function runSummary() {
   } finally { summaryBusy = false; toUI('summary', { state: meeting.summary, at: Date.now(), thinking: false }); }
 }
 
+// the development copy leaves the installed app's folders alone (devGuard.js): a saved folder the installed app uses
+// reads as no folder, and the saved settings stay as they are
+let blockedNoted = null;
+const devTaken = (folder) => devBlocked(folder, { development: isDevelopment });
 function brain() {
   // the saved folders as they are: every reader (Reveal, Set up again, agent runs, the instructions file) uses this root
-  return settings.brainRoot && existsSync(settings.brainRoot) ? { ...savedBrain(settings), made: settings.brainMade ?? null } : null;
+  if (!settings.brainRoot || !existsSync(settings.brainRoot)) return null;
+  const taken = devTaken(settings.brainRoot) ?? devTaken(settings.vaultPath);
+  if (taken) { if (blockedNoted !== taken) { blockedNoted = taken; log('dev guard: the installed Quorum uses', taken, '; this copy reads no memory folder'); } return null; }
+  return { ...savedBrain(settings), made: settings.brainMade ?? null };
+}
+// a folder picked in the development copy that the installed app uses: the person is told why, and nothing is saved
+async function refuseTaken(folder) {
+  const taken = devTaken(folder);
+  if (!taken) return false;
+  await dialog.showMessageBox(win, { type: 'info', buttons: ['OK'], message: 'This folder belongs to the installed Quorum', detail: devBlockedText(taken) });
+  return true;
 }
 
 // the folder your meeting notes live in: your pick, else the vault's existing meetings folder; Quorum saves into it directly, and `source:` in each note says which app made it
@@ -1244,6 +1260,8 @@ function onMeeting({ active, app: source, provider: id }) {
   }
   if (active && !meeting.armed) {
     if (settings.autoListen && autoListenAllowed()) startListening('auto-listen');
+    // the installed Quorum, when it runs, asks about the call; the development copy stays quiet beside it
+    else if (isDevelopment && installedCopyRunning()) log('call prompt left to the installed Quorum, which is running');
     else refreshGuard().then(() => (namedHere() ? blockCall('name') : shouldBlock(lastInfo.names) ? blockCall() : showPopup('detected')));
   }
   if (!active) {
@@ -1396,7 +1414,8 @@ const CLI = app.isPackaged ? path.join(process.resourcesPath, 'cli/quorum.mjs') 
 const RUNTIME = process.execPath;
 const RUNTIME_ENV = { ELECTRON_RUN_AS_NODE: '1', ...(isDevelopment ? { QUORUM_ENV: 'development' } : {}) };
 // Claude Code, Codex and the quorum command, set up and read back through agentLink.js
-const agents = createAgentLink({ runtime: RUNTIME, cli: CLI, env: RUNTIME_ENV });
+// the development copy goes by quorum-dev in Claude Code, Codex and Terminal, beside the installed app's quorum
+const agents = createAgentLink({ runtime: RUNTIME, cli: CLI, env: RUNTIME_ENV, name: isDevelopment ? 'quorum-dev' : 'quorum' });
 ipcMain.handle('mcp-status', async () => ({ added: (await agents.claude.status()).added, node: RUNTIME, cli: CLI, command: agents.mcpCommand }));
 // the provider MCP servers the person's agent already has, per connector (connectors/mcpOverlap.js). Read only. The
 // config files are read again on refresh (the Connections page asks on open and focus); `claude mcp list` runs once
@@ -1738,13 +1757,12 @@ function noteHead(file) {
 }
 function meetingIndex() {
   const root = meetingsDir();
-  if (!root) return [];
-  const vault = brain()?.vault ?? root;
+  const vault = brain()?.vault ?? root ?? DATA_DIR;
   const out = [], seen = new Set();
   // notes saved before the quorum subfolder existed still sit at the top level
-  const dirs = [{ path: quorumNotesDir(), key: 'quorum' }, { path: root, key: 'quorum' }, ...meetingSources()];
+  const dirs = [...(root ? [{ path: quorumNotesDir(), key: 'quorum' }, { path: root, key: 'quorum' }, ...meetingSources()] : []), { path: UNFILED, key: 'quorum' }];
   for (const { path: dir, key: folder } of dirs) {
-    if (!existsSync(dir)) continue;
+    if (!dir || !existsSync(dir)) continue;
     const app = noteLink(path.join(dir, 'index.md')).app;
     for (const f of store.notes.list(dir)) {
       const file = path.join(dir, f);
@@ -1864,7 +1882,10 @@ async function matchMeetingApps() {
 // the in-app reader only opens notes inside the connected Agent OS's meetings folder
 // the folders it reads from cost a vault scan to find, so a caller checking many files finds them once (meetingRoots)
 // and checks each file with meetingFileIn
-const meetingRoots = () => { const root = meetingsDir(); return root ? [root, ...meetingSources().map((s) => s.path)] : []; };
+// where a note goes when no memory folder is connected (or the development copy's is the installed app's): Quorum's own
+// data folder, never a guessed path in someone's vault
+const UNFILED = path.join(DATA_DIR, 'notes');
+const meetingRoots = () => { const root = meetingsDir(); return [...(root ? [root, ...meetingSources().map((s) => s.path)] : []), UNFILED]; };
 const meetingFileIn = (roots, file) => {
   const abs = path.resolve(String(file));
   return roots.some((r) => abs.startsWith(r + path.sep)) && abs.endsWith('.md') && existsFor(abs) ? abs : null;
@@ -5376,6 +5397,7 @@ ipcMain.handle('meeting-source-add', async () => {
   const r = await dialog.showOpenDialog(win, { title: 'Add meeting notes', message: 'Choose a folder of meeting notes from another app.', properties: ['openDirectory'], defaultPath: meetingsDir() ?? brain()?.vault, buttonLabel: 'Add folder' });
   const dir = r.filePaths?.[0];
   if (r.canceled || !dir || dir === meetingsDir()) return false;
+  if (await refuseTaken(dir)) return false;
   settings.meetingHidden = (settings.meetingHidden ?? []).filter((p) => p !== dir);
   if (path.dirname(dir) !== meetingsDir()) settings.meetingSources = [...new Set([...(settings.meetingSources ?? []), dir])];
   saveSettings();
@@ -5401,6 +5423,7 @@ ipcMain.handle('never-list-template', async () => {
 ipcMain.handle('pick-meetings-dir', async () => {
   const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'], defaultPath: meetingsDir() ?? brain()?.vault, buttonLabel: 'Use folder' });
   if (r.canceled || !r.filePaths[0]) return null;
+  if (await refuseTaken(r.filePaths[0])) return null;
   settings.meetingsDir = r.filePaths[0];
   saveSettings();
   brainChanged();
@@ -5408,9 +5431,9 @@ ipcMain.handle('pick-meetings-dir', async () => {
 });
 // the first-run wizard shares the connect step with Settings, so both end up in the same state
 // a connect starts the guardrails review of the folder in the background; the Guardrails page shows it when it lands
-const connectBrain = (b) => { Object.assign(settings, { brainRoot: b.root, vaultPath: b.vault, brainMade: null }); store.settings.save(); log('connected Agent OS', b.root); suggester.reset(); openIndex(); guardrails.scan().then(() => vindex?.rebuild()).catch(() => {}); brainChanged(); return b; };
+const connectBrain = (b) => { const taken = devTaken(b.root) ?? devTaken(b.vault); if (taken) throw new Error(devBlockedText(taken)); Object.assign(settings, { brainRoot: b.root, vaultPath: b.vault, brainMade: null }); store.settings.save(); log('connected Agent OS', b.root); suggester.reset(); openIndex(); guardrails.scan().then(() => vindex?.rebuild()).catch(() => {}); brainChanged(); return b; };
 registerOnboarding({
-  ipcMain, settings, saveSettings, inspectBrain, connect: connectBrain, systemPreferences, shell, helperAsk: (cmd) => calAsk({ cmd }), claudeStatus, modelStatus: () => modelStatus(null), log, hadSettings: store.settings.existed,
+  ipcMain, settings, saveSettings, inspectBrain, connect: connectBrain, refuse: (dir) => { const t = devTaken(dir); return t ? devBlockedText(t) : null; }, systemPreferences, shell, helperAsk: (cmd) => calAsk({ cmd }), claudeStatus, modelStatus: () => modelStatus(null), log, hadSettings: store.settings.existed,
   runText: (prompt, system) => runClaude(prompt, system, 'haiku', { cwd: homedir() }), hasModel: () => modelSource() !== 'none', owner: () => OWNER, about: aboutMe,
   axTrusted: () => new Promise((resolve) => { const w = (evt) => resolve(evt.trusted); axWaiters.push(w); helperSend({ cmd: 'axStatus', prompt: false }); setTimeout(() => { const i = axWaiters.indexOf(w); if (i >= 0) axWaiters.splice(i, 1); resolve(lastAx?.trusted ?? null); }, 2500); }),
   pickDir: async () => {
@@ -5441,6 +5464,7 @@ ipcMain.handle('connect-brain', async () => {
     properties: ['openDirectory'],
   });
   if (r.canceled || !r.filePaths[0]) return brain();
+  if (await refuseTaken(r.filePaths[0])) return brain();
   const b = inspectBrain(r.filePaths[0]);
   const q = connectQuestion(b, r.filePaths[0], tilde);
   if (!q) return connectBrain(b);
@@ -5457,6 +5481,7 @@ async function pickNotesFolder(root) {
   const r = await dialog.showOpenDialog(win, { title: 'Choose your notes folder', defaultPath: root || homedir(), properties: ['openDirectory'], buttonLabel: 'Use folder' });
   if (r.canceled || !r.filePaths[0]) return brain();
   const picked = r.filePaths[0];
+  if (await refuseTaken(picked)) return brain();
   const rel = path.relative(root, picked);
   if (rel.startsWith('..') || path.isAbsolute(rel)) {
     const ok = await dialog.showMessageBox(win, {
@@ -5758,8 +5783,8 @@ function stopRecordingForRenderer(why) {
 
 // New note: a note you write in the window, saved where recorded notes go and with the same frontmatter. A save names
 // the hash it read, and a file changed on disk since then is left alone and reported as a conflict
-const handNoteDir = () => quorumNotesDir() ?? path.join(suggester.vault(), '08-meetings', 'quorum');
-const handNoteRef = (abs, text) => ({ file: abs, hash: hashText(text), rel: path.relative(path.dirname(suggester.vault()), abs), frontmatter: splitNote(text).fm, ...noteLink(abs) });
+const handNoteDir = () => quorumNotesDir() ?? UNFILED;
+const handNoteRef = (abs, text) => ({ file: abs, hash: hashText(text), rel: noteRel(abs), frontmatter: splitNote(text).fm, ...noteLink(abs) });
 ipcMain.handle('hand-note-open', (_e, file) => {
   const abs = meetingFile(file);
   if (!abs) return null;
@@ -5874,7 +5899,7 @@ async function nameUntitled(abs, chat = null) {
 }
 function saveNotes(payload) {
   const notes = { ...meeting.notes, ...payload.notes };
-  const dir = quorumNotesDir() ?? path.join(suggester.vault(), '08-meetings', 'quorum');
+  const dir = quorumNotesDir() ?? UNFILED;
   const date = localIso(meeting.startedAt || new Date()).slice(0, 10);
   const file = path.join(dir, noteFileName({ date, title: notes.title, id: meeting.id }));
   // a speaker correction made after saving rewrites the same file from the turns
@@ -5890,8 +5915,10 @@ function saveNotes(payload) {
   keeper.schedule('note');
   // the call's chat now hangs off the saved note
   for (const c of allChats()) if (c.meetingId === meeting.id) writeChat({ ...c, meetingFile: file, meetingTitle: notes.title });
-  return { file, rel: path.relative(path.dirname(suggester.vault()), file), ...noteLink(file) };
+  return { file, rel: noteRel(file), ...noteLink(file) };
 }
+// a saved note's path as the person sees it: inside the memory folder when it is there, else inside Quorum's data folder
+function noteRel(abs) { const v = brain()?.vault; return v && abs.startsWith(v + path.sep) ? path.relative(path.dirname(v), abs) : path.relative(path.dirname(DATA_DIR), abs); }
 
 // the helper's call detection follows meeting-capture; turning it off also drops a call the app was showing (a session
 // already running on a noticed call keeps going until it ends)
@@ -6167,7 +6194,7 @@ async function control({ cmd, args = {} }) {
   }
 }
 // unix socket paths are capped at 104 bytes on macOS, so a deep home folder falls back to the temp dir
-const CONTROL_SOCK = (() => { const p = path.join(SESSIONS, '..', 'quorum.sock'); return p.length < 100 ? p : path.join(tmpdir(), `quorum-${process.getuid?.() ?? 'u'}.sock`); })();
+const CONTROL_SOCK = (() => { const p = path.join(SESSIONS, '..', 'quorum.sock'); return p.length < 100 ? p : path.join(tmpdir(), `quorum${isDevelopment ? '-dev' : ''}-${process.getuid?.() ?? 'u'}.sock`); })();
 let stopControl = null;
 app.on('will-quit', () => {
   // only the copy that holds the lock owns the state file
