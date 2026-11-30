@@ -7,7 +7,7 @@ app/eval
 app/test
 app/assets
 app/src
-# the relay image copies a few app/ee and app/store files (see Dockerfile); everything else in them stays out
+# the relay image copies a few app/ee, app/store and app/cli files (see Dockerfile); everything else in them stays out
 app/ee/*
 !app/ee/kbUpstream.js
 !app/ee/sync.js
@@ -17,7 +17,8 @@ app/ee/store/*
 app/store/*
 !app/store/local.js
 app/guards
-app/cli
+app/cli/*
+!app/cli/devGuard.mjs
 helper
 site
 docs
