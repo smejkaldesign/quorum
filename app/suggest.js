@@ -2,7 +2,6 @@
 // note index. Connectors (Figma, Glean, Jira) plug in later as more sources behind the same card.
 // search(query) returns the index's hits ({ rel, abs, title, line, snippet }), best first
 import { readFileSync, statSync } from 'node:fs';
-import { homedir } from 'node:os';
 import path from 'node:path';
 import { extractJson } from './json.js';
 import { toText } from './transcript.js';
@@ -10,7 +9,7 @@ import { toText } from './transcript.js';
 const DETECT_EVERY_MS = 20000;
 
 export function createSuggester({ runClaude, toUI, log, getTranscript, getSettings, owner, noteLink, gate, search = () => [] }) {
-  const vault = () => getSettings().vaultPath || path.join(homedir(), 'Documents/GitHub/second-brain/MyBrain');
+  const vault = () => getSettings().vaultPath || null;
   const byId = new Map();
   const offered = new Set();
   let lastDetect = 0;
@@ -29,7 +28,7 @@ export function createSuggester({ runClaude, toUI, log, getTranscript, getSettin
     checkedAt = now;
     // the guardrails snapshot names the term lists the person included; before the first review, the vault's own list
     const compiled = getSettings().guardrails?.compiled;
-    const files = compiled ? compiled.termFiles ?? [] : [path.join(vault(), 'scripts/embed-bench/excluded.txt')];
+    const files = compiled ? compiled.termFiles ?? [] : vault() ? [path.join(vault(), 'scripts/embed-bench/excluded.txt')] : [];
     let mtime = 0;
     for (const file of files) { try { mtime += statSync(file).mtimeMs; } catch {} }
     const key = `${mtime}|${files.join('|')}|${(compiled?.terms ?? []).join('|')}`;

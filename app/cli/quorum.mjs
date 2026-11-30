@@ -30,7 +30,7 @@ const logView = (file, bytes) => { try { appendFileSync(path.join(HOME, 'views.j
 function vault() {
   const s = settings();
   // a development copy leaves the installed app's folders alone (devGuard.js)
-  if (devBlocked(s.brainRoot ?? s.vaultPath, { development: DEV })) return null;
+  if (devBlocked(s.brainRoot, { development: DEV }) || devBlocked(s.vaultPath, { development: DEV })) return null;
   if (s.vaultPath && existsSync(s.vaultPath)) return s.vaultPath;
   const root = s.brainRoot;
   if (!root || !existsSync(root)) return null;

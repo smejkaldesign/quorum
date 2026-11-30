@@ -10,8 +10,9 @@
 // drafts, the memory check's state, notifications and read marks, meeting prep, the downloaded local models, and the
 // memory and guardrail settings. What stays: sign-ins, connected accounts and their tokens (each app keeps its own
 // Keychain key, so they are connected again in the installed app), caches and the search index, which the installed
-// app builds again. A file the installed app already has is kept beside the new one as <name>.before-dev-move.
-// Both apps must be closed.
+// app builds again. A file or folder the installed app already has is kept beside the new one as <name>.before-dev-move.
+// It runs once: a finished run leaves dev-move-done.json in the installed app's folder, and every target is checked
+// before the first write. Both apps must be closed.
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -24,6 +25,7 @@ export const FILES = [
   'memory-hygiene.json', 'memory-setup.json', 'memory-catchup-last.json', 'memory-saves-waiting.json',
   'note-activity.json', 'note-seen.json', 'notifications-state.json', 'meeting-briefs.json', 'models',
 ];
+export const DONE_FILE = 'dev-move-done.json';
 export const SETTINGS_KEYS = ['guardrails', 'memory', 'memoryDrafts', 'memoryIgnore', 'memoryIgnoreDismissed', 'memoryCatchupParallel', 'confidentialFolders', 'keeper', 'profile'];
 
 const readJson = (f) => { try { return JSON.parse(readFileSync(f, 'utf8')); } catch { return null; } };
@@ -36,6 +38,8 @@ export function planMove({ home = homedir(), meetings = false } = {}) {
   // the development copy's real vault: from before the demo, when the demo already took its place
   const devSettings = readJson(path.join(dev, 'settings.before-demo.json')) ?? readJson(path.join(dev, 'settings.json')) ?? {};
   const prodSettings = readJson(path.join(prod, 'settings.json')) ?? {};
+  const done = readJson(path.join(prod, DONE_FILE));
+  if (done) throw new Error(`This already ran on ${done.at}. The installed app's earlier files are the ones named .before-dev-move`);
   const vault = devSettings.vaultPath ?? devSettings.brainRoot ?? null;
   if (!vault) throw new Error('The development copy has no real vault saved, so there is nothing to carry over');
   const theirs = prodSettings.vaultPath ?? prodSettings.brainRoot ?? null;
@@ -51,18 +55,21 @@ export function planMove({ home = homedir(), meetings = false } = {}) {
     const from = root && path.join(root, 'quorum-dev');
     if (from && existsSync(from)) for (const n of readdirSync(from).filter((x) => x.endsWith('.md'))) steps.push({ kind: 'note', from: path.join(from, n), to: path.join(root, 'quorum', n), keeps: existsSync(path.join(root, 'quorum', n)) });
   }
+  // a backup from an earlier, unfinished run is never written over
+  const taken = steps.map((s) => (s.kind === 'copy' ? s.to : s.kind === 'settings' ? s.file : null)).find((t) => t && existsSync(`${t}.before-dev-move`));
+  if (taken) throw new Error(`${taken}.before-dev-move is there from an earlier run. Move it away first, so nothing of the installed app's is lost`);
   return { dev, prod, vault, steps };
 }
 
 export function applyMove(p) {
   for (const s of p.steps) {
     if (s.kind === 'copy') {
-      if (s.keeps) renameSync(s.to, `${s.to}.before-dev-move`);
+      if (existsSync(s.to)) renameSync(s.to, `${s.to}.before-dev-move`);
       mkdirSync(path.dirname(s.to), { recursive: true });
       cpSync(s.from, s.to, { recursive: true });
     } else if (s.kind === 'settings') {
       const cur = readJson(s.file) ?? {};
-      if (existsSync(s.file)) cpSync(s.file, `${s.file}.before-dev-move`);
+      if (existsSync(s.file)) renameSync(s.file, `${s.file}.before-dev-move`);
       mkdirSync(path.dirname(s.file), { recursive: true });
       writeFileSync(s.file, JSON.stringify({ ...cur, ...s.values, ...(s.vault ?? {}) }, null, 2));
     } else if (s.kind === 'note' && !s.keeps) {
@@ -71,12 +78,13 @@ export function applyMove(p) {
       renameSync(s.from, s.to);
     }
   }
+  writeFileSync(path.join(p.prod, DONE_FILE), JSON.stringify({ at: new Date().toISOString(), from: p.dev, vault: p.vault, steps: p.steps.length }, null, 2));
 }
 
 const running = (pattern) => { try { return execFileSync('pgrep', ['-f', pattern], { encoding: 'utf8' }).trim().length > 0; } catch { return false; } };
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  if (running('/Applications/Quorum.app/Contents/MacOS/Quorum') || running('Quorum Dev.app/Contents/MacOS/Electron')) { console.error('Quit Quorum and Quorum Dev first, then run this again.'); process.exit(1); }
+  if (running('Quorum.app/Contents/MacOS/Quorum') || running('Quorum Dev.app/Contents/MacOS/Electron')) { console.error('Quit Quorum and Quorum Dev first, then run this again.'); process.exit(1); }
   let p;
   try { p = planMove({ meetings: process.argv.includes('--meetings') }); } catch (e) { console.error(e.message); process.exit(1); }
   const home = (x) => x.replace(homedir(), '~');

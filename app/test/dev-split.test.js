@@ -11,6 +11,8 @@ import { inspectBrain } from '../brainDetect.js';
 import { createVersionStore } from '../memoryVersions.js';
 import { buildDemo, demoPaths } from '../scripts/dev-demo.mjs';
 import { applyMove, planMove } from '../scripts/move-dev-memory.mjs';
+import { registerOnboarding } from '../onboarding.js';
+import { createSuggester } from '../suggest.js';
 
 const tmp = (p = 'qsplit-') => mkdtempSync(path.join(tmpdir(), p));
 const support = (home, app) => path.join(home, 'Library/Application Support', app);
@@ -58,6 +60,21 @@ describe('devGuard', () => {
     expect(devBlocked(vault, { development: false, home, env: {} })).toBeNull();
     expect(at(vault, { env: { QUORUM_DEV_REAL_VAULT: '1' } })).toBeNull();
     expect(overlaps('/a/b', '/a/bc')).toBe(false);
+  });
+});
+
+describe('places a copy writes without a folder', () => {
+  it('guesses no vault when none is saved', () => {
+    const s = createSuggester({ runClaude: async () => '', toUI: () => {}, log: () => {}, getTranscript: () => [], getSettings: () => ({}), owner: 'Someone', noteLink: () => ({}), gate: () => ({}) });
+    expect(s.vault()).toBeNull();
+    expect(s.isExcluded('anything')).toBe(false);
+  });
+  it('refuses a new folder before writing any file into it', () => {
+    const handlers = {};
+    const dir = path.join(tmp(), 'taken');
+    registerOnboarding({ ipcMain: { handle: (n, fn) => { handlers[n] = fn; } }, settings: {}, saveSettings: () => {}, inspectBrain, connect: (b) => b, refuse: (d) => (d === dir ? 'taken' : null), systemPreferences: {}, shell: {}, helperAsk: async () => ({}), axTrusted: async () => null, pickDir: async () => null, claudeStatus: async () => ({}), modelStatus: async () => null, log: () => {} });
+    expect(() => handlers['onboarding-create-vault']({}, dir, 'Mine', null)).toThrow('taken');
+    expect(existsSync(dir)).toBe(false);
   });
 });
 
@@ -127,6 +144,22 @@ describe('carrying the development copy memory over to the installed app', () =>
     const s = json(path.join(h.prod, 'settings.json'));
     expect(s).toMatchObject({ modelSource: 'claude-code', guardrails: { rules: [1] }, keeper: { on: true } });
     expect(s.accounts).toBeUndefined();
+  });
+  it('runs once, and keeps the installed app files when a folder is already there', () => {
+    const h = homes();
+    put(path.join(h.prod, 'fix-undo/b.json'), '{"prod":1}');
+    applyMove(planMove({ home: h.home }));
+    expect(readFileSync(path.join(h.prod, 'fix-undo.before-dev-move/b.json'), 'utf8')).toBe('{"prod":1}');
+    expect(existsSync(path.join(h.prod, 'fix-undo/a.json'))).toBe(true);
+    expect(() => planMove({ home: h.home })).toThrow(/already ran/);
+    expect(readFileSync(path.join(h.prod, 'memory-findings.json.before-dev-move'), 'utf8')).toBe('{"prod":1}');
+    expect(json(path.join(h.prod, 'settings.json.before-dev-move')).modelSource).toBe('claude-code');
+  });
+  it('stops before any write when a backup from an unfinished run is there', () => {
+    const h = homes();
+    put(path.join(h.prod, 'memory-findings.json.before-dev-move'), 'old');
+    expect(() => planMove({ home: h.home })).toThrow(/earlier run/);
+    expect(readFileSync(path.join(h.prod, 'memory-findings.json'), 'utf8')).toBe('{"prod":1}');
   });
   it('moves the meeting notes the development copy recorded, and leaves one the installed app has', () => {
     const h = homes();
