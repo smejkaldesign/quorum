@@ -2497,6 +2497,8 @@ button.meta-pill:hover:not(:disabled), a.meta-pill:hover, .nf-toggle:hover, .nf-
 .mh-parts > div { display: grid; gap: 12px; }
 /* the review rules' findings in Memory health: one flat list under the link issues, with a divider between the two */
 .nf-list + .mh-findings > .nf-row:first-child { border-top: 1px solid var(--divider-subtle); }
+/* Archive all N shown, right-aligned above the list in Needs review */
+.nf-archive-all { display: flex; justify-content: flex-end; margin: 0 0 8px; }
 .mh-parts dt { color: var(--muted); }
 .mh-parts dd { margin: 0; color: var(--text); }
 .nf-row:has(.mh-parts) .nf-line { align-items: flex-start; }

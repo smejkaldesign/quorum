@@ -3,7 +3,7 @@ import { batchSummary } from './batchSummary';
 import type { MissingLink } from './quorum';
 // every Quorum agent row shows the blue mark; review state shows through the badges and counts
 import markReview from '../assets/quorum-mark.png';
-import { HEALTH_SORTS, categoryCounts, countsLine, healthList, issueMeta, pickedTypes, typeOptions, type HealthSort, type Issue } from '../memoryHealth.js';
+import { HEALTH_SORTS, archiveAllPlan, categoryCounts, countsLine, healthList, issueMeta, keepPicked, pickedTypes, shownFindings, typeOptions, type HealthSort, type Issue } from '../memoryHealth.js';
 import { IconArchive, IconCheck, IconChevron, IconClose, IconReset, IconStop } from './icons';
 import { batchCancelled, lastFailures } from '../fixFailures.js';
 import { FixError } from './FixError';
@@ -12,6 +12,7 @@ import { PickMenu, SearchButton, SearchField } from './FilterBar';
 import { BulkPick, DismissButton, IssueParts, ReviewDetails, Row as FeedItem, RowMenu, RunBanner, StatusBadge, StatusSwap, UndoMenu, ViewButton, ago, runStatus } from './NotificationsView';
 import type { FeedRow, FixRun, MemoryDraft, MemoryFinding } from './quorum';
 import { MemoryFindings } from './MemoryFindings';
+import { ConfirmModal } from './ConfirmModal';
 import { toast } from './Toasts';
 import { toastWhenFixed, waitFix } from './fixToast';
 export { toastWhenFixed, waitFix };
@@ -76,7 +77,7 @@ export function LinkHealth({ focus, isLive, onReview, onClose, onChanged }: {
   const [tab, setTab] = useState<Tab>('all');
   const [review, setReview] = useState(false);
   // the Type filter's picks: link categories and review rules (memoryHealth.js typeOptions)
-  const [cats, setCats] = useState<string[]>([]);
+  const [rawCats, setCats] = useState<string[]>([]);
   const [sort, setSort] = useState<HealthSort>('links');
   const [q, setQ] = useState('');
   const [searching, setSearching] = useState(false);
@@ -104,6 +105,12 @@ export function LinkHealth({ focus, isLive, onReview, onClose, onChanged }: {
     try { localStorage.setItem(ERRORS_SEEN, JSON.stringify([...n].slice(-200))); } catch { /* the error just shows again next time */ }
     return n;
   });
+  // the Type filter offers the link categories and the rules with findings on this tab; a pick no longer offered goes
+  const typeList = typeOptions(findings, { archived: tab === 'archived' });
+  const cats = keepPicked(rawCats, typeList);
+  useEffect(() => { if (cats !== rawCats) setCats(cats); }, [cats, rawCats]);
+  // Archive all N shown: the confirm sheet is open
+  const [confirmAll, setConfirmAll] = useState(false);
   // a bulk Approve: the issues in it and when it began, for the progress row under the bulk bar
   // the read and archive marks Notifications keeps for these items
   const [marks, setMarks] = useState<{ unread: Set<string>; archived: Set<string> }>({ unread: new Set(), archived: new Set() });
@@ -201,6 +208,25 @@ export function LinkHealth({ focus, isLive, onReview, onClose, onChanged }: {
   const archiveOther = async (r: FeedRow, on: boolean) => { await window.quorum.activityArchive([{ id: r.id }], on).catch(() => 0); await after(on ? 'Archived it' : 'Moved back to review'); };
   // findings show under All, Needs review and Archived, narrowed by the rules picked in the Type filter
   const findingsShown = tab !== 'unread' && !gate.checking && findings.some((f) => f.archived === (tab === 'archived') && types.finding(f));
+  // Archive all N shown, in Needs review: every item the filters show, on every page (memoryHealth.js archiveAllPlan)
+  const allShown = archiveAllPlan({
+    issues: review && tab !== 'archived' && !gate.checking ? list : [],
+    findings: review && tab !== 'archived' && findingsShown ? shownFindings(findings, { archived: false, q, picked: cats }) : [],
+    others: review && tab !== 'archived' ? othersShown : [],
+  });
+  const archiveAll = async () => {
+    setConfirmAll(false);
+    setBusy(true);
+    let error = '';
+    try {
+      const ids = [...allShown.issues.map((i) => ({ id: issueId(i.key) })), ...allShown.others.map((r) => ({ id: r.id }))];
+      if (ids.length) await window.quorum.activityArchive(ids, true);
+      if (allShown.findings.length) await window.quorum.memoryFindingsArchive(allShown.findings.map((f) => f.key), true);
+    } catch (e) { error = String(e).replace(/^.*Error:\s*/, '') || 'That did not work'; }
+    setBusy(false);
+    toast(error || `Archived ${allShown.count}. They are under Archived when you want them again.`, error ? 'error' : 'ok');
+    await after(error || `Archived ${allShown.count}`);
+  };
   // a fix writes the linking notes or the matched note, so it waits while a run is writing any of them
   const locked = (i: Issue) => [...i.sources, ...(i.candidate ? [i.candidate.rel] : [])].some(isLive);
 
@@ -269,7 +295,6 @@ export function LinkHealth({ focus, isLive, onReview, onClose, onChanged }: {
   const markRead = async (ids: string[]) => { await window.quorum.activityMark(ids.map((id) => ({ id, abs: "" })), false).catch(() => 0); load(); window.dispatchEvent(new Event(CHANGED)); };
   const toggle = (k: string) => setBulk((s) => toggleOne(k, s, pageIds));
   const clear = () => setBulk(NO_SELECTION);
-  const typeList = typeOptions(findings);
   const catLabel: Record<string, string> = Object.fromEntries(typeList);
 
   // View opens the note on its issue with the drawer open; a click on the row or the chevron folds the write-up open
@@ -381,6 +406,14 @@ export function LinkHealth({ focus, isLive, onReview, onClose, onChanged }: {
           {cats.map((c) => <span key={c} className="filter on nf-chip">{catLabel[c] ?? c}<button className="filter-x" aria-label={`Remove ${catLabel[c] ?? c}`} onClick={() => setCats(cats.filter((x) => x !== c))}>×</button></span>)}
           {cats.length > 1 && <button className="text-btn" onClick={() => setCats([])}>Clear all</button>}
         </div>
+      )}
+      {allShown.count > 1 && (
+        <div className="nf-archive-all"><button className="text-btn" disabled={busy} onClick={() => setConfirmAll(true)}>Archive all {allShown.count} shown</button></div>
+      )}
+      {confirmAll && (
+        <ConfirmModal title={`Archive all ${allShown.count} shown?`} action={`Archive ${allShown.count}`}
+          body={`The ${allShown.count} items the filters show leave Needs review, on every page. Nothing in your notes changes, and you can move them back from Archived.`}
+          onDone={(ok) => { if (ok) archiveAll(); else setConfirmAll(false); }} />
       )}
       {entries.length > 0 && (
         <div className="nf-bulk">
