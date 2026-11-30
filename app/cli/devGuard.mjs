@@ -2,10 +2,22 @@
 // memory folder, notes folder and meetings folder, from its own settings.json) the development copy neither opens nor
 // writes, so tests run on demo data (npm run dev:demo) and never touch real notes. QUORUM_DEV_REAL_VAULT=1 lifts it for
 // the rare check that needs a real folder.
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
-import { realPath } from './agentLink.js';
+
+// a path as the file system sees it: symlinks resolved (a symlinked home folder, /tmp on macOS), repeated and trailing
+// slashes dropped. A path that does not exist yet resolves through its nearest existing parent
+export function realPath(p) {
+  if (!p) return '';
+  const abs = path.resolve(String(p));
+  const rest = [];
+  for (let d = abs; ; d = path.dirname(d)) {
+    try { return path.join(realpathSync(d), ...rest.reverse()); } catch {}
+    if (path.dirname(d) === d) return abs;
+    rest.push(path.basename(d));
+  }
+}
 
 export const installedSettingsFile = (home = homedir()) => path.join(home, 'Library/Application Support/Quorum/settings.json');
 
