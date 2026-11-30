@@ -22,6 +22,7 @@ import { addAlias, linkSources, relinkMoved, retargetLinks, rewriteLinks, unlink
 import store from './store/index.js';
 import { registerSources } from './sources/index.js';
 import { DATA_DIR, EDITION, ENV, loadEE, isDevelopment } from './edition.js';
+import { devBlocked, devBlockedText } from './devGuard.js';
 import { createGoogleCalendar, mergeEvents, repoRoot } from './sources/gcal.js';
 import { createTokenStore } from './sources/tokens.js';
 import { connectAccount, createAccounts, oauthClients } from './sources/accounts.js';
@@ -982,9 +983,23 @@ async function runSummary() {
   } finally { summaryBusy = false; toUI('summary', { state: meeting.summary, at: Date.now(), thinking: false }); }
 }
 
+// the development copy leaves the installed app's folders alone (devGuard.js): a saved folder the installed app uses
+// reads as no folder, and the saved settings stay as they are
+let blockedNoted = null;
+const devTaken = (folder) => devBlocked(folder, { development: isDevelopment });
 function brain() {
   // the saved folders as they are: every reader (Reveal, Set up again, agent runs, the instructions file) uses this root
-  return settings.brainRoot && existsSync(settings.brainRoot) ? { ...savedBrain(settings), made: settings.brainMade ?? null } : null;
+  if (!settings.brainRoot || !existsSync(settings.brainRoot)) return null;
+  const taken = devTaken(settings.brainRoot) ?? devTaken(settings.vaultPath);
+  if (taken) { if (blockedNoted !== taken) { blockedNoted = taken; log('dev guard: the installed Quorum uses', taken, '; this copy reads no memory folder'); } return null; }
+  return { ...savedBrain(settings), made: settings.brainMade ?? null };
+}
+// a folder picked in the development copy that the installed app uses: the person is told why, and nothing is saved
+async function refuseTaken(folder) {
+  const taken = devTaken(folder);
+  if (!taken) return false;
+  await dialog.showMessageBox(win, { type: 'info', buttons: ['OK'], message: 'This folder belongs to the installed Quorum', detail: devBlockedText(taken) });
+  return true;
 }
 
 // the folder your meeting notes live in: your pick, else the vault's existing meetings folder; Quorum saves into it directly, and `source:` in each note says which app made it
@@ -1244,6 +1259,8 @@ function onMeeting({ active, app: source, provider: id }) {
   }
   if (active && !meeting.armed) {
     if (settings.autoListen && autoListenAllowed()) startListening('auto-listen');
+    // the installed Quorum, when it runs, asks about the call; the development copy stays quiet beside it
+    else if (isDevelopment && installedCopyRunning()) log('call prompt left to the installed Quorum, which is running');
     else refreshGuard().then(() => (namedHere() ? blockCall('name') : shouldBlock(lastInfo.names) ? blockCall() : showPopup('detected')));
   }
   if (!active) {
@@ -1396,7 +1413,8 @@ const CLI = app.isPackaged ? path.join(process.resourcesPath, 'cli/quorum.mjs') 
 const RUNTIME = process.execPath;
 const RUNTIME_ENV = { ELECTRON_RUN_AS_NODE: '1', ...(isDevelopment ? { QUORUM_ENV: 'development' } : {}) };
 // Claude Code, Codex and the quorum command, set up and read back through agentLink.js
-const agents = createAgentLink({ runtime: RUNTIME, cli: CLI, env: RUNTIME_ENV });
+// the development copy goes by quorum-dev in Claude Code, Codex and Terminal, beside the installed app's quorum
+const agents = createAgentLink({ runtime: RUNTIME, cli: CLI, env: RUNTIME_ENV, name: isDevelopment ? 'quorum-dev' : 'quorum' });
 ipcMain.handle('mcp-status', async () => ({ added: (await agents.claude.status()).added, node: RUNTIME, cli: CLI, command: agents.mcpCommand }));
 // the provider MCP servers the person's agent already has, per connector (connectors/mcpOverlap.js). Read only. The
 // config files are read again on refresh (the Connections page asks on open and focus); `claude mcp list` runs once
@@ -5376,6 +5394,7 @@ ipcMain.handle('meeting-source-add', async () => {
   const r = await dialog.showOpenDialog(win, { title: 'Add meeting notes', message: 'Choose a folder of meeting notes from another app.', properties: ['openDirectory'], defaultPath: meetingsDir() ?? brain()?.vault, buttonLabel: 'Add folder' });
   const dir = r.filePaths?.[0];
   if (r.canceled || !dir || dir === meetingsDir()) return false;
+  if (await refuseTaken(dir)) return false;
   settings.meetingHidden = (settings.meetingHidden ?? []).filter((p) => p !== dir);
   if (path.dirname(dir) !== meetingsDir()) settings.meetingSources = [...new Set([...(settings.meetingSources ?? []), dir])];
   saveSettings();
@@ -5401,6 +5420,7 @@ ipcMain.handle('never-list-template', async () => {
 ipcMain.handle('pick-meetings-dir', async () => {
   const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'], defaultPath: meetingsDir() ?? brain()?.vault, buttonLabel: 'Use folder' });
   if (r.canceled || !r.filePaths[0]) return null;
+  if (await refuseTaken(r.filePaths[0])) return null;
   settings.meetingsDir = r.filePaths[0];
   saveSettings();
   brainChanged();
@@ -5408,7 +5428,7 @@ ipcMain.handle('pick-meetings-dir', async () => {
 });
 // the first-run wizard shares the connect step with Settings, so both end up in the same state
 // a connect starts the guardrails review of the folder in the background; the Guardrails page shows it when it lands
-const connectBrain = (b) => { Object.assign(settings, { brainRoot: b.root, vaultPath: b.vault, brainMade: null }); store.settings.save(); log('connected Agent OS', b.root); suggester.reset(); openIndex(); guardrails.scan().then(() => vindex?.rebuild()).catch(() => {}); brainChanged(); return b; };
+const connectBrain = (b) => { const taken = devTaken(b.root) ?? devTaken(b.vault); if (taken) throw new Error(devBlockedText(taken)); Object.assign(settings, { brainRoot: b.root, vaultPath: b.vault, brainMade: null }); store.settings.save(); log('connected Agent OS', b.root); suggester.reset(); openIndex(); guardrails.scan().then(() => vindex?.rebuild()).catch(() => {}); brainChanged(); return b; };
 registerOnboarding({
   ipcMain, settings, saveSettings, inspectBrain, connect: connectBrain, systemPreferences, shell, helperAsk: (cmd) => calAsk({ cmd }), claudeStatus, modelStatus: () => modelStatus(null), log, hadSettings: store.settings.existed,
   runText: (prompt, system) => runClaude(prompt, system, 'haiku', { cwd: homedir() }), hasModel: () => modelSource() !== 'none', owner: () => OWNER, about: aboutMe,
@@ -5441,6 +5461,7 @@ ipcMain.handle('connect-brain', async () => {
     properties: ['openDirectory'],
   });
   if (r.canceled || !r.filePaths[0]) return brain();
+  if (await refuseTaken(r.filePaths[0])) return brain();
   const b = inspectBrain(r.filePaths[0]);
   const q = connectQuestion(b, r.filePaths[0], tilde);
   if (!q) return connectBrain(b);
@@ -5457,6 +5478,7 @@ async function pickNotesFolder(root) {
   const r = await dialog.showOpenDialog(win, { title: 'Choose your notes folder', defaultPath: root || homedir(), properties: ['openDirectory'], buttonLabel: 'Use folder' });
   if (r.canceled || !r.filePaths[0]) return brain();
   const picked = r.filePaths[0];
+  if (await refuseTaken(picked)) return brain();
   const rel = path.relative(root, picked);
   if (rel.startsWith('..') || path.isAbsolute(rel)) {
     const ok = await dialog.showMessageBox(win, {
@@ -6167,7 +6189,7 @@ async function control({ cmd, args = {} }) {
   }
 }
 // unix socket paths are capped at 104 bytes on macOS, so a deep home folder falls back to the temp dir
-const CONTROL_SOCK = (() => { const p = path.join(SESSIONS, '..', 'quorum.sock'); return p.length < 100 ? p : path.join(tmpdir(), `quorum-${process.getuid?.() ?? 'u'}.sock`); })();
+const CONTROL_SOCK = (() => { const p = path.join(SESSIONS, '..', 'quorum.sock'); return p.length < 100 ? p : path.join(tmpdir(), `quorum${isDevelopment ? '-dev' : ''}-${process.getuid?.() ?? 'u'}.sock`); })();
 let stopControl = null;
 app.on('will-quit', () => {
   // only the copy that holds the lock owns the state file

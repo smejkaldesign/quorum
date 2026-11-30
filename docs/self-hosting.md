@@ -59,7 +59,15 @@ npm run package:cloud      # signed release build and DMG
 
 A copy started from a checkout (`npm run start` or `npm run start:cloud`) runs in the development environment; the installed build runs in production. `QUORUM_ENV=production` or `QUORUM_ENV=development` in the shell overrides that (`app/edition.js`).
 
-**Where data lives.** The development copy keeps everything under `~/Library/Application Support/Quorum Dev`: `settings.json`, `auth.json`, `sync-ids.json`, `sessions/`, `chats/`, `attachments/` and the control socket `quorum.sock`. The installed app keeps the same files under `~/Library/Application Support/Quorum`. The two copies still share one single-instance lock, so only one runs at a time (`npm run dev` quits the installed app first). The `quorum` command reads the installed app's folder; set `QUORUM_ENV=development` to point it at the development copy.
+**Where data lives.** The development copy keeps everything under `~/Library/Application Support/Quorum Dev`: `settings.json`, `auth.json`, `sync-ids.json`, `sessions/`, `chats/`, `attachments/` and the control socket `quorum.sock`. The installed app keeps the same files under `~/Library/Application Support/Quorum`. The single-instance lock follows the data folder, so the two copies run side by side. While the installed app runs, the development copy leaves auto-listen and the call prompt to it. The `quorum` command reads the installed app's folder; set `QUORUM_ENV=development` to point it at the development copy.
+
+**Real data in the installed app, demo data in development.** The development copy never opens or writes a folder the installed app has connected (its memory, notes and meetings folders, read from its `settings.json`; `app/devGuard.js`). `QUORUM_DEV_REAL_VAULT=1` lifts that for a check that needs a real folder. It works on a demo vault instead:
+
+- `npm run dev:demo` builds `Quorum Dev/Demo memory`, a made-up founder's notes with people, projects, meetings, a confidential note, links that point nowhere and updates waiting for review, and points the development copy at it. Meeting-note imports it has connected are paused, and the earlier settings are kept as `settings.before-demo.json`.
+- `npm run dev:demo:reset` builds it again from scratch.
+- In Claude Code, Codex and Terminal the development copy goes by `quorum-dev`, so connecting it never replaces the installed app's `quorum`.
+
+To hand a development copy's work on a real vault to the installed app once, close both and run `node scripts/move-dev-memory.mjs` (a list of what moves), then again with `--apply`, plus `--meetings` to move the meeting notes it recorded into the installed app's folder.
 
 **Local Supabase stack.** With Docker running:
 

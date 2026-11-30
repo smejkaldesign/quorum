@@ -120,7 +120,7 @@ cd helper && swift build -c release
 cd ../app && npm ci && npm run start
 ```
 
-`npm run start` builds the renderer and launches a development copy named "Quorum Dev" with a green icon. The terminal you launch from needs the same permissions as the app in System Settings, Privacy and Security. To try a flagged feature in the dev copy, set `QUORUM_FLAGS`, for example `QUORUM_FLAGS="meeting-capture=1" npm run start`.
+`npm run start` builds the renderer and launches a development copy named "Quorum Dev" with a green icon. It runs beside the installed app and keeps out of its folders; `npm run dev:demo` gives it a demo vault (docs/self-hosting.md, Development). The terminal you launch from needs the same permissions as the app in System Settings, Privacy and Security. To try a flagged feature in the dev copy, set `QUORUM_FLAGS`, for example `QUORUM_FLAGS="meeting-capture=1" npm run start`.
 
 | Command | What it does |
 |---|---|
