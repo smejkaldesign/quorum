@@ -16,7 +16,7 @@ import { keeperHome, learnedFileIn, learnedLines } from './learned.mjs';
 import { MEMORY_TOOLS, memoryTool } from './memoryTools.mjs';
 import { untrusted } from './untrusted.mjs';
 import { meetingIndex, sameMeeting } from './sameMeeting.mjs';
-import { devBlocked } from '../devGuard.js';
+import { devBlocked } from './devGuard.mjs';
 
 // a development copy of the app keeps its data in Quorum Dev (app/edition.js); QUORUM_ENV=development reads that folder
 const DEV = process.env.QUORUM_ENV === 'development';
@@ -29,7 +29,7 @@ const logView = (file, bytes) => { try { appendFileSync(path.join(HOME, 'views.j
 
 function vault() {
   const s = settings();
-  // a development copy leaves the installed app's folders alone (devGuard.js)
+  // a development copy leaves the installed app's folders alone (devGuard.mjs)
   if (devBlocked(s.brainRoot, { development: DEV }) || devBlocked(s.vaultPath, { development: DEV })) return null;
   if (s.vaultPath && existsSync(s.vaultPath)) return s.vaultPath;
   const root = s.brainRoot;

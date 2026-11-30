@@ -35,7 +35,7 @@ export function createVault(dir, name = 'My memory') {
 
 export const defaultVaultDir = () => path.join(homedir(), 'Documents', 'Quorum');
 
-// refuse: why a folder may not be used (the development copy and the installed app's folders, devGuard.js), or null
+// refuse: why a folder may not be used (the development copy and the installed app's folders, cli/devGuard.mjs), or null
 export function registerOnboarding({ ipcMain, settings, saveSettings, inspectBrain, connect, refuse = () => null, systemPreferences, shell, helperAsk, axTrusted, pickDir, claudeStatus, modelStatus, log, hadSettings = false, runText = null, hasModel = () => false, owner = () => '', about = () => '' }) {
   // an install that already has settings is not a first run; mark it so the flag stays stable
   if (hadSettings && !settings.onboarded) { settings.onboarded = 'existing'; saveSettings(); }

@@ -3,28 +3,19 @@
 // Pure Node with an injectable command runner, HOME, Codex folder and shell, so the tests never touch the real
 // ~/.claude.json, ~/.codex, shell startup files or PATH folders.
 import { execFile, spawn } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { cliRun } from './claudeCli.js';
+import { realPath } from './cli/devGuard.mjs';
+
+export { realPath };
 
 export const MARK = '# added by Quorum';
 const read = (f) => { try { return readFileSync(f, 'utf8'); } catch { return null; } };
 const sh = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
 const toml = (s) => JSON.stringify(String(s));
 
-// a path as the file system sees it: symlinks resolved (a symlinked home folder, /tmp on macOS), repeated and trailing
-// slashes dropped. A path that does not exist yet resolves through its nearest existing parent
-export function realPath(p) {
-  if (!p) return '';
-  const abs = path.resolve(String(p));
-  const rest = [];
-  for (let d = abs; ; d = path.dirname(d)) {
-    try { return path.join(realpathSync(d), ...rest.reverse()); } catch {}
-    if (path.dirname(d) === d) return abs;
-    rest.push(path.basename(d));
-  }
-}
 const samePath = (a, b) => !!a && !!b && realPath(a) === realPath(b);
 
 // the folders a quorum launcher can go in, in order: user owned, and common on a Mac PATH

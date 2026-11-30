@@ -1,12 +1,12 @@
 // The installed app on real data, the development copy on demo data: the quorum-dev names in Claude Code, Codex and
-// Terminal (agentLink.js), the guard on the installed app's folders (devGuard.js), the demo vault (scripts/dev-demo.mjs)
+// Terminal (agentLink.js), the guard on the installed app's folders (cli/devGuard.mjs), the demo vault (scripts/dev-demo.mjs)
 // and the one-time carry-over (scripts/move-dev-memory.mjs). Every home folder here is a temp folder.
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { codexServer, createAgentLink, withCodexServer, withoutCodexServer } from '../agentLink.js';
-import { devBlocked, installedFolders, overlaps } from '../devGuard.js';
+import { devBlocked, installedFolders, overlaps } from '../cli/devGuard.mjs';
 import { inspectBrain } from '../brainDetect.js';
 import { createVersionStore } from '../memoryVersions.js';
 import { buildDemo, demoPaths } from '../scripts/dev-demo.mjs';

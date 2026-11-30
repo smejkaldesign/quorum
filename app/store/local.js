@@ -6,7 +6,7 @@ import path from 'node:path';
 import { writeAtomic } from '../relink.js';
 import { readFrontmatter, setFrontmatterKey } from '../frontmatter.js';
 import { DATA_DIR, isDevelopment } from '../edition.js';
-import { devBlocked } from '../devGuard.js';
+import { devBlocked } from '../cli/devGuard.mjs';
 
 // DATA_DIR is ~/Library/Application Support/Quorum, or Quorum Dev for a development copy (edition.js)
 const SESSIONS = path.join(DATA_DIR, 'sessions');
