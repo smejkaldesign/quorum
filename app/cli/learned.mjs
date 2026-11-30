@@ -3,6 +3,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
+import { stripInvisible } from './factGuard.mjs';
 
 export const LEARNED_OPEN = '<!-- quorum:learned -->';
 export const LEARNED_CLOSE = '<!-- /quorum:learned -->';
@@ -91,7 +92,8 @@ export const keeperBlock = (text) => { const at = blockAt(text); return !!at && 
 // the learned lines of a file the person made, moved into the facts file: the facts the facts file does not hold yet go
 // at the end of its list (newest last). The file loses only the keeper's lines: the markers, the heading, the sentence
 // under it and the facts. Any other line in the block (kept) stays where the block was. to is null when the facts file
-// needs no change; toText null is a facts file that does not exist yet. Pure; the keeper trims the list to its budget
+// needs no change; toText null is a facts file that does not exist yet. A moved line loses its invisible characters
+// (factGuard.mjs); lines the guard would hold are listed by the learned guard rule. Pure; the keeper trims the list to its budget
 // on its next run
 export function moveFacts(fromText, toText) {
   const at = blockAt(fromText);
@@ -99,7 +101,8 @@ export function moveFacts(fromText, toText) {
   const inner = fromText.slice(at[0] + LEARNED_OPEN.length, at[1] - LEARNED_CLOSE.length).split('\n').map((l) => l.trim());
   const kept = inner.filter((t) => t && !isFact(t) && !KEEPER_TEXT.some((re) => re.test(t)));
   const have = new Set(learnedLines(toText ?? '').map(factKey));
-  const add = inner.filter((t) => { if (!isFact(t)) return false; const k = factKey(t); if (have.has(k)) return false; have.add(k); return true; });
+  const add = inner.filter((t) => { if (!isFact(t)) return false; const k = factKey(t); if (have.has(k)) return false; have.add(k); return true; })
+    .map(stripInvisible);
   const from = kept.length ? `${fromText.slice(0, at[0])}${kept.join('\n')}${fromText.slice(at[1])}` : dropBlock(fromText);
   if (!add.length) return { to: null, from, moved: 0, kept };
   const to = toText != null && blockAt(toText)

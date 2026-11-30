@@ -59,7 +59,7 @@ const prefOn = (prefs, key) => prefs?.[key] !== false;
 //   denials:  { id, t, path, tool, surface, reason, guard, guardLabel }[]
 //   junk:     { abs, rel, title, reason, at }[], the notes upkeep found with no recording and no real words
 //   heldFacts: { id, fact, reason, abs, rel, title, date, at }[], the learned facts the keeper's guard held
-//             (factGuard.js), each with the meeting note it came from
+//             (cli/factGuard.mjs), each with the meeting note it came from
 //   findings: the review rules' findings (memorySweep.js), each with abs and archived
 //   links:    the open Memory health issues (vindex.js linkHealth, minus the ones declined), each with abs, the path
 //             of its first linking note

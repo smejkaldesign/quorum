@@ -8,7 +8,7 @@
 // instructions point agents at it. The list stays under a budget in characters: the oldest lines move to the changelog
 // when it runs over, and a line marked #keep stays. A fact that only says a note is empty or holds no decisions is left
 // out. A fact that reads as an instruction to an agent, or carries a link, a code span, a shell command, a path outside
-// the vault, a tool name or hidden characters, is held for Needs review with the reason (factGuard.js), and zero-width
+// the vault, a tool name or hidden characters, is held for Needs review with the reason (cli/factGuard.mjs), and zero-width
 // characters are taken out of every fact written. Everything else is append-only: no note body is rewritten, and a line already present is left alone.
 // Quorum edits only the files it made: files that carry its mark (QUORUM_MARK in their frontmatter, added to each file
 // the keeper creates or writes), files the keeper created (recorded in keeper.json as made), the files the starter wrote
@@ -36,7 +36,7 @@ import { writeAtomic } from './relink.js';
 import { SETUP_FILE, plan, readSetup, slug } from './starter.js';
 import { CITE_RE, FACTS_NAME, KEEP_RE, LEARNED_CLOSE, LEARNED_HEADER, LEARNED_OPEN, LEGACY_LEARNED, QUORUM_FOLDER, VAULT_FILE, blockAt, bodyText, dropBlock, factKey, isFactsFile, isMarked, keeperHome, learnedLines, withMark } from './cli/learned.mjs';
 import { junkOf } from './noteJunk.js';
-import { factProblem, stripInvisible } from './factGuard.js';
+import { citeProblem, factProblem, stripInvisible } from './cli/factGuard.mjs';
 import { DAILY_DEFAULT, choose, dailyName, dailyPattern, isGenerated, owns, resolvePlugins } from './plugins.js';
 import { entityId, noteKind } from './graph/extract.js';
 
@@ -50,6 +50,10 @@ export const KEPT_FILE = 'kept-notes.json';
 export const FACT_ANSWERS_FILE = 'fact-answers.json';
 // the most learned facts held for review at once; the oldest go first
 export const HELD_FACTS_MAX = 50;
+// whether a review answer writes a held fact: only Approve on one held fact, sent from its own row with write set
+// (NotificationsView). A bulk Approve, Approve all or any batch of several items only answers them, so a list of
+// approvals can never write a fact the guard held
+export const writesHeldFact = (items, verdict) => verdict === 'approve' && Array.isArray(items) && items.length === 1 && items[0]?.kind === 'held-fact' && items[0]?.write === true;
 // where an earlier version kept each of them, inside the vault
 const LEGACY_STATE = [[KEEPER_FILE, '.quorum/keeper.json'], [CHANGELOG, '.quorum/changelog.md'], [KEPT_FILE, '.quorum/kept-notes.json']];
 export { CITE_RE, FACTS_NAME, KEEP_RE, LEARNED_CLOSE, LEARNED_HEADER, LEARNED_OPEN, LEGACY_LEARNED, QUORUM_FOLDER, QUORUM_MARK, factKey, isMarked, keeperHome, learnedFileIn, learnedLines, withMark } from './cli/learned.mjs';
@@ -321,25 +325,38 @@ export function createKeeper({ onStep = () => {}, brain, settings, saveSettings 
   // learned facts the guard held, in keeper.json as heldFacts by id, newest last and at most HELD_FACTS_MAX. The
   // person's answers are kept in FACT_ANSWERS_FILE until a run takes the answered facts off the list
   const factId = (rel, fact) => sha(`${rel}\n${fact}`).slice(0, 16);
-  const holdFact = (st, { fact, reason, rel, title, date }) => {
+  // cite: the citation the fact gets if the person writes it, or null when the meeting note's name failed the check
+  const holdFact = (st, { fact, reason, rel, title, date, cite }) => {
     const id = factId(rel, fact);
     st.heldFacts ??= {};
-    st.heldFacts[id] = { fact, reason, rel, title, date, at: st.heldFacts[id]?.at ?? new Date().toISOString() };
+    st.heldFacts[id] = { fact, reason, rel, title, date, cite, at: st.heldFacts[id]?.at ?? new Date().toISOString() };
     const ids = Object.keys(st.heldFacts);
     for (const old of ids.slice(0, Math.max(0, ids.length - HELD_FACTS_MAX))) delete st.heldFacts[old];
   };
   const answersFile = (vault) => path.join(home(vault), FACT_ANSWERS_FILE);
   // the answered facts leave the held list; their answers are then cleared, read again first so an answer given
   // during the run stays
-  const settleHeld = (vault, st) => {
+  // the answered facts leave the held list. One the person approved on its own is written now, with its citation when
+  // the meeting note's name passed; the guard does not run on it again, since the person read the reason. The answers
+  // are then cleared, read again first so an answer given during the run stays. Answers: the files changed
+  const settleHeld = (vault, reg, st) => {
     const answered = readJson(answersFile(vault));
     const ids = Object.keys(answered);
-    if (!ids.length) return;
+    const changed = [];
+    if (!ids.length) return changed;
+    const dropped = [];
+    const write = ids.map((id) => (answered[id]?.write ? st.heldFacts?.[id] : null)).filter(Boolean);
+    if (write.length && owns(reg.rows, 'facts')) {
+      why = { reason: 'Added the learned facts you approved', agent: false };
+      try { placeFacts(vault, reg, st, write.map((h) => (h.cite ? `${h.fact} ${h.cite}` : h.fact)), changed, dropped); } catch (e) { fail('facts', e); }
+      logChange(vault, 'Learned facts you approved', changed, dropped);
+    }
     for (const id of ids) delete st.heldFacts?.[id];
     if (st.heldFacts && !Object.keys(st.heldFacts).length) delete st.heldFacts;
     const now = readJson(answersFile(vault));
     for (const id of ids) delete now[id];
     writeAtomic(answersFile(vault), JSON.stringify(now, null, 2) + '\n');
+    return changed;
   };
   // state an earlier version kept in the vault's .quorum folder moves to the data folder, once per vault: each file is
   // copied, read back, and removed from the vault only when the copy holds the same text. A file the data folder has
@@ -721,11 +738,13 @@ export function createKeeper({ onStep = () => {}, brain, settings, saveSettings 
       step('Learning facts from it');
       try {
         const out = await runText(factsPrompt({ title, date, participants: people, body: text.slice(parseFrontmatter(text).end) }), FACTS_SYSTEM);
-        // a fact that fails the guard (factGuard.js) is held for Needs review with its reason and never written
+        // a fact that fails the guard (cli/factGuard.mjs) is held for Needs review with its reason and never written. The
+        // citation's note name is checked too, since a meeting title becomes the file name: one that fails is left off
         const got = [];
         for (const g of parseFacts(out)) {
           const why = factProblem(g);
-          if (why) holdFact(st, { fact: stripInvisible(g), reason: why, rel, title, date });
+          const citeWhy = citeProblem(base);
+          if (why || citeWhy) holdFact(st, { fact: stripInvisible(g), reason: why ?? `The name of the meeting note it came from fails the check. ${citeWhy}`, rel, title, date, cite: citeWhy ? null : `(${link}, ${date})` });
           else got.push(`${stripInvisible(g)} (${link}, ${date})`);
         }
         if (got.length) placeFacts(vault, reg, st, got, changed, dropped, { noCreate });
@@ -861,7 +880,7 @@ export function createKeeper({ onStep = () => {}, brain, settings, saveSettings 
         if (Object.keys(junk).length) st.junk = junk; else delete st.junk;
         for (let i = pending.length - 1; i >= 0; i--) if (junk[pending[i].rel]) { pending.splice(i, 1); result.junk = (result.junk ?? 0) + 1; }
         st.partial ??= {};
-        settleHeld(vault, st);
+        result.changed += settleHeld(vault, reg, st).length;
         result.changed += tidyFacts(vault, reg, st).length;
         for (const n of pending) n.creates = n.why ? [] : createsFor(vault, reg, st, n);
         // the backfill ran for this target already unless the meetings index is no longer where the lines go
@@ -1048,15 +1067,15 @@ export function createKeeper({ onStep = () => {}, brain, settings, saveSettings 
     if (!b) return [];
     const answered = readJson(answersFile(b.vault));
     return Object.entries(loadState(b.vault).heldFacts ?? {}).filter(([id]) => !answered[id])
-      .map(([id, h]) => ({ id, fact: h.fact, reason: h.reason, rel: h.rel, abs: path.join(b.vault, h.rel), title: h.title, date: h.date, at: h.at }));
+      .map(([id, h]) => ({ id, fact: h.fact, reason: h.reason, rel: h.rel, abs: path.join(b.vault, h.rel), title: h.title, date: h.date, cite: h.cite ?? null, at: h.at }));
   };
-  // the person answered a held fact: it stays out of the learned facts either way, and the next run takes it off the
-  // list. A fact that is right can be added to the facts file by hand
-  const answerFact = (id) => {
+  // the person answered a held fact, and the next run takes it off the list. write: the person approved this one fact on
+  // its own (writesHeldFact), so the run adds it to the learned facts; otherwise it stays out
+  const answerFact = (id, { write = false } = {}) => {
     const b = brain();
     if (!b || !loadState(b.vault).heldFacts?.[id]) return false;
     const answered = readJson(answersFile(b.vault));
-    answered[id] = new Date().toISOString();
+    answered[id] = { at: new Date().toISOString(), write: !!write };
     mkdirSync(home(b.vault), { recursive: true });
     writeAtomic(answersFile(b.vault), JSON.stringify(answered, null, 2) + '\n');
     schedule('fact answered');

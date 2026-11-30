@@ -43,7 +43,7 @@ import { NAME_SYSTEM, isUntitled, parseName } from './noteName.js';
 import { noteParts } from './noteParts.js';
 import { hashText, newNoteText, noteFileName, noteForEditor, rewriteNote, screenRead, splitNote, validFrontmatter, yamlStr } from './handnote.js';
 import { listBookmarks, moveBookmarks, openToday, openEdit, saveEdit, toggleBookmark } from './vaultEdit.js';
-import { createKeeper, folders } from './keeper.js';
+import { createKeeper, folders, writesHeldFact } from './keeper.js';
 import { createVersionStore } from './memoryVersions.js';
 import { createLiveRuns, stopAndRestore } from './liveRuns.js';
 import { noteBody } from './memoryReview.js';
@@ -2321,8 +2321,8 @@ handleAction('activity-review', async (_e, items, verdict) => {
         // Approve stores the ignore rule; Archive turns the proposal down
         if (ok) acceptIgnore(String(it.key ?? '')); else dismissIgnore(String(it.key ?? ''), true);
       } else if (it.kind === 'held-fact') {
-        // a held learned fact stays out either way (factGuard.js)
-        if (!keeper.answerFact(String(it.key ?? ''))) throw new Error('Not found');
+        // a held learned fact stays out, unless the person approved this one fact on its own row (writesHeldFact)
+        if (!keeper.answerFact(String(it.key ?? ''), { write: writesHeldFact(items, verdict) })) throw new Error('Not found');
       } else if (it.kind === 'junk-note') {
         if (!meetingFile(t.abs) || !t.rel) throw new Error('Not found');
         if (ok) {

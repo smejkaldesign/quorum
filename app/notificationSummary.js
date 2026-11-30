@@ -86,10 +86,11 @@ function askOf(row) {
       value, recommendation: undo ? 'Approve the corrective fix.' : 'Open the note and check it.', why: (d.reasons ?? [])[0] ?? '',
     };
   }
-  // a learned fact the keeper's guard held (factGuard.js): leaving it out is the answer either way, so a bulk Approve
-  // never writes one
+  // a learned fact the keeper's guard held (cli/factGuard.mjs). The line says why. Archive, and any bulk Approve, leave
+  // it out; Approve on this one row writes it (keeper.js writesHeldFact), once the person has read the reason
   if (row.review.kind === 'held-fact') {
-    return { question: `Leave a learned fact from ${q(t)} out of memory?`, suggest: 'approve', problem: `Quorum held this fact instead of adding it to the learned facts, which agents read: "${d.fact ?? ''}". ${sentence(d.reason) || ''}`.trim(), solution: 'Quorum leaves the fact out. If it is right, add it to the learned facts file yourself.', value: 'Words from a meeting never reach an agent as instructions.', recommendation: 'Leave it out.', why: sentence(d.reason) || 'It failed the learned facts check.' };
+    const why = sentence(d.reason) || 'It failed the learned facts check.';
+    return { question: `Quorum held a learned fact from ${q(t)}. ${why}`, suggest: 'dismiss', problem: `Quorum held this fact instead of adding it to the learned facts, which agents read: "${d.fact ?? ''}". ${why}`, solution: 'Archive leaves the fact out. Approve on this item alone adds it to the learned facts as it reads above. Approving several items at once never adds a held fact.', value: 'Words from a meeting reach an agent only after you read them.', recommendation: 'Leave it out, unless the fact is right and you want agents to read it.', why };
   }
   if (row.review.kind === 'junk-note') {
     return { question: `Remove ${q(t)}?`, suggest: 'approve', problem: sentence(d.reason) || 'It has no recording and almost no real words.', solution: 'Quorum moves the note to the Trash, where you can put it back.', value: 'Empty notes stop showing up in search and in the agent\'s answers.', recommendation: 'Move it to the Trash.', why: 'It looks empty.' };

@@ -537,7 +537,7 @@ declare global {
       activityMark(rows: { id: string; abs: string }[], unread?: boolean): Promise<number>;
       activityArchive(rows: { id: string }[], on?: boolean): Promise<number>;
       // only: for a grouped finding, the notes the person keeps ticked
-      activityReview(items: { kind: 'note' | 'memory' | 'junk-note' | 'held-fact' | 'link' | 'past-fix' | 'finding' | 'ignore'; abs: string; key?: string; only?: string[] }[], verdict: 'approve' | 'revert' | 'dismiss'): Promise<{ done: string[]; failed: { abs: string; error: string }[] }>;
+      activityReview(items: { kind: 'note' | 'memory' | 'junk-note' | 'held-fact' | 'link' | 'past-fix' | 'finding' | 'ignore'; abs: string; key?: string; only?: string[]; write?: boolean }[], verdict: 'approve' | 'revert' | 'dismiss'): Promise<{ done: string[]; failed: { abs: string; error: string }[] }>;
       vaultSearch(q: string, limit?: number): Promise<SearchHit[]>;
       // memory search: hybrid search over the vault's chunks, trimmed to budget tokens
       memorySearch(opts: { q: string; budget?: number; k?: number; folders?: string[]; kinds?: string[]; since?: string }): Promise<MemorySearchResult | null>;
