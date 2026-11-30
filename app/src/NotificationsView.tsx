@@ -134,7 +134,7 @@ export function Row({ row, me, picked, busy, onPick, onOpen, onOpenFile, onMark,
                 <DismissButton disabled={busy || working} onDismiss={() => onArchive(true)} />
                 {working
                   ? <span className="icon-btn mh-icon mh-busy" role="img" aria-label="Working"><i className="run-spin" /></span>
-                  : <button className="icon-btn mh-icon mh-yes" disabled={busy} aria-label="Approve" data-tip={`Approve: ${row.summary.recommendation ?? ''}`} onClick={() => { setWorking(true); Promise.resolve(onDecide('approve')).finally(() => setWorking(false)); }}><IconCheck width={16} height={16} /></button>}
+                  : <button className="icon-btn mh-icon mh-yes" disabled={busy} aria-label="Approve" data-tip={row.review?.kind === 'held-fact' ? 'Approve: add this fact to the learned facts' : `Approve: ${row.summary.recommendation ?? ''}`} onClick={() => { setWorking(true); Promise.resolve(onDecide('approve')).finally(() => setWorking(false)); }}><IconCheck width={16} height={16} /></button>}
               </span>
             </span>
           )}
@@ -258,10 +258,11 @@ export function NotificationsView({ me, onOpenNote, onOpenGuardrails }: { me: { 
   };
   // Approve takes each row's recommendation (for a large memory rewrite that is putting back the earlier text);
   // Dismiss marks rows reviewed and changes nothing
-  const decide = async (rows: FeedRow[], verdict: 'approve' | 'dismiss') => {
+  // single: the Approve on one row. Only that path asks to write a held learned fact (keeper.js writesHeldFact)
+  const decide = async (rows: FeedRow[], verdict: 'approve' | 'dismiss', { single = false } = {}) => {
     const picked = rows.filter((r) => r.review);
     if (!picked.length) return;
-    const groups = new Map<'approve' | 'revert' | 'dismiss', { kind: NonNullable<FeedRow['review']>['kind']; abs: string; key?: string }[]>();
+    const groups = new Map<'approve' | 'revert' | 'dismiss', { kind: NonNullable<FeedRow['review']>['kind']; abs: string; key?: string; write?: boolean }[]>();
     const fixes = picked.filter((r) => verdict === 'approve' && r.review!.kind === 'link').map((r) => r.review!.key!);
     // a link fix is announced once it ends (toastWhenFixed), and only the fixes that started
     const waits = fixes.map((k) => waitFix(k));
@@ -273,7 +274,8 @@ export function NotificationsView({ me, onOpenNote, onOpenGuardrails }: { me: { 
     for (const r of picked) {
       if (verdict === 'approve' && r.review!.kind === 'link') continue;
       const v = verdict === 'dismiss' ? 'dismiss' : r.summary.ask?.suggest === 'reject' ? 'revert' : 'approve';
-      groups.set(v, [...(groups.get(v) ?? []), { kind: r.review!.kind, abs: r.target.abs, key: r.review!.key }]);
+      const write = single && picked.length === 1 && v === 'approve' && r.review!.kind === 'held-fact';
+      groups.set(v, [...(groups.get(v) ?? []), { kind: r.review!.kind, abs: r.target.abs, key: r.review!.key, ...(write ? { write } : {}) }]);
     }
     const list = picked;
     setBusy(true);
@@ -370,7 +372,7 @@ export function NotificationsView({ me, onOpenNote, onOpenGuardrails }: { me: { 
         {items.map((r) => (
           <Row key={r.id} row={r} me={me} picked={isPicked(r.id)} busy={busy} onPick={() => toggle(r.id)} onOpen={() => open(r)}
             onOpenFile={(abs) => { mark([r]); window.dispatchEvent(new CustomEvent('quorum:open-memory', { detail: abs })); }}
-            onMark={(unread) => mark([r], unread)} onDecide={(v) => decide([r], v)} onArchive={(on) => archive([r], on)} />
+            onMark={(unread) => mark([r], unread)} onDecide={(v) => decide([r], v, { single: true })} onArchive={(on) => archive([r], on)} />
         ))}
       </div>
       {page && !items.length && <div className="nf-empty"><IconBell width={22} height={22} /><p>{empty}</p></div>}

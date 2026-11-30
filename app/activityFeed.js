@@ -58,6 +58,8 @@ const prefOn = (prefs, key) => prefs?.[key] !== false;
 //   memories: { abs, rel, title?, note?, gone?, versions, updates, seenAt }
 //   denials:  { id, t, path, tool, surface, reason, guard, guardLabel }[]
 //   junk:     { abs, rel, title, reason, at }[], the notes upkeep found with no recording and no real words
+//   heldFacts: { id, fact, reason, abs, rel, title, date, at }[], the learned facts the keeper's guard held
+//             (cli/factGuard.mjs), each with the meeting note it came from
 //   findings: the review rules' findings (memorySweep.js), each with abs and archived
 //   links:    the open Memory health issues (vindex.js linkHealth, minus the ones declined), each with abs, the path
 //             of its first linking note
@@ -67,7 +69,7 @@ const prefOn = (prefs, key) => prefs?.[key] !== false;
 //             own marks, read and unread are the person's marks on single rows
 // drafts: row id -> the agent's draft of that item's fix (memoryDraft.js); ignores: the ignore rules Quorum proposes
 // (ruleRecords.js)
-export function feedRows({ notes = [], memories = [], denials = [], junk = [], links = [], runs = [], pastFixes = [], findings = [], drafts = {}, ignores = [], held = new Map(), state = {}, guardFile = null }) {
+export function feedRows({ notes = [], memories = [], denials = [], junk = [], heldFacts = [], links = [], runs = [], pastFixes = [], findings = [], drafts = {}, ignores = [], held = new Map(), state = {}, guardFile = null }) {
   const rows = [];
   const since = time(state.since);
   const read = state.read ?? {};
@@ -129,6 +131,10 @@ export function feedRows({ notes = [], memories = [], denials = [], junk = [], l
   for (const j of junk) {
     const at = time(j.at);
     push({ id: `r:junk:${j.abs}`, at, kind: 'note-updated', event: 'review', who: 'agent', target: { kind: 'note', abs: j.abs, rel: j.rel, title: j.title ?? titleOf({ rel: j.rel }) }, files: [], detail: { reason: j.reason ?? null }, review: { kind: 'junk-note' } }, null);
+  }
+  // a held learned fact asks to stay out of the learned facts; it opens on the meeting note it came from
+  for (const h of heldFacts) {
+    push({ id: `r:fact:${h.id}`, at: time(h.at), kind: 'memory-updated', event: 'review', who: 'agent', target: { kind: 'note', abs: h.abs, rel: h.rel, title: h.title ?? titleOf({ rel: h.rel }) }, files: [], detail: { fact: h.fact, reason: h.reason ?? null, date: h.date ?? null }, review: { kind: 'held-fact', key: h.id } }, null);
   }
   // each open Memory health issue asks to take its recommended action; it opens on its first linking note
   for (const m of links) {
