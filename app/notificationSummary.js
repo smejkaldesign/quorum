@@ -86,6 +86,11 @@ function askOf(row) {
       value, recommendation: undo ? 'Approve the corrective fix.' : 'Open the note and check it.', why: (d.reasons ?? [])[0] ?? '',
     };
   }
+  // a learned fact the keeper's guard held (factGuard.js): leaving it out is the answer either way, so a bulk Approve
+  // never writes one
+  if (row.review.kind === 'held-fact') {
+    return { question: `Leave a learned fact from ${q(t)} out of memory?`, suggest: 'approve', problem: `Quorum held this fact instead of adding it to the learned facts, which agents read: "${d.fact ?? ''}". ${sentence(d.reason) || ''}`.trim(), solution: 'Quorum leaves the fact out. If it is right, add it to the learned facts file yourself.', value: 'Words from a meeting never reach an agent as instructions.', recommendation: 'Leave it out.', why: sentence(d.reason) || 'It failed the learned facts check.' };
+  }
   if (row.review.kind === 'junk-note') {
     return { question: `Remove ${q(t)}?`, suggest: 'approve', problem: sentence(d.reason) || 'It has no recording and almost no real words.', solution: 'Quorum moves the note to the Trash, where you can put it back.', value: 'Empty notes stop showing up in search and in the agent\'s answers.', recommendation: 'Move it to the Trash.', why: 'It looks empty.' };
   }
@@ -197,7 +202,7 @@ const WHO = { keeper: 'Upkeep', agent: 'Quorum agent', import: 'An import', cli:
 // everything the feed knows about a row, as label and value pairs for the folded-open details
 export function detailsOf(row, { locale } = {}) {
   const d = row.detail ?? {};
-  const out = [['What', row.review?.kind === 'junk-note' ? 'Looks empty' : row.review?.kind === 'past-fix' ? (row.detail?.approve?.retro ? 'Retroactive improvement' : 'Past fix to check') : KIND_LABEL[row.kind] ?? row.kind], ['When', new Date(row.at).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' })]];
+  const out = [['What', row.review?.kind === 'junk-note' ? 'Looks empty' : row.review?.kind === 'held-fact' ? 'Learned fact held' : row.review?.kind === 'past-fix' ? (row.detail?.approve?.retro ? 'Retroactive improvement' : 'Past fix to check') : KIND_LABEL[row.kind] ?? row.kind], ['When', new Date(row.at).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' })]];
   const add = (label, value) => { if (value != null && value !== '') out.push([label, String(value)]); };
   if (row.kind === 'guardrail') {
     add('Rule', d.guardLabel || d.guard);

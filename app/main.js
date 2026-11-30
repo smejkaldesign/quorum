@@ -2160,7 +2160,7 @@ function feedSources() {
   const links = linkItems.map((m) => { const a = says.get(`${ROW.link}${m.target.toLowerCase()}`); return { ...withMarks(m, left, declined), abs: path.join(b.vault, m.sources?.[0] ?? ''), ...(a ? { approve: a } : {}) }; });
   const v = b.vault;
   const runs = fixRunList().filter((r) => r.vault === v && (r.endedAt ?? r.queuedAt) > Date.now() - 7 * 86400000);
-  return { notes, memories, denials, junk: keeper.junk(), links, runs, pastFixes: pastFixRows(), findings: findingsNow(), drafts: draftViews(), ignores: ignoreRows(), held: gateHeld(), state, guardFile: DENIAL_LOG };
+  return { notes, memories, denials, junk: keeper.junk(), heldFacts: keeper.heldFacts(), links, runs, pastFixes: pastFixRows(), findings: findingsNow(), drafts: draftViews(), ignores: ignoreRows(), held: gateHeld(), state, guardFile: DENIAL_LOG };
 }
 // the files the last build read, stat'ed 16 at a time; a file whose head or title is kept but out of date is read again
 async function feedPrefetch(files) {
@@ -2283,7 +2283,7 @@ handleAction('activity-review', async (_e, items, verdict) => {
   const done = [];
   const failed = [];
   for (const it of Array.isArray(items) ? items : []) {
-    const t = it?.kind === 'link' || it?.kind === 'past-fix' || it?.kind === 'finding' || it?.kind === 'ignore' ? { abs: String(it.abs ?? ''), rel: null } : feedFile(it?.abs);
+    const t = it?.kind === 'link' || it?.kind === 'past-fix' || it?.kind === 'finding' || it?.kind === 'ignore' || it?.kind === 'held-fact' ? { abs: String(it.abs ?? ''), rel: null } : feedFile(it?.abs);
     try {
       if (!t) throw new Error('Not found');
       const at = new Date().toISOString();
@@ -2320,6 +2320,9 @@ handleAction('activity-review', async (_e, items, verdict) => {
       } else if (it.kind === 'ignore') {
         // Approve stores the ignore rule; Archive turns the proposal down
         if (ok) acceptIgnore(String(it.key ?? '')); else dismissIgnore(String(it.key ?? ''), true);
+      } else if (it.kind === 'held-fact') {
+        // a held learned fact stays out either way (factGuard.js)
+        if (!keeper.answerFact(String(it.key ?? ''))) throw new Error('Not found');
       } else if (it.kind === 'junk-note') {
         if (!meetingFile(t.abs) || !t.rel) throw new Error('Not found');
         if (ok) {
