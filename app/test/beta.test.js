@@ -248,20 +248,39 @@ describe('the Cloud edition: sign in first, then the account', () => {
     beta.stop();
   });
 
-  it('reads a project without account_access as active in production and inactive in development', async () => {
-    const prod = make({ edition: 'cloud', account: fakeAccount({ missing: true }) }).beta;
+  it('keeps the gate down in both environments on a project without account_access, the owner included', async () => {
+    for (const environment of ['production', 'development']) {
+      const { beta } = make({ edition: 'cloud', environment, account: fakeAccount({ missing: true, access: {} }) });
+      expect((await beta.gateStatus()).gate).toBe(false);
+      beta.stop();
+    }
+  });
+
+  it('reads no answer and no earlier one as production open, development closed', async () => {
+    const prod = make({ edition: 'cloud', account: fakeAccount({ offline: true }) }).beta;
     expect((await prod.gateStatus()).gate).toBe(false);
     prod.stop();
-    const dev = make({ edition: 'cloud', environment: 'development', account: fakeAccount({ missing: true }) }).beta;
+    const dev = make({ edition: 'cloud', environment: 'development', account: fakeAccount({ offline: true }) }).beta;
     expect((await dev.gateStatus()).gate).toBe(true);
   });
 
-  it('keeps the gate down for an install that stored an accepted code before, without asking the account', async () => {
+  it('keeps the gate down for a signed-out install that stored an accepted code before, without asking the account', async () => {
     const account = fakeAccount({ email: null });
     const { beta } = make({ edition: 'cloud', account, settings: { beta: { code: 'ABCD-EFGH', plan: 'free', email: 'ada@example.com' } } });
     expect(await beta.gateStatus()).toMatchObject({ gate: false, code: 'ABCD-EFGH' });
-    expect(account.email).not.toHaveBeenCalled();
     expect(account.access).not.toHaveBeenCalled();
+  });
+
+  it('asks the account once someone is signed in, stored code or not, so a revoked environment takes effect', async () => {
+    const stored = { beta: { code: 'ABCD-EFGH', plan: 'free', email: 'ada@example.com' } };
+    // the backfill gave every existing account production, so the account behind a stored code stays in
+    const kept = make({ edition: 'cloud', account: fakeAccount(), settings: structuredClone(stored) }).beta;
+    expect(await kept.gateStatus()).toMatchObject({ gate: false, signedIn: true });
+    kept.stop();
+    const account = fakeAccount({ access: {} });
+    const revoked = make({ edition: 'cloud', account, settings: structuredClone(stored) }).beta;
+    expect(await revoked.gateStatus()).toMatchObject({ gate: true, signedIn: true, account: 'ada@example.com' });
+    expect(account.access).toHaveBeenCalledWith('production');
   });
 
   it('still keeps a code the relay accepted with no account signed in, and the email it was issued to', async () => {

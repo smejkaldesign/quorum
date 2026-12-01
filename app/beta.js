@@ -4,7 +4,8 @@
 // may use the environment this copy runs in; an account that may not enters a code for its own email, which the
 // database redeems without signing out (access_code_activate). Once a day the install reports to the relay (POST
 // /v1/beta/heartbeat) so active installs can be counted: a signed-in Cloud install with its session token, an install
-// with a code with that code. An install that stored an accepted code before this change keeps working as it did.
+// with a code with that code. An install that stored an accepted code before this change keeps working while signed
+// out; once signed in, the account's access decides.
 // Pure Node: the main process registers it; the tests call it with fake fetch, account and timers.
 import { randomUUID } from 'node:crypto';
 import { CODE, LENGTH_MESSAGE, definiteRefusal, normalizeCode } from './betaCode.js';
@@ -35,9 +36,10 @@ export function betaState(settings, on) {
 // how long until the next heartbeat is due: at once when none was sent, otherwise a day after the last one
 export const nextHeartbeatIn = (lastAt, now = Date.now()) => (lastAt ? Math.max(0, lastAt + HEARTBEAT_EVERY - now) : 0);
 
-// what an account reads as when the server cannot say: a project without account_access (migration 0051 not applied
-// yet), or no answer and no earlier one for this account. Every account that existed before 0051 holds production, so
-// production admits it as before; development stays closed
+// what an account reads as when the server gives no answer and there is no earlier one for this account. Every account
+// that existed before 0051 holds production, so production admits it as before; development stays closed until the
+// account has been checked once. A project without account_access at all (0051 not applied) is a different case: it
+// cannot tell anyone apart, so the gate stays down in both environments
 export const unknownAccess = (environment) => environment === 'production';
 
 const ENV_NAMES = { production: 'the installed Quorum', development: 'a development copy' };
@@ -88,21 +90,23 @@ export function createBeta({ settings, saveSettings = () => {}, account = null, 
       remember(r.active, email);
       return { active: r.active, owner: r.owner === true, environments: Array.isArray(r.environments) ? r.environments : [] };
     }
-    if (r?.missing) { log('beta', 'the project has no account_access (migration 0051); reading the account by environment'); return { active: unknownAccess(environment), environments: [], missing: true }; }
+    if (r?.missing) { log('beta', 'the project has no account_access (migration 0051); the gate stays down'); return { active: true, environments: [], missing: true }; }
     log('beta access', r?.error ?? 'no answer');
     const last = settings.access?.[environment];
     if (last && last.email === email) return { active: last.active === true, environments: [], offline: true };
     return { active: unknownAccess(environment), environments: [], offline: true };
   }
 
-  // the renderer's reading. Local edition, or a stored accepted code: settings alone. Cloud without a code: signIn
-  // while no account is signed in, then the account's own access to this environment
+  // the renderer's reading. Local edition: settings alone. Cloud: while no account is signed in, a stored accepted code
+  // from before sign-in came first keeps the gate down and anything else asks for sign-in; once an account is signed
+  // in, its own access to this environment decides, stored code or not, so platform_revoke_environment reaches it.
+  // Every account that existed before 0051 holds production (the backfill), so a stored code's account stays in
   let wasSignedIn = false;
   async function gateStatus() {
     const s = status();
-    if (!s.gate || !account) return s;
+    if (!s.on || !account) return s;
     const email = await accountEmail();
-    if (!email) { wasSignedIn = false; return { ...s, signIn: true, signedIn: false }; }
+    if (!email) { wasSignedIn = false; return s.gate ? { ...s, signIn: true, signedIn: false } : s; }
     const a = await accountAccess(email);
     // a sign-in starts the heartbeat for this account at once rather than a day later
     if (!wasSignedIn) { wasSignedIn = true; if (a.active) start(); }
