@@ -2890,13 +2890,19 @@ button.meta-pill:hover:not(:disabled), a.meta-pill:hover, .nf-toggle:hover, .nf-
 .acct-back { margin: 12px 0 0 -8px; align-self: flex-start; }
 /* the first sign-in screen (FirstSignIn): centered in the onboarding card, no inner card, Google and email stacked */
 .acct-first-step { text-align: center; }
-.onb-card.acct-first-card { padding-top: 56px; padding-bottom: 48px; }
+/* the first sign-in screen: no card; the whole window takes the card color */
+.onb.acct-first-page { background: var(--container-bg); }
+.onb-card.acct-first-card { padding-top: 56px; padding-bottom: 48px; background: transparent; border: 0; }
 .acct-first-step .onb-mark { display: block; margin: 0 auto 14px; }
 .acct-first { display: flex; flex-direction: column; align-items: stretch; width: min(400px, 100%); margin: 0 auto; }
 .acct-first .acct-copy { margin: 0 0 18px; }
+.acct-first .acct-copy + .acct-google { margin-top: 18px; }
 .acct-first .set-line { display: flex; align-items: center; gap: 12px; padding: 6px 0; text-align: left; }
 .acct-first .set-line.acct-google { flex-direction: column; align-items: stretch; gap: 10px; padding: 0; }
 .acct-first .acct-google .pill { justify-content: center; }
-.acct-first .acct-or-word { align-self: center; }
-.acct-first .acct-back { align-self: flex-start; margin: 0 0 10px -8px; }
+.acct-first .acct-or-word { align-self: stretch; display: flex; align-items: center; gap: 12px; color: var(--muted); }
+.acct-first .acct-or-word::before, .acct-first .acct-or-word::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.acct-first .acct-title { position: relative; align-self: center; margin: 0 0 10px; }
+.acct-first .acct-title-back { position: absolute; right: 100%; top: 50%; transform: translateY(-50%); margin-right: 12px; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; }
+.acct-first .acct-title-back:hover:not(:disabled) { background: var(--hover); color: var(--text); }
 .acct-first .set-error { margin: 12px 0 0; }
