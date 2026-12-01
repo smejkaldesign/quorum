@@ -108,6 +108,13 @@ jobs:
         run: npm run typecheck && npm test && npm run check:content
         working-directory: app
 
+      # the beta gate is off in source, so a build from a fork has none; only this workflow turns it on, through
+      # electron-builder's extraMetadata, which both package steps read (package-cloud.mjs spreads build.extraMetadata)
+      - name: Turn the beta gate on
+        if: env.SKIP != '1'
+        run: node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));p.build.extraMetadata={...(p.build.extraMetadata||{}),quorumBetaGate:true};fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n');console.log('quorumBetaGate set')"
+        working-directory: app
+
       # the installed app cannot read a .env, so the Google client rides in its package.json the way the Cloud build's Supabase values do
       - name: Add the Google Calendar client
         if: env.SKIP != '1' && env.HAS_GOOGLE_CLIENT == 'true'

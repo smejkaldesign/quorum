@@ -306,6 +306,9 @@ contextBridge.exposeInMainWorld('quorum', {
   // account (hosted edition): sign-in by email code, workspaces, members, sync. Handlers live in account.js
   accountStatus: () => ipcRenderer.invoke('account-status'),
   accountSendCode: (email, accessCode) => ipcRenderer.invoke('account-send-code', email, accessCode),
+  // access per environment (migration 0051): the signed-in account's access, and a code it redeems without signing out
+  accountAccess: (environment) => ipcRenderer.invoke('account-access', environment),
+  accountActivateCode: (code) => ipcRenderer.invoke('account-activate-code', code),
   accountVerifyCode: (email, code) => ipcRenderer.invoke('account-verify-code', email, code),
   accountSignOut: () => ipcRenderer.invoke('account-sign-out'),
   accountGoogle: () => ipcRenderer.invoke('account-google'),

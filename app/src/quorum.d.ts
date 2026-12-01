@@ -174,7 +174,14 @@ export type Role = 'owner' | 'admin' | 'member';
 export type AccountWorkspace = { id: string; name: string; domain: string | null; domainJoin: boolean; role: Role; teamEnabled?: boolean };
 // the beta gate (app/beta.js): gate is true while an access code is still needed; machineId is the anonymous id this
 // install reports with its code and version once a day while the beta lasts
-export type BetaState = { gate: boolean; on: boolean; code: string | null; plan: 'free' | 'cloud' | string | null; email?: string | null; signedIn?: boolean; acceptedAt: string | null; machineId: string | null; lastHeartbeatAt: number | null };
+// In the Cloud edition without a stored code: signIn while no account is signed in; once one is, account is its email
+// and environments are the ones it may use (migration 0051). environment is the one this copy runs in
+export type QuorumEnvironment = 'production' | 'development';
+export type BetaState = {
+  gate: boolean; on: boolean; code: string | null; plan: 'free' | 'cloud' | string | null; email?: string | null; acceptedAt: string | null; machineId: string | null; lastHeartbeatAt: number | null;
+  environment?: QuorumEnvironment; signIn?: boolean; signedIn?: boolean; account?: string; owner?: boolean; environments?: QuorumEnvironment[]; offline?: boolean;
+};
+export type AccountAccess = { active: boolean; owner: boolean; plan: string; environments: QuorumEnvironment[] } | { missing: true } | { offline: true } | { error: string };
 // feature flags (app/flags.js): each key with its value and where the value came from, in order of precedence env,
 // relay, cache (the last relay answer, from an earlier run), defaults (built into the app)
 export type FlagSource = 'env' | 'relay' | 'cache' | 'defaults';
@@ -777,6 +784,8 @@ declare global {
       onboardingDone(): Promise<boolean>;
       accountStatus(): Promise<AccountState>;
       accountSendCode(email: string, accessCode?: string): Promise<Result & { needsCode?: boolean; email?: string }>;
+      accountAccess(environment: QuorumEnvironment): Promise<AccountAccess>;
+      accountActivateCode(code: string): Promise<Result & { environment?: string | null; plan?: string | null; environments?: QuorumEnvironment[]; offline?: boolean }>;
       accountVerifyCode(email: string, code: string): Promise<Result>;
       accountSignOut(): Promise<void>;
       accountGoogle(): Promise<Result>;
@@ -892,8 +901,8 @@ declare global {
       billingCard(): Promise<Result & { card?: BillingCard }>;
       teamEnabledSet(on: boolean): Promise<AccountState & { error?: string }>;
       betaStatus(): Promise<BetaState>;
-      // refused: the code itself was turned down (clear it); false when the relay could not be reached or failed
-      betaCheck(code: string): Promise<{ ok: boolean; plan?: string; email?: string | null; notice?: string | null; reason?: string; refused?: boolean; status?: BetaState }>;
+      // refused: the code itself was turned down (clear it); false when the server could not be reached or failed
+      betaCheck(code: string): Promise<{ ok: boolean; plan?: string | null; email?: string | null; reason?: string; refused?: boolean; status?: BetaState }>;
       flags(): Promise<FlagsState>;
       flagsRefresh(): Promise<FlagsState>;
       onFlags(cb: (s: FlagsState) => void): Unsub;

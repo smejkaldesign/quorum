@@ -5444,13 +5444,16 @@ registerOnboarding({
     return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
   },
 });
-// the beta gate (beta.js): an access code before anything else, in both editions, until the build turns the gate off.
-// A copy on the local Supabase stack checks its code against a relay on this Mac
+// the beta gate (beta.js): access before anything else, in both editions, when the build turns the gate on (the
+// official release, or a development copy on the hosted project). A copy on the local Supabase stack checks its code
+// against a relay on this Mac
 registerBeta({
-  ipcMain, settings, saveSettings, on: gateOn({ pkg: packagedMeta, development: isDevelopment }), edition: EDITION, version: app.getVersion(), log,
+  ipcMain, settings, saveSettings, edition: EDITION, environment: ENV, version: app.getVersion(), log,
+  on: () => gateOn({ pkg: packagedMeta, development: isDevelopment, source: EDITION === 'cloud' ? account.envStatus?.().config ?? null : null }),
   source: () => account.envStatus?.().config ?? 'production',
-  // Cloud edition: the account is the identity; a signed-in account skips the gate, and a code for another email signs it out
-  account: EDITION === 'cloud' ? { email: account.sessionEmail, signOut: account.handlers['account-sign-out'] } : null,
+  // Cloud edition: the account is the identity. Sign-in comes first, then the account's access to this environment;
+  // an account without it enters a code for its own email and stays signed in
+  account: EDITION === 'cloud' ? { email: account.sessionEmail, access: account.handlers['account-access'], activate: account.handlers['account-activate-code'], token: account.accessToken } : null,
 });
 // feature flags (flags.js): the admin app's switches, read from the relay on launch and every hour; QUORUM_FLAGS in
 // the environment overrides them for a dev copy. Both editions read the same list

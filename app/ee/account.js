@@ -103,6 +103,10 @@ export function plain(err, fallback = 'Something went wrong. Try again.') {
   if (code.startsWith('P0') && msg && !/[(){};]|column|relation|syntax/i.test(msg)) return msg.endsWith('.') ? msg : `${msg}.`;
   return fallback;
 }
+// an RPC the project does not have yet: PostgREST answers PGRST202, Postgres 42883
+export const missingFunction = (err) => ['PGRST202', '42883'].includes(String(err?.code ?? '')) || /could not find the function|function .* does not exist/i.test(String(err?.message ?? ''));
+// a request that never reached the project; supabase-js reports it as an error rather than throwing
+export const offlineError = (err) => /fetch failed|network|ENOTFOUND|ECONNREFUSED|ETIMEDOUT|timeout/i.test(String(err?.message ?? err ?? ''));
 
 // The browser lands here after Google: quorum://auth/callback?code=… from the installed app, or the loopback URL a
 // development copy listens on. Supabase reports a refused sign-up in the same place as error_description.
@@ -320,6 +324,31 @@ export function createAccount({ settings, saveSettings, log = () => {}, brain = 
       if (error) return fail(error, 'The code could not be sent. Try again in a minute.');
       return { ok: true, email: e };
     }),
+    // whether the signed-in account may use an environment (migration 0051, account_access). A project without the
+    // function answers { missing: true } and an unreachable one { offline: true }; beta.js decides what those mean
+    'account-access': guard(async (environment) => {
+      const env = environment === 'development' ? 'development' : 'production';
+      const { data, error } = await client.rpc('account_access', { environment: env });
+      if (error) {
+        if (missingFunction(error)) return { missing: true };
+        if (offlineError(error)) return { offline: true };
+        log('account access', error.message ?? error);
+        return { error: plain(error) };
+      }
+      return { active: data?.active === true, owner: data?.owner === true, plan: data?.plan ?? 'free', environments: Array.isArray(data?.environments) ? data.environments : [] };
+    }),
+    // a signed-in account enters a code issued to its email; the database redeems it and adds the environments it
+    // opens (access_code_activate, migration 0051). The account stays signed in
+    'account-activate-code': guard(async (accessCode) => {
+      const code = codeChars(accessCode).join('');
+      if (!code) return { error: 'Enter the access code.' };
+      const { data, error } = await client.rpc('access_code_activate', { code });
+      if (error) {
+        if (offlineError(error)) return { error: 'Quorum could not reach the server. Try again.', offline: true };
+        return fail(error, 'That access code is not valid for this account.');
+      }
+      return { ok: true, environment: data?.environment ?? null, plan: data?.plan ?? null, environments: Array.isArray(data?.environments) ? data.environments : [] };
+    }),
     'account-verify-code': guard(async (email, code) => {
       const e = String(email ?? '').trim().toLowerCase(), token = String(code ?? '').replace(/\D/g, '');
       if (!EMAIL.test(e)) return { error: 'Enter a full email address.' };
@@ -508,7 +537,12 @@ export function createAccount({ settings, saveSettings, log = () => {}, brain = 
     try { const { data } = await client.auth.getSession(); if (data?.session?.user?.email) return data.session.user.email; } catch {}
     return storedEmail();
   };
-  return { ...account, handlers, refresh, sync, meetingsKb, graphSync, envStatus, sessionEmail, stop: () => { clearInterval(pullTimer); inner.stop(); graphSync.stop(); } };
+  // the live session's access token for the relay (the beta heartbeat); null when signed out or offline
+  const accessToken = async () => {
+    if (!client) return null;
+    try { const { data } = await client.auth.getSession(); return data?.session?.access_token ?? null; } catch { return null; }
+  };
+  return { ...account, handlers, refresh, sync, meetingsKb, graphSync, envStatus, sessionEmail, accessToken, stop: () => { clearInterval(pullTimer); inner.stop(); graphSync.stop(); } };
 }
 
 // wires the account into the main process: one IPC handler per entry, and every change goes to the UI as 'account'
