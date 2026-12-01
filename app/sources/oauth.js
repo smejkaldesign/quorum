@@ -177,15 +177,16 @@ export function doneText(connector, name) {
   return n ? `Quorum is connected to ${n}. You can close this tab.` : 'You can close this tab and go back to Quorum.';
 }
 // q.connector is the library id of the connector that signed in; Back to Quorum opens the app on its page, or on the
-// Connectors list when the page does not know the connector (the 45 second fallback)
+// Connectors list when the page does not know the connector (the 45 second fallback). An account sign-in passes its
+// own title, text and back link (ee/account.js)
 export const loopbackPage = (q) => {
   const esc = (s) => String(s ?? '').replace(/[<>&"']/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&#39;' }[c]));
-  const back = connectorLink(q.connector && Object.hasOwn(CONNECTOR_BY_ID, q.connector) ? q.connector : null);
+  const back = q.back ?? connectorLink(q.connector && Object.hasOwn(CONNECTOR_BY_ID, q.connector) ? q.connector : null);
   const failed = q.error || q.failed;
   const reason = failed ? String(q.failed || q.error_description || q.error).trim() : '';
   const cut = reason.indexOf('. ');
-  const title = q.pending ? 'Almost there' : failed ? esc(cut > 0 ? reason.slice(0, cut) : reason.replace(/\.$/, '')) : `Connected${q.name ? ` to ${esc(q.name)}` : ''}`;
-  const body = q.pending ? 'Go back to Quorum to see the result.' : failed ? esc(cut > 0 ? reason.slice(cut + 2) : 'Go back to Quorum to try again.') : esc(doneText(q.connector, q.name));
+  const title = q.title && !failed ? esc(q.title) : q.pending ? 'Almost there' : failed ? esc(cut > 0 ? reason.slice(0, cut) : reason.replace(/\.$/, '')) : `Connected${q.name ? ` to ${esc(q.name)}` : ''}`;
+  const body = q.text && !failed ? esc(q.text) : q.pending ? 'Go back to Quorum to see the result.' : failed ? esc(cut > 0 ? reason.slice(cut + 2) : 'Go back to Quorum to try again.') : esc(doneText(q.connector, q.name));
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Quorum</title>
 <style>
 html,body{height:100%;margin:0}body{background:#0b0b0c;color:#f2f2f3;font:16px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text",Helvetica,Arial,sans-serif}

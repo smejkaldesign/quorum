@@ -5,7 +5,7 @@ import { BY_ID, cleanConnectors, cleanProviders, needsKey, providerFor, provider
 import { connectorKey, removeConnectorKey, setConnectorKey, testSavedConnector } from './connectors/keys.js';
 import { createConnectGuard, guardIpc } from './connectors/connectGuard.js';
 import { createOverlap } from './connectors/mcpOverlap.js';
-import { appScheme, createConnectorLinks, setLinkScheme } from './connectors/appLink.js';
+import { appScheme, createConnectorLinks, isAppLink, setLinkScheme } from './connectors/appLink.js';
 import { createAgentLink } from './agentLink.js';
 import { checkConnection } from './connectionCheck.js';
 import { openSpeech, SPEECH_ENGINES } from './speech/provider.js';
@@ -220,6 +220,8 @@ app.on('open-url', (e, url) => { if (/^quorum:\/\/note\//.test(url)) { e.prevent
 setLinkScheme(appScheme(app.isPackaged));
 const connectorLinks = createConnectorLinks({ windowReady: () => !!win && !win.isDestroyed(), deliver: (id) => { openMain(); toUI('connector-link', { id }); } });
 app.on('open-url', (e, url) => { if (connectorLinks.open(url)) e.preventDefault(); });
+// <scheme>://open (Back to Quorum after an account sign-in) brings the window forward as it is
+app.on('open-url', (e, url) => { if (isAppLink(url)) { e.preventDefault(); if (win && !win.isDestroyed()) openMain(); } });
 ipcMain.handle('connector-links-ready', () => { connectorLinks.ready(); });
 function resolveNoteLink(url) {
   const m = String(url).match(/^quorum:\/\/note\/([^#?]+)(?:#(.*))?$/);

@@ -11,6 +11,10 @@ let current = 'quorum';
 export const setLinkScheme = (scheme) => { current = scheme; };
 export const linkScheme = () => current;
 
+// the app itself, as it is: Back to Quorum on the page an account sign-in ends on (ee/account.js)
+export const appLink = (scheme = current) => `${scheme}://open`;
+export const isAppLink = (url, scheme = current) => String(url ?? '').toLowerCase().replace(/\/+$/, '') === `${scheme}://open`;
+
 // a connector's page, or with no id the Connectors list
 export const connectorLink = (id, scheme = current) => (id ? `${scheme}://connectors/${encodeURIComponent(id)}` : `${scheme}://connectors`);
 

@@ -88,7 +88,7 @@ export function AccountSlot({ fallback = null }: { fallback?: ReactNode }) {
 export function FirstSignIn() {
   return (
     <div className="onb">
-      <div className="onb-card">
+      <div className="onb-card acct-first-card">
         <section className="onb-step acct-first-step">
           <img className="onb-mark" src={mark} alt="" />
           <h1>Sign in to Quorum</h1>

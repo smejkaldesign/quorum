@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { appScheme, connectorLink, connectorRoute, parseConnectorLink, setLinkScheme } from '../connectors/appLink.js';
+import { appLink, appScheme, connectorLink, connectorRoute, isAppLink, parseConnectorLink, setLinkScheme } from '../connectors/appLink.js';
 import { CHECKABLE, installSummary } from '../connectors/oauthApps.js';
 import { IDENTITY, createAccounts, tokenKey } from '../sources/accounts.js';
 import { doneText, loopbackPage } from '../sources/oauth.js';
@@ -161,6 +161,23 @@ describe('the page a sign-in ends on', () => {
   it('the 45 second fallback, which knows no connector, links to the list in this copy\'s scheme', () => {
     setLinkScheme('quorum-dev');
     expect(loopbackPage({ pending: true })).toContain('<a class="btn" href="quorum-dev://connectors">Back to Quorum</a>');
+  });
+  it('an account sign-in shows its own title and text and links back to the app as it is', () => {
+    setLinkScheme('quorum-dev');
+    const page = loopbackPage({ back: appLink(), title: 'Signed in', text: 'You are signed in to Quorum. You can close this tab.' });
+    expect(page).toContain('<h1>Signed in</h1>');
+    expect(page).toContain('You are signed in to Quorum.');
+    expect(page).toContain('<a class="btn" href="quorum-dev://open">Back to Quorum</a>');
+    const failed = loopbackPage({ back: appLink(), title: 'Signed in', failed: 'That Google account has no Quorum account yet. Sign in with your email.' });
+    expect(failed).not.toContain('<h1>Signed in</h1>');
+    expect(failed).toContain('href="quorum-dev://open"');
+    expect(loopbackPage({ title: '<b>x</b>' })).not.toContain('<b>x</b>');
+  });
+  it('reads the app link only in the scheme this copy registered', () => {
+    expect(isAppLink('quorum://open')).toBe(true);
+    expect(isAppLink('quorum://open/')).toBe(true);
+    expect(isAppLink('quorum-dev://open')).toBe(false);
+    expect(isAppLink('quorum://connectors')).toBe(false);
   });
   it('escapes the interpolated name', () => {
     const page = loopbackPage({ name: '<img src=x onerror=alert(1)>' });
