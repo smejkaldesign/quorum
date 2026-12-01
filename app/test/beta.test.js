@@ -264,10 +264,10 @@ describe('the Cloud edition: sign in first, then the account', () => {
     expect((await dev.gateStatus()).gate).toBe(true);
   });
 
-  it('keeps the gate down for a signed-out install that stored an accepted code before, without asking the account', async () => {
+  it('asks a signed-out install to sign in even when an earlier version stored an accepted code', async () => {
     const account = fakeAccount({ email: null });
     const { beta } = make({ edition: 'cloud', account, settings: { beta: { code: 'ABCD-EFGH', plan: 'free', email: 'ada@example.com' } } });
-    expect(await beta.gateStatus()).toMatchObject({ gate: false, code: 'ABCD-EFGH' });
+    expect(await beta.gateStatus()).toMatchObject({ gate: true, signIn: true, signedIn: false, code: 'ABCD-EFGH' });
     expect(account.access).not.toHaveBeenCalled();
   });
 

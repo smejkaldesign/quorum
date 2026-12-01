@@ -106,7 +106,8 @@ export function createBeta({ settings, saveSettings = () => {}, account = null, 
     const s = status();
     if (!s.on || !account) return s;
     const email = await accountEmail();
-    if (!email) { wasSignedIn = false; return s.gate ? { ...s, signIn: true, signedIn: false } : s; }
+    // Cloud signs in first: a code an earlier version stored only keeps the heartbeat going, it never stands in for an account
+    if (!email) { wasSignedIn = false; return { ...s, gate: true, signIn: true, signedIn: false }; }
     const a = await accountAccess(email);
     // a sign-in starts the heartbeat for this account at once rather than a day later
     if (!wasSignedIn) { wasSignedIn = true; if (a.active) start(); }
