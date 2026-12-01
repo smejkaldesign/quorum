@@ -421,12 +421,12 @@ const RULE = [
   (c) => `Use the same template for ${c.k} every time so the results compare.`,
   (c) => `Link ${c.k} from the project note so people can find it.`,
   (c) => `Give ${c.k} ${c.g.int(2, 6) * 5} minutes at most.`,
-  (c) => `When ${c.k} fail twice, write down why before trying again.`,
+  (c) => `If a round of ${c.k} goes badly twice, write down why before trying again.`,
   (c) => `Keep a short list of open questions at the top of ${c.k}.`,
-  (c) => `Share ${c.k} in writing first, then discuss them live.`,
+  (c) => `Share ${c.k} in writing first, then meet to discuss.`,
   (c) => `Name one person who can say no on ${c.k}.`,
   (c) => `Write ${c.k} for someone who joined last week.`,
-  (c) => `If ${c.k} change more than ${c.g.int(3, 6)} times in a quarter, the first version was rushed.`,
+  (c) => `If the plan for ${c.k} changes more than ${c.g.int(3, 6)} times in a quarter, the first version was rushed.`,
 ];
 const LEARNED = [
   (c) => `We first wrote this down in ${c.mo}, after ${c.P()} had the same problem with ${c.k} twice in one week.`,
