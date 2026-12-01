@@ -5,6 +5,7 @@ import { GoogleMark, IconBack, IconBuilding, IconMail, IconMore, IconPower, Icon
 import { accountApi } from './accountMock';
 import { PhraseConfirm, useDataResetInfo } from '../../src/DeleteData';
 import mark from '../../assets/quorum-mark.png';
+import markDev from '../../assets/quorum-mark-dev.png';
 
 const api = accountApi();
 
@@ -90,8 +91,9 @@ export function FirstSignIn() {
     <div className="onb">
       <div className="onb-card acct-first-card">
         <section className="onb-step acct-first-step">
-          <img className="onb-mark" src={mark} alt="" />
-          <h1>Sign in to Quorum</h1>
+          {/* the development copy shows its green mark and says Dev, the way the main window and the Dock do */}
+          <img className="onb-mark" src={window.quorum.isDev ? markDev : mark} alt="" />
+          <h1>{window.quorum.isDev ? 'Sign in to Quorum Dev' : 'Sign in to Quorum'}</h1>
           <SignIn first />
         </section>
       </div>
