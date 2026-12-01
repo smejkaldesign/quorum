@@ -1,10 +1,16 @@
-// The demo vault the development copy runs on (npm run dev:demo): a made-up founder's memory with people, projects,
-// decisions, daily notes, meeting notes from Quorum and from Granola, a confidential note, links that point nowhere and
-// a fact two notes disagree on, so Memory, Memory health, guardrails and the memory check all have something to show.
-// Every name, company and address is made up. Dates count back from `now`, so the demo always reads as recent.
+// The demo vault the development copy runs on (npm run dev:demo): about ten weeks of a made-up founder's memory at
+// Acme Notes, with people, customers, projects, decisions, daily notes, meeting notes from Quorum and from Granola, a
+// confidential note, links that point nowhere and a fact two notes disagree on, so Memory, Memory health, guardrails
+// and the memory check all have something to show. demoCalendar adds upcoming meetings for today and the next work
+// days, and demoPreps the prep notes Quorum would have written for the first ones. Every name, company and address is
+// made up. Dates count back from `now`, so the demo always reads as recent.
+import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { folderName, plan, writeStarter } from '../starter.js';
+import { prepRel, renderPrep } from '../meetingPrep.js';
+import { PLATFORM_NAMES } from '../meetingPrepRun.js';
+import { PEOPLE, buildMeetings, buildNotes, granolaMeeting, quorumMeeting } from './demoNotes.mjs';
 
 export const DEMO_NAME = 'Demo memory';
 const ANSWERS = {
@@ -17,47 +23,30 @@ const ANSWERS = {
 };
 const f = (k) => folderName(k, ANSWERS.organize);
 const day = (now, back) => new Date(now - back * 86400000).toISOString().slice(0, 10);
-const at = (now, back, hour) => `${day(now, back)}T${String(hour).padStart(2, '0')}:00:00-08:00`;
+const base = (rel) => rel.split('/').pop().replace(/\.md$/, '');
+const heading = (text) => (String(text).match(/^# (.+)$/m) ?? [])[1] ?? '';
 
-// a meeting note the way Quorum writes one
-const quorumMeeting = (now, back, title, people, body) => [
-  '---', `quorum_id: demo-${back}-${title.length}`, `title: "${title}"`, `date: ${at(now, back, 10)}`, 'duration_minutes: 30', 'participants:',
-  '  - You (recorder)', ...people.map((p) => `  - ${p}`), `participant_count: ${people.length + 1}`, 'source: quorum', 'platform: Zoom', '---', '',
-  `# ${title}`, '', body, '',
-].join('\n');
-// a meeting note the way the Granola import writes one
-const granolaMeeting = (now, back, title, body) => [
-  '---', `granola_id: demo-g${back}`, `source_id: demo-g${back}`, `title: "${title}"`, `date: ${at(now, back, 14)}`, 'source: granola', '---', '',
-  `# ${title}`, '', body, '',
-].join('\n');
+// the catalog Quorum reads first: one line per note, by folder
+function indexNote(files) {
+  const groups = new Map();
+  for (const rel of Object.keys(files).filter((r) => r.endsWith('.md') && r !== 'index.md').sort()) {
+    const top = rel.includes('/') ? rel.split('/')[0] : 'Top level';
+    (groups.get(top) ?? groups.set(top, []).get(top)).push(`- [[${base(rel)}]] - ${heading(files[rel]) || base(rel)}`);
+  }
+  return `# Index\n\nOne line per note. Quorum starts here when it looks for an answer.\n\n${[...groups].map(([g, lines]) => `## ${g}\n\n${lines.join('\n')}`).join('\n\n')}\n`;
+}
 
 // the files of the demo vault, by path inside it
 export function demoFiles(now = Date.now()) {
   const p = plan({ name: DEMO_NAME, answers: ANSWERS });
-  const files = { ...p.files };
-  const put = (rel, text) => { files[rel] = text; };
-  const meet = `${f('meetings')}`;
-  put(`${f('projects')}/atlas-launch.md`, `---\ntype: project\nstatus: active\nowner: Ada Park\n---\n# Atlas launch\n\n## Goal\n\nShip Atlas, the shared meeting memory, to the first ten paying teams.\n\n## Status\n\n- Beta runs with 14 teams.\n- Launch is planned for the first week of next month.\n- The database is Postgres. See [[2026-atlas-database]].\n- Open: the onboarding checklist from [[Atlas Roadmap]].\n\n## Decisions\n\n- [[2026-atlas-database]]\n\n## Related\n\n[[ada-park]] [[ben-ortiz]] [[pricing-v2]]\n`);
-  put(`${f('projects')}/pricing-v2.md`, `---\ntype: project\nstatus: active\nowner: Chen Li\n---\n# Pricing v2\n\n## Goal\n\nOne plan per seat, with a free tier for teams of three.\n\n## Status\n\n- Draft price is $12 per seat per month.\n- Chen is checking how three other note apps price their team plans.\n\n## Related\n\n[[chen-li]] [[atlas-launch]]\n`);
-  put(`${f('projects')}/hiring-a-designer.md`, `---\ntype: project\nstatus: active\n---\n# Hiring a designer\n\n## Goal\n\nHire a product designer before the launch.\n\n## Status\n\n- Dana runs the loop. Two candidates are in the final round.\n- The portfolio review rubric lives in [[Design Rubric]].\n\n## Related\n\n[[dana-wolfe]]\n`);
-  put(`${f('people')}/ada-park.md`, `---\ntype: person\nemail: ada@example.com\n---\n# Ada Park\n\n## Who\n\nEngineering lead. Owns the Atlas launch.\n\n## Working together\n\nWeekly 1:1 on Tuesdays. Prefers a written agenda.\n\n## Meetings\n\n`);
-  put(`${f('people')}/ben-ortiz.md`, `---\ntype: person\nemail: ben@example.com\n---\n# Ben Ortiz\n\n## Who\n\nBackend engineer on Atlas.\n\n## Working together\n\nOwns the sync service and the database migration.\n\n## Meetings\n\n`);
-  put(`${f('people')}/chen-li.md`, `---\ntype: person\nemail: chen@example.com\n---\n# Chen Li\n\n## Who\n\nRuns growth and pricing.\n\n## Working together\n\nSends a pricing summary every Friday.\n\n## Meetings\n\n`);
-  put(`${f('people')}/dana-wolfe.md`, `---\ntype: person\nemail: dana@example.com\n---\n# Dana Wolfe\n\n## Who\n\nHead of people. Runs hiring.\n\n## Meetings\n\n`);
-  put(`${f('people')}/eli-moss.md`, `---\ntype: person\nemail: eli@example.com\n---\n# Eli Moss\n\n## Who\n\nAdvisor. Former head of product at a notes company.\n\n## Meetings\n\n`);
-  put(`decisions/2026-atlas-database.md`, `---\ntype: decision\ndate: ${day(now, 40)}\n---\n# Atlas database\n\n**Context** Atlas needs one store for notes and the shared graph.\n**Options** Postgres, SQLite on each device.\n**Choice** SQLite on each device, synced through the server.\n**Outcome** Revisit after the beta.\n`);
-  put(`${f('company')}/plan.md`, `---\ntype: company\n---\n# Plan\n\n- Next quarter: launch Atlas, ten paying teams, hire a designer.\n- Runway: 14 months.\n`);
-  put(`${f('customers')}/globex.md`, `---\ntype: customer\n---\n# Globex\n\nBeta team of 12. Asked for a Slack summary after each meeting.\n`);
-  put(`${f('knowledge')}/writing-meeting-notes.md`, `# Writing meeting notes\n\n- Decisions first, then actions with owners, then context.\n- Link the people and projects a note is about.\n`);
-  put(`${f('knowledge')}/personal-finances.md`, `---\nconfidential: personal\n---\n# Personal finances\n\nMade-up numbers for testing the read guard: savings target $20,000 by June.\n`);
-  put(`${f('inbox')}/idea-slack-summary.md`, `# Idea: Slack summary\n\nPost a three-line summary to the meeting's Slack channel when the call ends. Globex asked for it.\n`);
-  for (let i = 0; i < 6; i++) put(`${f('daily')}/${day(now, i)}.md`, `# ${day(now, i)}\n\n- ${['Reviewed the Atlas launch checklist with Ada.', 'Pricing call with Chen; $12 per seat holds for now.', 'Two designer candidates in the final round.', 'Ben moved the sync service to the new queue.', 'Globex asked for Slack summaries.', 'Wrote the Q1 plan.'][i]}\n`);
-  put(`${meet}/quorum/${day(now, 1)} Atlas launch sync.md`, quorumMeeting(now, 1, 'Atlas launch sync', ['Ada Park', 'Ben Ortiz'], '## Decisions\n\n- Launch moves to the first week of next month.\n- Ben owns the database migration to Postgres.\n\n## Actions\n\n- [ ] Ada: send the launch checklist to [[chen-li]]\n- [ ] Ben: finish the migration plan\n'));
-  put(`${meet}/quorum/${day(now, 3)} Pricing review.md`, quorumMeeting(now, 3, 'Pricing review', ['Chen Li'], '## Decisions\n\n- Keep $12 per seat for the launch.\n\n## Actions\n\n- [ ] Chen: write the pricing page copy\n'));
-  put(`${meet}/quorum/${day(now, 6)} Designer final round.md`, quorumMeeting(now, 6, 'Designer final round', ['Dana Wolfe'], '## Notes\n\n- Both candidates showed strong systems work.\n- Dana sends the offer letter after references.\n'));
-  put(`${meet}/granola/${day(now, 2)} Advisor check-in.md`, granolaMeeting(now, 2, 'Advisor check-in', '## Notes\n\n- Eli suggests a free tier for teams of three.\n- Talk to five beta teams before changing the price.\n'));
-  put(`${meet}/granola/${day(now, 9)} Globex beta feedback.md`, granolaMeeting(now, 9, 'Globex beta feedback', '## Notes\n\n- Globex wants Slack summaries.\n- Search feels slow on large notes.\n'));
-  return { files, meetings: p.meetings };
+  const meetingList = buildMeetings(now, f('meetings'));
+  const files = { ...p.files, ...buildNotes(now, f, meetingList) };
+  for (const m of meetingList) files[m.rel] = m.app === 'quorum' ? quorumMeeting(m) : granolaMeeting(m);
+  files['index.md'] = indexNote(files);
+  // the vault was set up ten weeks ago, when its notes start
+  const setup = '.quorum/setup.json';
+  files[setup] = `${JSON.stringify({ ...JSON.parse(files[setup]), createdAt: new Date(now - 70 * 86400000).toISOString() }, null, 2)}\n`;
+  return { files, meetings: p.meetings, meetingList };
 }
 
 // the updates the demo plants, so the note update review has something to show. pending waits for approval; the
@@ -87,5 +76,150 @@ export function writeDemoVault(dir, now = Date.now()) {
     mkdirSync(path.dirname(abs), { recursive: true });
     writeFileSync(abs, after);
     return { ...u, before: typeof u.before === 'function' ? u.before(after) : u.before, after };
+  });
+}
+
+// Upcoming meetings, in local time: two later today, the rest on the next four work days. Today's two sit at 10:00
+// and 14:30 while those are still ahead; later in the day they move to one and three hours from now, and in the last
+// hours before midnight they share what is left of the day
+const ME = { name: 'You', email: 'you@example.com', self: true };
+const who = (...names) => [ME, ...names.map((n) => ({ name: n, email: PEOPLE[n]?.email ?? `${n.split(' ')[0].toLowerCase()}@example.com` }))];
+const UPCOMING = [
+  { title: 'Ada 1:1', with: ['Ada Park'], recurring: true, notes: 'Weekly 1:1. Agenda in the meeting note.' },
+  { title: 'Globex weekly check-in', with: ['Mara Quinn', 'Ben Ortiz'], recurring: true, notes: 'Weekly beta check-in with Globex. Single sign-on timeline and the Slack summary.' },
+  { title: 'Atlas launch planning', with: ['Ada Park', 'Ben Ortiz', 'Chen Li', 'Dana Wolfe'], work: 1, at: [9, 30], minutes: 60, notes: 'Go through the launch checklist and agree the launch week plan.' },
+  { title: 'Intro call with Iris Kade', with: ['Iris Kade'], work: 1, at: [13, 0], notes: 'Iris runs operations at Fieldstone Clinics and asked for a demo after reading the waitlist page.' },
+  { title: 'Investor update: seed extension', with: ['Owen Hart', 'Eli Moss'], work: 2, at: [11, 0], minutes: 45, recurring: true, notes: 'Monthly update. Numbers, the launch date, and the seed extension.' },
+  { title: 'Hiring sync', with: ['Dana Wolfe'], work: 2, at: [15, 0], location: 'Office, room 2', notes: 'Designer offer and the backend role.' },
+  { title: 'Pricing review', with: ['Chen Li'], work: 3, at: [10, 0], minutes: 45, recurring: true, notes: 'Every two weeks. Pricing page copy and the annual discount.' },
+  { title: 'Designer candidate debrief', with: ['Dana Wolfe', 'Ada Park'], work: 4, at: [14, 0], notes: 'References for Jo Ellison and the offer.' },
+];
+const MIN = 60000;
+export function demoCalendar(now = Date.now()) {
+  const t = new Date(now);
+  const on = (offset, h, m) => new Date(t.getFullYear(), t.getMonth(), t.getDate() + offset, h, m).getTime();
+  const midnight = on(1, 0, 0);
+  let today = [[on(0, 10, 0), 30 * MIN], [on(0, 14, 30), 30 * MIN]];
+  if (today[0][0] < now + 15 * MIN) {
+    const left = midnight - now;
+    const up = (x) => Math.ceil(x / (5 * MIN)) * 5 * MIN;
+    const share = (k) => now + Math.ceil((left * k) / MIN) * MIN;
+    today = left >= 4.5 * 3600000 ? [[up(now + 3600000), 30 * MIN], [up(now + 3 * 3600000), 30 * MIN]]
+      : [[share(0.2), Math.floor((left * 0.25) / MIN) * MIN], [share(0.55), Math.floor((left * 0.25) / MIN) * MIN]];
+  }
+  // days from today to the n-th work day after it
+  const workDay = (n) => { let off = 0; for (let k = 0; k < n;) { off += 1; const w = new Date(on(off, 12, 0)).getDay(); if (w !== 0 && w !== 6) k += 1; } return off; };
+  return UPCOMING.map((u, i) => {
+    const [start, length] = u.work ? [on(workDay(u.work), u.at[0], u.at[1]), (u.minutes ?? 30) * MIN] : today[i];
+    const iso = new Date(start).toISOString();
+    const key = createHash('sha256').update(`${u.title}|${iso.slice(0, 10)}`).digest('hex');
+    const zoom = u.location ? '' : `https://example.zoom.us/j/9${String(parseInt(key.slice(0, 8), 16) % 1e9).padStart(9, '0')}`;
+    return {
+      id: `demo:${key.slice(0, 16)}`, title: u.title, start: iso, end: new Date(start + length).toISOString(), calendar: 'Work',
+      attendees: who(...u.with), organizer: ME.email, organizerName: ME.name, item: null, link: null, recurring: !!u.recurring,
+      location: u.location ?? '', url: zoom, notes: u.notes, source: 'demo-calendar',
+    };
+  });
+}
+
+// The prep notes for the first five upcoming meetings, as Quorum would have written them. Each source is a demo note,
+// named by its file name or a meeting's key in demoNotes.mjs, so every link in a prep note resolves
+const PREPS = {
+  'Ada 1:1': {
+    people: { 'Ada Park': { sources: ['ada-park', 'ada0', 'sync0'], last: 'sync0', said: ['Engineering lead who owns the Atlas launch date. In the last 1:1 she raised on-call coverage for launch week and asked for a second backend engineer in Q1.', 'ada-park', 'ada0'] } },
+    history: ['sync0', 'q1plan', 'ada0', 'ada1', 'ada2'],
+    tasks: [['ada0', 'Ada: draft the on-call rota for launch week'], ['ada1', 'Ben: benchmark chunking on the Globex sample vault'], ['q1plan', 'Ada: estimate the single sign-on work for Globex']],
+    talking: [
+      ['Check the on-call rota for launch week. Fay takes first-line support and pages Ada only for sync or data issues.', 'ada0'],
+      ['Ask where search timing stands on the Globex sample vault. The target is under 800 ms at p95.', 'ada1', 'search-latency'],
+      ['Confirm the launch date in the first week of next month still holds.', 'sync0'],
+      ['Agree on the single sign-on estimate before the Globex check-in.', 'q1plan', 'globex0'],
+    ],
+    watch: [['Ada and Ben are the only two people who know the sync service.', 'ada0']],
+  },
+  'Globex weekly check-in': {
+    people: {
+      'Mara Quinn': { sources: ['mara-quinn', 'globex0', 'globex'], last: 'globex0', said: ['Operations lead at Globex and the main contact for the beta. Last week she asked for a single sign-on date before the finance team joins.', 'mara-quinn', 'globex0'] },
+      'Ben Ortiz': { sources: ['ben-ortiz', 'globex0', 'sync0'], last: 'sync0', said: ['Backend engineer who owns the sync service. He owes Mara the single sign-on timeline.', 'ben-ortiz', 'globex0'] },
+    },
+    history: ['sync0', 'globex0', 'globexfb', 'globex1', 'globex2', 'globex3'],
+    tasks: [['globex0', 'Ben: send the single sign-on timeline to Mara'], ['globex0', 'Ask Mara if Globex will be a launch reference'], ['globex1', 'Ben: report search timings on the Globex sample vault'], ['globex2', 'Ben: check how hide-from-space works with sync']],
+    talking: [
+      ['Give Mara the single sign-on timeline she needs for her IT review.', 'globex0'],
+      ['Ask whether Globex will be a launch reference with a short quote.', 'globex0', 'globex'],
+      ["Share the Slack summary spec. Mara wants the summary posted in the meeting's own channel.", 'globex0', 'slack-summary-spec'],
+      ['Report search timings on long notes after the chunking fix.', 'globex1', 'search-latency'],
+    ],
+    watch: [['Globex has 60 people and shared spaces cap at 25 editors at launch, so Globex needs two spaces.', 'editor-cap-25', 'globex']],
+  },
+  'Atlas launch planning': {
+    people: {
+      'Ada Park': { sources: ['ada-park', 'sync0', 'ada0'], last: 'sync0', said: ['Owns the launch date and the risk register.', 'ada-park'] },
+      'Ben Ortiz': { sources: ['ben-ortiz', 'sync0', 'sync-service-migration'], last: 'sync0', said: ['Owns the sync service migration and the move to Postgres.', 'sync0', 'sync-service-migration'] },
+      'Chen Li': { sources: ['chen-li', 'sync1', 'launch-comms-plan'], last: 'sync0', said: ['Owns the launch emails and the release notes.', 'chen-li', 'sync1'] },
+      'Dana Wolfe': { sources: ['dana-wolfe', 'q1plan', 'hire0'], last: 'q1plan', said: ['Runs hiring. In Q1 planning she said two hires in one quarter is the most she can run.', 'dana-wolfe', 'q1plan'] },
+    },
+    history: ['sync0', 'q1plan', 'sync1', 'sync2', 'sync3'],
+    tasks: [['sync0', 'Ben: finish the migration plan'], ['sync1', 'Chen: second draft of the release notes'], ['q1plan', 'Chen: list what a first sales hire would own']],
+    talking: [
+      ['Walk the launch checklist. Search speed, the Slack summary and launch support are still open.', 'launch-checklist'],
+      ["Confirm Ben's plan for moving the beta spaces to the new store.", 'sync0', 'sync-service-migration'],
+      ['Agree the dates for the three launch emails.', 'sync1', 'launch-comms-plan'],
+      ['Review the top risk: sync conflicts in large shared spaces.', 'risk-register', 'sync2'],
+    ],
+    watch: [['The project note says the database is Postgres, and the written decision from September says SQLite on each device.', 'atlas-launch', '2026-atlas-database']],
+  },
+  'Intro call with Iris Kade': { people: { 'Iris Kade': { sources: [] } }, history: [], tasks: [], talking: [], watch: [] },
+  'Investor update: seed extension': {
+    people: {
+      'Owen Hart': { sources: ['owen-hart', 'inv0', 'inv1'], last: 'inv0', said: ['Partner at Larkspur Ventures and the lead seed investor. In October he said he is open to leading the extension if launch numbers hold for one month.', 'owen-hart', 'inv0'] },
+      'Eli Moss': { sources: ['eli-moss', 'adv0', 'inv0'], last: 'adv0', said: ['Advisor who reviews investor updates before they go out. He offered to review this one.', 'eli-moss', 'adv0'] },
+    },
+    history: ['adv0', 'inv0', 'adv1', 'inv1'],
+    tasks: [['inv0', 'Send Owen the metric definitions'], ['november-investor-update', 'Eli to review before sending']],
+    talking: [
+      ['Share the November numbers: 14 beta teams, 3 committed to pay, burn of $71k per month.', 'november-investor-update'],
+      ['Send the weekly active team definition Owen asked for in October.', 'inv0', 'metrics-definitions'],
+      ['Explain why the launch moved to the first week of next month.', 'launch-date-moved'],
+      ['Ask Owen which launch numbers he needs to lead the $1.5M extension.', 'inv0', 'seed-extension'],
+    ],
+    watch: [['Runway went from 14 months in October to 13 months in the November draft.', 'inv0', 'november-investor-update']],
+  },
+};
+
+// { event, rel, text } for each prep note, written as renderPrep writes them
+export function demoPreps(now = Date.now()) {
+  const { files, meetingList } = demoFiles(now);
+  const byKey = Object.fromEntries(meetingList.map((m) => [m.key, m.rel]));
+  const rels = Object.keys(files);
+  const relOf = (name) => {
+    const rel = byKey[name] ?? rels.find((r) => base(r) === name);
+    if (!rel) throw new Error(`demo prep source ${name} is not a demo note`);
+    return rel;
+  };
+  const dateOf = (rel) => (files[rel].match(/^date:\s*(\d{4}-\d{2}-\d{2})/m) ?? rel.match(/(\d{4}-\d{2}-\d{2})/) ?? [])[1] ?? null;
+  return demoCalendar(now).filter((e) => PREPS[e.title]).map((e) => {
+    const spec = PREPS[e.title];
+    const sources = [];
+    const id = (name) => {
+      const rel = relOf(name);
+      let s = sources.find((x) => x.rel === rel);
+      if (!s) { s = { id: sources.length + 1, rel, title: heading(files[rel]) || base(rel), date: dateOf(rel), excerpt: '' }; sources.push(s); }
+      return s.id;
+    };
+    const people = Object.entries(spec.people).map(([name, x]) => ({
+      name, email: e.attendees.find((a) => a.name === name)?.email ?? '', sources: x.sources.map(id), last: x.last ? { id: id(x.last), date: dateOf(relOf(x.last)) } : null,
+    }));
+    const history = spec.history.map((k) => ({ id: id(k), date: dateOf(relOf(k)) }));
+    const tasks = spec.tasks.map(([k, text]) => ({ text, id: id(k) }));
+    const item = ([text, ...refs]) => ({ text, refs: refs.map(id) });
+    const parsed = {
+      people: Object.entries(spec.people).filter(([, x]) => x.said).map(([name, x]) => ({ name, ...item(x.said) })),
+      talking: spec.talking.map(item), watch: spec.watch.map(item),
+    };
+    const at = new Date(e.start);
+    const when = `${at.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}, ${at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+    const text = renderPrep({ event: e, gathered: { people, history, tasks, sources }, parsed, join: e.url || null, platformName: e.url ? PLATFORM_NAMES.zoom : null, when, now: new Date(now) });
+    return { event: e, rel: prepRel({ daily: f('daily'), meetings: f('meetings'), event: e }), text };
   });
 }

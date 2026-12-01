@@ -5173,7 +5173,9 @@ async function calendarEvents(days) {
   const c = calSettings();
   const [mac, google] = await Promise.all([c.enabled ? calAsk({ cmd: 'calEvents', days }) : Promise.resolve({ status: 'off', events: [] }), gcal.events(days)]);
   const tag = (list, calendar) => (list ?? []).map((e) => ({ ...e, source: calendar }));
-  return { mac, google, events: mergeEvents(tag(mac.events, 'apple-calendar'), tag(google.events, 'google-calendar')) };
+  // the development copy on the demo vault also lists the demo calendar (dev-hooks.js)
+  const demo = (await devHooks?.demoCalendar(brain()?.vault, days)) ?? [];
+  return { mac, google, demo: demo.length > 0, events: mergeEvents(tag(mac.events, 'apple-calendar'), tag(google.events, 'google-calendar'), demo) };
 }
 // the meetings that ended in the last `hours`, from both sources: the Calendar app reads from the start of yesterday
 // (back: 1) and Google from `hours` ago, since calendarEvents starts at now and never returns a finished meeting
@@ -5251,10 +5253,10 @@ ipcMain.handle('calendar', async () => {
   const c = calSettings();
   const win = calendarWindow(c.days);
   // Google counts days from now, not from midnight; the week reads two more and keeps what ends by Friday
-  const { mac, google, events: fetched } = await calendarEvents(win.until ? win.days + 2 : win.days);
+  const { mac, google, demo, events: fetched } = await calendarEvents(win.until ? win.days + 2 : win.days);
   const all = fetched.filter((e) => (!win.from || new Date(e.start) >= win.from) && (!win.until || new Date(e.start) < win.until));
-  const connected = (!!c.enabled && mac.status === 'granted') || google.connected;
-  const status = c.enabled ? mac.status : google.connected ? 'granted' : 'off';
+  const connected = (!!c.enabled && mac.status === 'granted') || google.connected || demo;
+  const status = c.enabled ? mac.status : google.connected || demo ? 'granted' : 'off';
   if (!connected) return { connected: false, status, events: [], days: c.days, showAll: false, hidden: 0 };
   const hiddenIds = new Set(c.hidden);
   let hidden = 0;

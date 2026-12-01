@@ -8,6 +8,18 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
+// The demo vault's calendar (npm run dev:demo): while the development copy runs on the demo vault, the made-up
+// meetings of scripts/demoVault.mjs join the calendar for the next `days`. scripts/ is left out of the package, and the
+// path is built at run time so the package check (scripts/check-package.mjs) does not look for it in app.asar
+const DEMO_MODULE = new URL('./scripts/demoVault.mjs', import.meta.url).href;
+export async function demoCalendar(vault, days = 1, now = Date.now()) {
+  let name;
+  try { name = JSON.parse(readFileSync(path.join(vault, '.quorum', 'setup.json'), 'utf8')).name; } catch { return []; }
+  const demo = await import(DEMO_MODULE);
+  if (name !== demo.DEMO_NAME) return [];
+  return demo.demoCalendar(now).filter((e) => new Date(e.end).getTime() > now && new Date(e.start).getTime() < now + days * 86400000);
+}
+
 export function install({ win, meeting, toUI, log, endMeeting, sessionsDir, userName }) {
   const env = process.env;
   const afterLoad = (ms, fn) => win.webContents.once('did-finish-load', () => setTimeout(fn, ms));
