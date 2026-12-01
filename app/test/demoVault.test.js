@@ -122,6 +122,8 @@ describe('the demo calendar', () => {
     expect(demoCalendar(NOW + 24 * HOUR).map((e) => e.id)).not.toEqual(a.map((e) => e.id));
     for (const e of a) {
       expect(e).toMatchObject({ source: 'demo-calendar', title: expect.any(String), start: expect.any(String), end: expect.any(String) });
+      // the app looks calendar up as a provider key (CALENDAR_APP in src/AppChip.tsx)
+      expect(['apple-calendar', 'google-calendar']).toContain(e.calendar);
       expect(e.attendees.filter((x) => x.self)).toHaveLength(1);
       if (e.url) expect(safeJoin(e.url)?.platform).toBe('zoom');
     }

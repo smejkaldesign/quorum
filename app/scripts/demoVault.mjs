@@ -119,7 +119,7 @@ export function demoCalendar(now = Date.now()) {
     const key = createHash('sha256').update(`${u.title}|${iso.slice(0, 10)}`).digest('hex');
     const zoom = u.location ? '' : `https://example.zoom.us/j/9${String(parseInt(key.slice(0, 8), 16) % 1e9).padStart(9, '0')}`;
     return {
-      id: `demo:${key.slice(0, 16)}`, title: u.title, start: iso, end: new Date(start + length).toISOString(), calendar: 'Work',
+      id: `demo:${key.slice(0, 16)}`, title: u.title, start: iso, end: new Date(start + length).toISOString(), calendar: 'google-calendar',
       attendees: who(...u.with), organizer: ME.email, organizerName: ME.name, item: null, link: null, recurring: !!u.recurring,
       location: u.location ?? '', url: zoom, notes: u.notes, source: 'demo-calendar',
     };
