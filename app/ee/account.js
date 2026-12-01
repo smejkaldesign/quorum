@@ -9,6 +9,8 @@ import { fileURLToPath } from 'node:url';
 import store from '../store/index.js';
 import { DATA_DIR, ENV, isDevelopment } from '../edition.js';
 import { codeChars } from '../betaCode.js';
+import { appLink } from '../connectors/appLink.js';
+import { loopbackPage } from '../sources/oauth.js';
 import { createSync } from './sync.js';
 import { createMeetingsKb } from './meetingsKb.js';
 import { createGraphSync } from './graphSync.js';
@@ -295,7 +297,8 @@ export function createAccount({ settings, saveSettings, log = () => {}, brain = 
     loopback = http.createServer(async (req, res) => {
       const r = await account.finishOAuth(`http://127.0.0.1:${port}${req.url}`);
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-      res.end(`<!doctype html><title>Quorum</title><body style="font: 16px -apple-system, sans-serif; padding: 40px; color: #111"><p>${r?.error ? r.error : 'Signed in. You can close this tab and go back to Quorum.'}</p>`);
+      // the same branded page the connector sign-ins end on (sources/oauth.js); r is null for a request that carried no sign-in
+      res.end(loopbackPage({ back: appLink(), ...(r?.error ? { failed: r.error } : r ? { title: 'Signed in', text: 'You are signed in to Quorum. You can close this tab.' } : { pending: true }) }));
       if (r) close();
     });
     loopback.on('error', (err) => { log('account oauth loopback', err.message); close(); });

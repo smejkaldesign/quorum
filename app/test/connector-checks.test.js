@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { appScheme, connectorLink, connectorRoute, parseConnectorLink, setLinkScheme } from '../connectors/appLink.js';
+import { appLink, appScheme, connectorLink, connectorRoute, isAppLink, parseConnectorLink, setLinkScheme } from '../connectors/appLink.js';
 import { CHECKABLE, installSummary } from '../connectors/oauthApps.js';
 import { IDENTITY, createAccounts, tokenKey } from '../sources/accounts.js';
 import { doneText, loopbackPage } from '../sources/oauth.js';
@@ -144,23 +144,43 @@ describe('the page a sign-in ends on', () => {
     expect(doneText('github', 'GitHub')).toBe('Quorum is connected to GitHub. Quorum reads only the repositories you choose. You can close this tab.');
     expect(doneText('google-calendar', 'Google Calendar')).toMatch(/upcoming meetings show on Home/);
   });
-  it('Back to Quorum opens the app on that connector, in the scheme this copy registered', () => {
-    expect(loopbackPage({ name: 'Notion', connector: 'notion' })).toContain('<a class="btn" href="quorum://connectors/notion">Back to Quorum</a>');
+  it('Open Quorum opens the app on that connector, in the scheme this copy registered', () => {
+    expect(loopbackPage({ name: 'Notion', connector: 'notion' })).toContain('<a class="btn" href="quorum://connectors/notion">Open Quorum</a>');
     setLinkScheme(appScheme(false));
     expect(loopbackPage({ name: 'GitHub', connector: 'github' })).toContain('href="quorum-dev://connectors/github"');
-    expect(loopbackPage({ name: 'GitHub', connector: 'github' })).not.toContain('Go to Quorum.watch');
+    // Open Quorum is the primary button; the site link sits to its right
+    const page = loopbackPage({ name: 'GitHub', connector: 'github' });
+    expect(page).toContain('<a class="btn ghost" href="https://quorum.watch">Go to Quorum.watch</a>');
+    expect(page.indexOf('Open Quorum')).toBeLessThan(page.indexOf('Go to Quorum.watch'));
   });
   it('a failure links back too; an unknown connector links to the Connectors list', () => {
     const failed = loopbackPage({ name: 'Slack', connector: 'slack', failed: 'Slack sign-in was cancelled.' });
     expect(failed).toContain('href="quorum://connectors/slack"');
     expect(failed).not.toContain('You can close this tab');
     const unknown = loopbackPage({ name: 'X', connector: 'evil"><script>' });
-    expect(unknown).toContain('<a class="btn" href="quorum://connectors">Back to Quorum</a>');
+    expect(unknown).toContain('<a class="btn" href="quorum://connectors">Open Quorum</a>');
     expect(unknown).not.toContain('<script>');
   });
   it('the 45 second fallback, which knows no connector, links to the list in this copy\'s scheme', () => {
     setLinkScheme('quorum-dev');
-    expect(loopbackPage({ pending: true })).toContain('<a class="btn" href="quorum-dev://connectors">Back to Quorum</a>');
+    expect(loopbackPage({ pending: true })).toContain('<a class="btn" href="quorum-dev://connectors">Open Quorum</a>');
+  });
+  it('an account sign-in shows its own title and text and links back to the app as it is', () => {
+    setLinkScheme('quorum-dev');
+    const page = loopbackPage({ back: appLink(), title: 'Signed in', text: 'You are signed in to Quorum. You can close this tab.' });
+    expect(page).toContain('<h1>Signed in</h1>');
+    expect(page).toContain('You are signed in to Quorum.');
+    expect(page).toContain('<a class="btn" href="quorum-dev://open">Open Quorum</a>');
+    const failed = loopbackPage({ back: appLink(), title: 'Signed in', failed: 'That Google account has no Quorum account yet. Sign in with your email.' });
+    expect(failed).not.toContain('<h1>Signed in</h1>');
+    expect(failed).toContain('href="quorum-dev://open"');
+    expect(loopbackPage({ title: '<b>x</b>' })).not.toContain('<b>x</b>');
+  });
+  it('reads the app link only in the scheme this copy registered', () => {
+    expect(isAppLink('quorum://open')).toBe(true);
+    expect(isAppLink('quorum://open/')).toBe(true);
+    expect(isAppLink('quorum-dev://open')).toBe(false);
+    expect(isAppLink('quorum://connectors')).toBe(false);
   });
   it('escapes the interpolated name', () => {
     const page = loopbackPage({ name: '<img src=x onerror=alert(1)>' });

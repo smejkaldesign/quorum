@@ -5,6 +5,7 @@ import { GoogleMark, IconBack, IconBuilding, IconMail, IconMore, IconPower, Icon
 import { accountApi } from './accountMock';
 import { PhraseConfirm, useDataResetInfo } from '../../src/DeleteData';
 import mark from '../../assets/quorum-mark.png';
+import markDev from '../../assets/quorum-mark-dev.png';
 
 const api = accountApi();
 
@@ -87,19 +88,19 @@ export function AccountSlot({ fallback = null }: { fallback?: ReactNode }) {
 // account's access to this copy's environment is checked next; App.tsx follows the account event and moves on
 export function FirstSignIn() {
   return (
-    <div className="onb">
-      <div className="onb-card">
+    <div className="onb acct-first-page">
+      <div className="onb-card acct-first-card">
         <section className="onb-step acct-first-step">
-          <img className="onb-mark" src={mark} alt="" />
-          <h1>Sign in to Quorum</h1>
-          <SignIn first />
+          {/* the development copy shows its green mark and says Dev, the way the main window and the Dock do */}
+          <img className="onb-mark" src={window.quorum.isDev ? markDev : mark} alt="" />
+          <SignIn first title={window.quorum.isDev ? 'Sign in to Quorum Dev' : 'Sign in to Quorum'} />
         </section>
       </div>
     </div>
   );
 }
 
-function SignIn({ first = false }: { first?: boolean }) {
+function SignIn({ first = false, title }: { first?: boolean; title?: string }) {
   const [email, setEmail] = useState('');
   const [sent, setSent] = useState(false);
   const [code, setCode] = useState('');
@@ -152,6 +153,13 @@ function SignIn({ first = false }: { first?: boolean }) {
   return (
     // the first screen sits straight in the onboarding card, centered with the buttons stacked; Settings keeps its card
     <div className={first ? 'acct acct-first' : 'set-card form acct'}>
+      {/* the first screen puts Back as an arrow left of its heading; the heading stays centered */}
+      {first && title && (
+        <h1 className="acct-title">
+          {emailStep && <button type="button" className="acct-title-back" aria-label="Back" disabled={busy} onClick={back}><IconBack width={20} height={20} /></button>}
+          {title}
+        </h1>
+      )}
       {!emailStep ? (
         <>
           <p className="acct-copy">{first ? 'Quorum is in early beta. Sign in with Google or your email; a new email asks for the access code you were given.' : 'Sign in to sync notes and meetings and to share a workspace with your team. Everything keeps working on this Mac without it.'}</p>
@@ -165,7 +173,7 @@ function SignIn({ first = false }: { first?: boolean }) {
             )}
           </div>
         </>
-      ) : (
+      ) : !first && (
         <button type="button" className="tk-back acct-back" disabled={busy} onClick={back}><IconBack width={16} height={16} />Back</button>
       )}
       {emailStep && (!sent ? (

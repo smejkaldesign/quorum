@@ -176,16 +176,17 @@ export function doneText(connector, name) {
   if (x?.id === 'github') return 'Quorum is connected to GitHub. Quorum reads only the repositories you choose. You can close this tab.';
   return n ? `Quorum is connected to ${n}. You can close this tab.` : 'You can close this tab and go back to Quorum.';
 }
-// q.connector is the library id of the connector that signed in; Back to Quorum opens the app on its page, or on the
-// Connectors list when the page does not know the connector (the 45 second fallback)
+// q.connector is the library id of the connector that signed in; Open Quorum opens the app on its page, or on the
+// Connectors list when the page does not know the connector (the 45 second fallback). An account sign-in passes its
+// own title, text and back link (ee/account.js)
 export const loopbackPage = (q) => {
   const esc = (s) => String(s ?? '').replace(/[<>&"']/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&#39;' }[c]));
-  const back = connectorLink(q.connector && Object.hasOwn(CONNECTOR_BY_ID, q.connector) ? q.connector : null);
+  const back = q.back ?? connectorLink(q.connector && Object.hasOwn(CONNECTOR_BY_ID, q.connector) ? q.connector : null);
   const failed = q.error || q.failed;
   const reason = failed ? String(q.failed || q.error_description || q.error).trim() : '';
   const cut = reason.indexOf('. ');
-  const title = q.pending ? 'Almost there' : failed ? esc(cut > 0 ? reason.slice(0, cut) : reason.replace(/\.$/, '')) : `Connected${q.name ? ` to ${esc(q.name)}` : ''}`;
-  const body = q.pending ? 'Go back to Quorum to see the result.' : failed ? esc(cut > 0 ? reason.slice(cut + 2) : 'Go back to Quorum to try again.') : esc(doneText(q.connector, q.name));
+  const title = q.title && !failed ? esc(q.title) : q.pending ? 'Almost there' : failed ? esc(cut > 0 ? reason.slice(0, cut) : reason.replace(/\.$/, '')) : `Connected${q.name ? ` to ${esc(q.name)}` : ''}`;
+  const body = q.text && !failed ? esc(q.text) : q.pending ? 'Go back to Quorum to see the result.' : failed ? esc(cut > 0 ? reason.slice(cut + 2) : 'Go back to Quorum to try again.') : esc(doneText(q.connector, q.name));
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Quorum</title>
 <style>
 html,body{height:100%;margin:0}body{background:#0b0b0c;color:#f2f2f3;font:16px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text",Helvetica,Arial,sans-serif}
@@ -198,14 +199,14 @@ html,body{height:100%;margin:0}body{background:#0b0b0c;color:#f2f2f3;font:16px/1
 @keyframes a{from{transform:translate3d(-6%,-4%,0) rotate(0) scale(1)}to{transform:translate3d(7%,5%,0) rotate(14deg) scale(1.12)}}
 @keyframes b{from{transform:translate3d(6%,4%,0) rotate(0) scale(1.1)}to{transform:translate3d(-7%,-6%,0) rotate(-12deg) scale(1)}}
 header{height:58px;display:flex;align-items:center;padding:0 32px}header a{display:inline-flex;align-items:center;gap:10px;color:inherit;text-decoration:none}.owl{width:22px;height:26px;display:block}header span{font:400 22px/1 "New York",ui-serif,Georgia,serif;letter-spacing:-.01em}
-.btn{display:inline-flex;align-items:center;gap:8px;margin-top:28px;padding:0 18px;height:40px;border-radius:999px;background:#fff;color:#0b2a4d;font:500 14px/1 -apple-system,BlinkMacSystemFont,"SF Pro Text",Helvetica,Arial,sans-serif;text-decoration:none}.btn:hover{background:#e9f1ff}
+.actions{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;margin-top:28px}.btn{display:inline-flex;align-items:center;gap:8px;padding:0 18px;height:40px;border-radius:999px;background:#fff;color:#0b2a4d;font:500 14px/1 -apple-system,BlinkMacSystemFont,"SF Pro Text",Helvetica,Arial,sans-serif;text-decoration:none}.btn:hover{background:#e9f1ff}.btn.ghost{background:transparent;color:#fff;box-shadow:inset 0 0 0 1px rgba(255,255,255,.55)}.btn.ghost:hover{background:rgba(255,255,255,.12)}
 main{flex:1;display:grid;place-items:center;padding:24px 32px 96px;text-align:center}.card{max-width:520px}
 .icon{width:64px;height:64px;border-radius:50%;margin:0 auto 24px;display:grid;place-items:center;background:${failed ? 'rgba(255,255,255,.14)' : '#fff'};color:${failed ? '#fff' : '#0b2a4d'};font-size:30px;line-height:1;border:1px solid rgba(255,255,255,.25)}
 h1{font:400 44px/1.1 "New York",ui-serif,Georgia,serif;margin:0 0 14px;letter-spacing:-.015em}p{margin:0;font-size:17px;color:rgba(242,242,243,.9)}
 @media (prefers-reduced-motion: reduce){.glow::before,.glow::after{animation:none}}
 </style></head>
 <body><div class="frame"><div class="glow"></div><div class="shade"></div><header><a href="https://quorum.watch" aria-label="Quorum home">${OWL}<span>Quorum</span></a></header>
-<main><div class="card"><div class="icon">${failed ? '!' : q.pending ? '…' : '✓'}</div><h1>${title}</h1><p>${body}</p>${back ? `<a class="btn" href="${esc(back)}">Back to Quorum</a>` : ''}</div></main></div></body></html>`;
+<main><div class="card"><div class="icon">${failed ? '!' : q.pending ? '…' : '✓'}</div><h1>${title}</h1><p>${body}</p><div class="actions">${back ? `<a class="btn" href="${esc(back)}">Open Quorum</a>` : ''}<a class="btn ghost" href="https://quorum.watch">Go to Quorum.watch</a></div></div></main></div></body></html>`;
 };
 
 // the whole flow: metadata, client (reused when one is saved), browser, loopback, token exchange

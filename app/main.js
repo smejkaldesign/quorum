@@ -5,7 +5,7 @@ import { BY_ID, cleanConnectors, cleanProviders, needsKey, providerFor, provider
 import { connectorKey, removeConnectorKey, setConnectorKey, testSavedConnector } from './connectors/keys.js';
 import { createConnectGuard, guardIpc } from './connectors/connectGuard.js';
 import { createOverlap } from './connectors/mcpOverlap.js';
-import { appScheme, createConnectorLinks, setLinkScheme } from './connectors/appLink.js';
+import { appScheme, createConnectorLinks, isAppLink, setLinkScheme } from './connectors/appLink.js';
 import { createAgentLink } from './agentLink.js';
 import { checkConnection } from './connectionCheck.js';
 import { openSpeech, SPEECH_ENGINES } from './speech/provider.js';
@@ -214,12 +214,14 @@ app.on('open-url', (e, url) => { if (/^quorum:\/\/kb\//.test(url)) { e.preventDe
 // Links that arrive before the renderer asks for them (a launch from a link) wait in noteLinks
 const noteLinks = { queue: [], ready: false };
 app.on('open-url', (e, url) => { if (/^quorum:\/\/note\//.test(url)) { e.preventDefault(); noteLinks.queue.push(url); flushNoteLinks(); } });
-// <scheme>://connectors/<id> links (Back to Quorum on the page a sign-in ends on) open that connector's page, and a bare
+// <scheme>://connectors/<id> links (Open Quorum on the page a sign-in ends on) open that connector's page, and a bare
 // <scheme>://connectors the list, in Settings › Connectors. The scheme is this copy's own (connectors/appLink.js), so a dev sign-in returns to the dev copy.
 // Links wait in connectorLinks until the renderer listens
 setLinkScheme(appScheme(app.isPackaged));
 const connectorLinks = createConnectorLinks({ windowReady: () => !!win && !win.isDestroyed(), deliver: (id) => { openMain(); toUI('connector-link', { id }); } });
 app.on('open-url', (e, url) => { if (connectorLinks.open(url)) e.preventDefault(); });
+// <scheme>://open (Open Quorum after an account sign-in) brings the window forward as it is
+app.on('open-url', (e, url) => { if (isAppLink(url)) { e.preventDefault(); if (win && !win.isDestroyed()) openMain(); } });
 ipcMain.handle('connector-links-ready', () => { connectorLinks.ready(); });
 function resolveNoteLink(url) {
   const m = String(url).match(/^quorum:\/\/note\/([^#?]+)(?:#(.*))?$/);
