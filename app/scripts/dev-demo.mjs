@@ -4,8 +4,8 @@
 // The demo calendar (demoVault.mjs demoCalendar) has meetings today and on the next work days, and the first ones
 // come with prep notes already written. Running dev:demo again moves those meetings to the current day: it rewrites
 // the prep notes and their entries in meeting-preps.json for the new dates and removes the ones it wrote before,
-// leaving the rest of the demo vault as it is. Meeting prep also needs the meeting-prep flag, for example
-// QUORUM_FLAGS=meeting-prep npm run dev.
+// leaving the rest of the demo vault as it is. The development copy turns on the meeting-prep flag by itself when it
+// starts on the demo vault (dev-hooks.js demoFlags).
 //
 // The demo vault lives in the development copy's data folder (Quorum Dev/Demo memory), never in the installed app's.
 // Pointing the development copy at it also pauses the meeting-note imports it has connected, so nothing real is written

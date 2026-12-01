@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { createResolver, parseNote } from '../linkparse.js';
 import { inviteStamp, inviteesOf, safeJoin } from '../meetingPrep.js';
 import { createPrepCache, createPrepRunner, prepHash } from '../meetingPrepRun.js';
-import { demoCalendar as devCalendar } from '../dev-hooks.js';
+import { demoCalendar as devCalendar, demoFlags } from '../dev-hooks.js';
 import { buildDemo, demoPaths } from '../scripts/dev-demo.mjs';
 import { demoCalendar, demoFiles, demoPreps, writeDemoVault } from '../scripts/demoVault.mjs';
 
@@ -36,8 +36,15 @@ describe('the demo vault', () => {
     expect(g.rels.length).toBeLessThanOrEqual(180);
     const withFm = g.rels.filter((r) => files[r].startsWith('---\n')).length / g.rels.length;
     expect(withFm).toBeGreaterThan(0.5);
-    expect(withFm).toBeLessThan(0.8);
-    expect(g.links / g.rels.length).toBeGreaterThan(3);
+    expect(withFm).toBeLessThan(0.65);
+    expect(g.links / g.rels.length).toBeGreaterThan(3.5);
+    expect(g.links / g.rels.length).toBeLessThan(5.5);
+    // many notes link nowhere themselves, yet almost every note is linked to from somewhere
+    const out = (r) => g.notes[r].links.length;
+    expect(g.rels.filter((r) => !out(r)).length / g.rels.length).toBeGreaterThan(0.3);
+    expect(g.rels.filter((r) => !out(r) && !g.into[r]).length / g.rels.length).toBeLessThan(0.05);
+    const words = g.rels.map((r) => files[r].split(/\s+/).length).sort((a, b) => a - b);
+    expect(words[Math.floor(words.length / 2)]).toBeGreaterThanOrEqual(150);
     const tasks = g.rels.reduce((n, r) => n + (files[r].match(/^\s*- \[ \] /gm) ?? []).length, 0);
     expect(tasks / g.rels.length).toBeGreaterThan(0.6);
     const related = g.rels.filter((r) => /\n## Related\n/.test(files[r])).length / g.rels.length;
@@ -216,12 +223,31 @@ describe('dev:demo and the calendar', () => {
     expect(await devCalendar(undefined, 8, NOW)).toEqual([]);
   });
 
+  it('turns the meeting-prep flag on for the demo vault only, unless QUORUM_FLAGS already sets it', async () => {
+    const vault = path.join(tmp(), 'Demo memory');
+    writeDemoVault(vault, NOW);
+    const env = {};
+    expect(await demoFlags(vault, env)).toBe(true);
+    expect(env.QUORUM_FLAGS).toBe('meeting-prep');
+    const mixed = { QUORUM_FLAGS: 'live-assist=1,meeting-prep-anyway=0' };
+    await demoFlags(vault, mixed);
+    expect(mixed.QUORUM_FLAGS).toBe('live-assist=1,meeting-prep-anyway=0,meeting-prep');
+    const off = { QUORUM_FLAGS: 'meeting-prep=0' };
+    expect(await demoFlags(vault, off)).toBe(false);
+    expect(off.QUORUM_FLAGS).toBe('meeting-prep=0');
+    const other = {};
+    expect(await demoFlags(tmp(), other)).toBe(false);
+    expect(other).toEqual({});
+  });
+
   it('never reaches a release build', () => {
     const app = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
     const main = readFileSync(path.join(app, 'main.js'), 'utf8');
     expect(main).toContain("const devHooks = app.isPackaged ? null : await import('./dev-hooks.js');");
     expect(main.match(/demoCalendar/g)).toEqual(['demoCalendar']);
     expect(main).toContain('devHooks?.demoCalendar(');
+    expect(main.match(/demoFlags/g)).toEqual(['demoFlags']);
+    expect(main).toContain('await devHooks?.demoFlags(brain()?.vault);');
     // the package check follows literal relative imports; dev-hooks.js reaches scripts/ by a path built at run time
     const hooks = readFileSync(path.join(app, 'dev-hooks.js'), 'utf8');
     const literal = [...hooks.matchAll(/(?:import\s[^'"]*?from\s*|import\(|require\()\s*['"](\.{1,2}\/[^'"]+)['"]/g)].map((m) => m[1]);

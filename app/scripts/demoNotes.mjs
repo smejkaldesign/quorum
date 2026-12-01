@@ -135,7 +135,7 @@ export function buildMeetings(now, folder) {
   const d = dates(now);
   return meetingSpecs(d).map((m) => {
     const agenda = AGENDA[m.key.replace(/\d+$/, '')];
-    const head = `## Summary\n\n${SUMMARY[m.key] ?? ''}\n\n${agenda ? `## Agenda\n\n${agenda.map((a) => `- ${a}`).join('\n')}\n\n` : ''}`;
+    const head = `## Summary\n\n${SUMMARY[m.key] ?? ''}\n\n${agenda ? `## Agenda\n\n${agenda.map((a) => `- ${a}`).join('\n')}\n\n` : ''}## Discussion\n\n${DISCUSSION[m.key]}\n\n`;
     return { ...m, body: head + m.body, date: d.day(m.back), rel: `${folder}/${m.app}/${d.day(m.back)} ${m.file}.md`, link: `[[${d.day(m.back)} ${m.file}]]`, at: d.at(m.back, m.hour) };
   });
 }
@@ -159,7 +159,7 @@ const related = (...links) => `\n## Related\n\n${links.join(' ')}\n`;
 // a longer paragraph for knowledge notes, kept apart from the short rules above it
 const KNOW_MORE = {
   'how-we-run-1-1s': 'I started writing 1:1 notes as meeting notes in Quorum in September. It made the next 1:1 easier because the open actions from last time were in front of both of us. The report owns the agenda so the meeting covers what they need. When there is nothing to discuss we end early, and that is fine.',
-  'metrics-definitions': 'These definitions are the ones in the investor update and the weekly metrics note. A change to a definition gets a dated line at the bottom of this note, and the old numbers are not recomputed. Owen asked for the weekly active team definition in writing so his partners read the same number we do.',
+  'metrics-definitions': 'Each number is computed from the event log on Monday morning for the week before, and the query is saved next to the weekly metrics note. These definitions are the ones in the investor update and the weekly metrics note. A change to a definition gets a dated line at the bottom of this note, and the old numbers are not recomputed. Owen asked for the weekly active team definition in writing so his partners read the same number we do.',
   'customer-interview-guide': 'The order matters. Asking about the last real meeting gives facts; asking what they would want gives guesses. Showing the product too early turns the interview into a demo. Chen and I both use this guide, and we compare notes after every fifth interview.',
   'sync-conflict-patterns': 'These rules come from the sync service as Ben built it. Keeping both edits and marking the second one means nobody loses text, at the cost of a small clean-up for the person who sees the conflict. The conflict counter in the sync service reports how often each rule fires.',
   'postgres-vs-sqlite': 'We wrote this comparison before the beta. The September decision chose SQLite on each device. Since then, the team has mostly moved to Postgres on the server for the shared graph, and the Atlas project note says so. The decision note has not been updated yet.',
@@ -267,7 +267,7 @@ export function buildNotes(now, f, meetings) {
 
   // decisions
   const D = 'decisions';
-  const decision = (rel, date, title, ctx, opts, choice, outcome, links) => put(`${D}/${rel}.md`, `${fm({ type: 'decision', date, source: 'meeting' })}# ${title}\n\n**Context** ${ctx}\n**Options** ${opts}\n**Choice** ${choice}\n**Outcome** ${outcome}\n\n## Discussion\n\n${DISCUSS[rel]}\n${related(...links)}`);
+  const decision = (rel, date, title, ctx, opts, choice, outcome, links) => put(`${D}/${rel}.md`, `${fm({ type: 'decision', date, source: 'meeting' })}# ${title}\n\n**Context** ${ctx}\n**Options** ${opts}\n**Choice** ${choice}\n**Outcome** ${outcome}\n\n## Discussion\n\n${DISCUSS[rel]}\n\n## Since then\n\n${FOLLOW[rel]}\n${related(...links)}`);
   put(`${D}/2026-atlas-database.md`, `${fm({ type: 'decision', date: day(40) })}# Atlas database\n\n**Context** Atlas needs one store for notes and the shared graph.\n**Options** Postgres, SQLite on each device.\n**Choice** SQLite on each device, synced through the server.\n**Outcome** Revisit after the beta.\n`);
   decision('pricing-12-per-seat', M.price0.date, 'Price Team at $12 per seat', 'Pricing v2 needed one list price for launch.', '$10, $12, $15 per seat per month.', '$12 per seat per month, $120 per year.', 'Pending launch numbers.', [M.price0.link, '[[pricing-v2]]', '[[competitor-pricing-scan]]']);
   decision('free-tier-three-seats', M.price2.date, 'Free tier for teams of three', 'Most paying beta teams have four to eight people.', 'Three seats, five seats, unlimited seats with a meeting limit.', 'Three seats with full history.', 'Chen to check the share of free teams after two months.', [M.price2.link, '[[free-tier-limits]]', '[[chen-li]]']);
@@ -278,11 +278,11 @@ export function buildNotes(now, f, meetings) {
   decision('seed-extension-size', M.inv0.date, 'Size the seed extension at $1.5M', 'The seed covers 14 months at the current burn.', '$1M, $1.5M, $2.5M.', '$1.5M on the seed terms.', 'Owen open to leading.', [M.inv0.link, '[[seed-extension]]', '[[owen-hart]]']);
 
   // people
-  const meetingsWith = (name) => meetings.filter((m) => m.people.includes(name)).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6).map((m) => `- ${m.link}`).join('\n');
+  const meetingsWith = (name) => meetings.filter((m) => m.people.includes(name)).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 10).map((m) => `- ${m.link}`).join('\n');
   const person = (name, extra, links, type = 'person', more = {}) => {
     const x = PEOPLE[name];
     const b = BACKGROUND[name];
-    put(`${f('people')}/${slug(name)}.md`, `${fm({ type, email: x.email, ...more })}# ${name}\n\n## Who\n\n${x.role}\n\n## Background\n\n${b[0]}\n\n## Working together\n\n${extra}\n\n## Open threads\n\n${b.slice(1).map((t) => `- [ ] ${t}`).join('\n')}\n\n## Meetings\n\n${meetingsWith(name) || '- None yet'}\n${related(...links)}`);
+    put(`${f('people')}/${slug(name)}.md`, `${fm({ type, email: x.email, ...more })}# ${name}\n\n## Who\n\n${x.role}\n\n## Background\n\n${b[0]}\n\n## Working together\n\n${extra}\n\n${PERSON_MORE[name]}\n\n## Open threads\n\n${b.slice(1).map((t) => `- [ ] ${t}`).join('\n')}\n\n## Meetings\n\n${meetingsWith(name) || '- None yet'}\n${related(...links)}`);
   };
   person('Ada Park', 'Weekly 1:1. Prefers a written agenda. Sends a written status every Friday.\n\n- Wants to keep coding about 30 percent of her week.\n- Owns the launch date and the [[risk-register]].', ['[[atlas-launch]]', '[[ben-ortiz]]', '[[search-latency]]', '[[acme-notes]]']);
   person('Ben Ortiz', 'Owns the sync service and the database migration.\n\n- Joins the Globex check-ins for technical questions.\n- Prefers questions in writing, answered once a day.', ['[[sync-service-migration]]', '[[atlas-launch]]', '[[ada-park]]']);
@@ -297,22 +297,25 @@ export function buildNotes(now, f, meetings) {
   person('Jo Ellison', 'Final-round designer candidate. Available from the second week of January.', ['[[hiring-a-designer]]', '[[dana-wolfe]]'], 'person', { status: 'candidate' });
 
   // customers and company
-  put(`${C}/globex.md`, `${fm({ type: 'customer', status: 'beta', seats: 60, owner: 'You' })}# Globex\n\nBeta team of 12, now 60 people across two teams. Asked for a Slack summary after each meeting.\n\n## Contacts\n\n- [[mara-quinn]], operations lead\n\n## Success criteria\n\n- Replace the shared notes document used for every customer call.\n- Reference customer at launch with a short quote.\n\n## Open requests\n\n- Single sign-on before the finance team joins.\n- PDF export.\n- Hide a meeting from the shared space.\n\n## Meetings\n\n${meetings.filter((m) => m.key.startsWith('globex')).map((m) => `- ${m.link}`).join('\n')}\n${related('[[atlas-launch]]', '[[beta-cohort]]', '[[editor-cap-25]]', '[[customers-overview]]')}`);
+  put(`${C}/globex.md`, `${fm({ type: 'customer', status: 'beta', seats: 60, owner: 'You' })}# Globex\n\nBeta team of 12, now 60 people across two teams. Asked for a Slack summary after each meeting.\n\n## Contacts\n\n- [[mara-quinn]], operations lead\n\n## History\n\nGlobex joined in the first week of the beta with 12 people from its operations team, which grew to 48. The customer success team added 12 more, for 60 people across two teams. Mara runs a weekly check-in with us until launch. Globex has a policy that any tool holding customer data needs single sign-on, which decides when the finance team can join.\n\n## Success criteria\n\n- Replace the shared notes document used for every customer call.\n- Reference customer at launch with a short quote.\n\n## Open requests\n\n- Single sign-on before the finance team joins.\n- PDF export.\n- Hide a meeting from the shared space.\n\n## Meetings\n\n${meetings.filter((m) => m.key.startsWith('globex')).map((m) => `- ${m.link}`).join('\n')}\n${related('[[atlas-launch]]', '[[beta-cohort]]', '[[editor-cap-25]]', '[[customers-overview]]')}`);
   put(`${C}/tallgrass-logistics.md`, `${fm({ type: 'customer', status: 'beta', seats: 8 })}# Tallgrass Logistics\n\nDispatch team of 8. Joined the beta after a discovery call: ${M.tall0.link}.\n\n- Data must stay in the United States.\n- Wants a summary per driver route.\n\n- [ ] Confirm the data location answer with Ben\n${related('[[noor-haddad]]', '[[customers-overview]]')}`);
-  put(`${C}/harbor-and-pine.md`, `${fm({ type: 'customer', status: 'beta', seats: 9 })}# Harbor and Pine\n\nDesign studio of 9. Onboarded in ${M.harb0.link}. Said they will pay at launch.\n${related('[[gus-brandt]]', '[[onboarding-flow]]', '[[customers-overview]]')}`);
-  put(`${C}/bramble-foods.md`, `${fm({ type: 'customer', status: 'beta', seats: 12 })}# Bramble Foods\n\nFood distributor, 12 seats. The weekly summary email is their main use. Asked for one price for the whole company.\n${related('[[pricing-interviews]]', '[[customers-overview]]')}`);
+  put(`${C}/harbor-and-pine.md`, `${fm({ type: 'customer', status: 'beta', seats: 9 })}# Harbor and Pine\n\nDesign studio of 9. Onboarded in ${M.harb0.link}. Said they will pay at launch.\n`);
+  put(`${C}/bramble-foods.md`, `${fm({ type: 'customer', status: 'beta', seats: 12 })}# Bramble Foods\n\nFood distributor, 12 seats. The weekly summary email is their main use. Asked for one price for the whole company.\n`);
   put(`${C}/customers-overview.md`, `# Customers overview\n\n| Customer | Seats | Pays at launch |\n|---|---|---|\n| [[globex]] | 60 | Yes |\n| [[bramble-foods]] | 12 | Yes |\n| [[harbor-and-pine]] | 9 | Yes |\n| [[tallgrass-logistics]] | 8 | To confirm |\n\nThe other ten beta teams are listed in [[beta-cohort]].\n`);
   put(`${CO}/acme-notes.md`, `${fm({ type: 'company', founded: 2025, team: 6 })}# Acme Notes\n\nA small team building Atlas, a shared meeting memory for teams.\n\n## Team\n\n- [[ada-park]], engineering lead\n- [[ben-ortiz]], backend\n- [[chen-li]], growth and pricing\n- [[dana-wolfe]], people\n- [[fay-lund]], support\n- Advisor: [[eli-moss]]\n\n## Now\n\n- [[atlas-launch]]\n- [[pricing-v2]]\n- [[hiring-a-designer]]\n- [[seed-extension]]\n\n## How we run\n\n[[operating-cadence]] and [[metrics-weekly]].\n`);
-  put(`${CO}/operating-cadence.md`, `${fm({ type: 'guide' })}# Operating cadence\n\n- Monday: written weekly plan from each person.\n- Weekly: Atlas launch sync, 1:1s.\n- Every two weeks: pricing review, demo day.\n- Monthly: investor update, advisor check-in.\n- Friday: written status from each lead.\n${related('[[acme-notes]]', '[[how-we-run-1-1s]]')}`);
-  put(`${CO}/metrics-weekly.md`, `${fm({ type: 'reference', updated: day(wk(3)) })}# Weekly metrics\n\n| Week ending | Beta teams | Weekly active teams | Notes saved |\n|---|---|---|---|\n| ${day(wk(3))} | 14 | 11 | 1,240 |\n| ${day(wk(10))} | 14 | 10 | 1,105 |\n| ${day(wk(17))} | 12 | 9 | 930 |\n| ${day(wk(24))} | 10 | 7 | 610 |\n\nDefinitions in [[metrics-definitions]].\n`);
+  put(`${CO}/operating-cadence.md`, `# Operating cadence\n\n- Monday: written weekly plan from each person.\n- Weekly: Atlas launch sync, 1:1s.\n- Every two weeks: pricing review, demo day.\n- Monthly: investor update, advisor check-in.\n- Friday: written status from each lead.\n`);
+  put(`${CO}/metrics-weekly.md`, `${fm({ type: 'reference', updated: day(wk(3)) })}# Weekly metrics\n\n| Week ending | Beta teams | Weekly active teams | Notes saved |\n|---|---|---|---|\n| ${day(wk(3))} | 14 | 11 | 1,240 |\n| ${day(wk(10))} | 14 | 10 | 1,105 |\n| ${day(wk(17))} | 12 | 9 | 930 |\n| ${day(wk(24))} | 10 | 7 | 610 |\n\nA weekly active team is one where at least half the members opened Atlas in the week.\n`);
 
   // knowledge
   // a third of the knowledge notes are plain notes: no frontmatter and no links, the way quick reference notes get written
-  const PLAIN = new Set(['incident-review-template', 'saas-metrics-glossary', 'accessibility-checklist', 'feature-flag-hygiene', 'board-meeting-prep', 'meeting-cost-math', 'negotiation-notes', 'okr-writing', 'release-process', 'hiring-loop-design']);
+  // most knowledge notes are plain reference notes with no frontmatter and no links of their own; other notes link to
+  // them. Research and source notes keep their frontmatter, and a few keep their links
+  const WITH_FM = new Set(['metrics-definitions', 'sync-conflict-patterns', 'postgres-vs-sqlite', 'search-ranking-notes', 'cohort-retention-analysis', 'src-small-team-rituals', 'src-usage-based-pricing', 'src-founder-sales', 'src-meeting-notes-study']);
+  const WITH_LINKS = new Set(['metrics-definitions', 'postgres-vs-sqlite', 'search-ranking-notes', 'cohort-retention-analysis', 'src-usage-based-pricing']);
   const guide = (rel, type, title, text, links = []) => {
-    const plain = PLAIN.has(rel);
-    const more = KNOW_MORE[rel] ? `\n## Notes\n\n${KNOW_MORE[rel]}\n` : '';
-    put(`${K}/${rel}.md`, `${type && !plain ? fm({ type, ...(type === 'source' ? { source: 'article', date: day(wk(20 + rel.length)) } : {}), created: day(wk(30 + (rel.length % 30))) }) : ''}# ${title}\n\n${text}\n${more}${links.length && !plain ? related(...links) : ''}`);
+    const more = [KNOW_MORE[rel], KNOW_MORE2[rel]].filter(Boolean).join('\n\n');
+    const head = type && WITH_FM.has(rel) ? fm({ type, ...(type === 'source' ? { source: 'article', date: day(wk(20 + rel.length)) } : {}), created: day(wk(30 + (rel.length % 30))) }) : '';
+    put(`${K}/${rel}.md`, `${head}# ${title}\n\n${text}\n${more ? `\n## Notes\n\n${more}\n` : ''}${links.length && WITH_LINKS.has(rel) ? related(...links) : ''}`);
   };
   guide('how-we-run-1-1s', 'guide', 'How we run 1:1s', '- Weekly, 30 minutes, the report owns the agenda.\n- Start with what is blocking them, then growth, then anything from me.\n- Actions go into the meeting note with an owner.\n- Every sixth 1:1 is about career growth.', ['[[ada-park]]', '[[operating-cadence]]']);
   guide('metrics-definitions', 'reference', 'Metrics definitions', '- **Weekly active team**: a team where at least half the members opened Atlas in the last 7 days.\n- **Paying team**: a team on Team with a successful charge in the last 35 days.\n- **Notes saved**: meeting notes created or imported in the week. Edits do not count.\n- **Burn**: total cash out in the month minus revenue.\n\n- [ ] Send to Owen', ['[[seed-extension]]', '[[metrics-weekly]]']);
@@ -351,10 +354,10 @@ export function buildNotes(now, f, meetings) {
   put(`${I}/read-later.md`, `# Read later\n\n- An article on usage pricing that Eli sent\n- The onboarding teardown Chen shared\n- Notes on writing release notes\n`);
   put(`${I}/launch-video-ideas.md`, `# Launch video ideas\n\n- Show a question answered from three meetings at once.\n- Show the Slack summary arriving after a call.\n- Keep it under 90 seconds.\n`);
   put(`${I}/thoughts-on-sales-hire.md`, `# Sales hire thoughts\n\nNot before 30 paying teams. I should run every call until then. See [[src-founder-sales]].\n`);
-  put('archive/pricing-v1.md', `${fm({ type: 'project', status: 'archived' })}# Pricing v1\n\nThe beta price list from the summer: $9 per seat, no free tier. Replaced by [[pricing-v2]].\n`);
+  put('archive/pricing-v1.md', `# Pricing v1\n\nThe beta price list from the summer: $9 per seat, no free tier, billed monthly only. Replaced by Pricing v2 in November.\n`);
   put('archive/beta-signup-form.md', `# Beta signup form\n\nQuestions we asked on the beta waitlist form: team size, meetings per week, current notes tool. Closed when the beta filled.\n`);
-  put('archive/offsite-2026-q3.md', `${fm({ type: 'note', date: day(68) })}# Q3 offsite\n\n- Agreed to build Atlas as a team product first.\n- Decided to run a closed beta before pricing.\n- Notes from the second day are in [[Offsite day 2 notes]].\n`);
-  put('archive/old-roadmap.md', `# Roadmap (summer)\n\n- Personal notes app\n- Team spaces\n- Mobile\n\nSuperseded by the [[atlas-prd]].\n`);
+  put('archive/offsite-2026-q3.md', `# Q3 offsite (${day(68)})\n\n- Agreed to build Atlas as a team product first.\n- Decided to run a closed beta before pricing.\n- Notes from the second day are in [[Offsite day 2 notes]].\n`);
+  put('archive/old-roadmap.md', `# Roadmap (summer)\n\n- Personal notes app\n- Team spaces\n- Mobile\n\nReplaced by the Atlas PRD in September.\n`);
 
   // daily notes: recent work days, then a few older ones. Each day takes its own lines from the pools below, so no
   // two days read alike; links to notes that were never written are left in, as they are in a real vault
@@ -404,24 +407,38 @@ export function buildNotes(now, f, meetings) {
   ];
   const backs = [...new Set([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18].map(wk).concat([22, 27, 34, 41, 50, 62].map(wk)))].slice(0, 21);
   const linkFor = (txt) => (/investor update/i.test(txt) ? ' [[november-investor-update]]' : /Q1 goals/.test(txt) ? ' [[q1-okr-draft]]' : /advisory board/.test(txt) ? ' [[customer-advisory-board]]' : /pricing/i.test(txt) ? ' [[pricing-v2]]' : /calendar step/.test(txt) ? ' [[onboarding-flow]]' : /help center/.test(txt) ? ' [[support-playbook]]' : '');
+  const tomorrow = [
+    'Read the support macros draft before Fay sends it to the team.', 'Write the decision note for the editor cap.', 'Prepare three questions for the investor call.',
+    'Review the Q1 goals with Ada before the planning meeting.', 'Send Mara the launch date in writing.', 'Go through the pricing page copy line by line.',
+    'Check the step 3 numbers Chen pulled.', 'Block two hours for the investor update.', 'Call Noor about the beta invite.',
+    'Ask Dana for the reference summary.', 'Review the risk register before the launch sync.', 'Write the agenda for the Ada 1:1.',
+    'Test the Slack summary mockup with two beta teams.', 'Answer the open support tickets about billing dates.', 'Read Chen\'s competitor scan.',
+    'Plan the first two weeks for the new designer.', 'Sort the inbox folder.', 'Write the weekly status.',
+    'Look at weekly active teams by cohort.', 'Draft the advisory board invite.', 'Review the seat billing edge cases with Ben.',
+  ];
   backs.forEach((back, i) => {
     const date = day(back);
-    const met = meetings.filter((m) => m.date === date);
+    // the older daily notes were written before linking every meeting became a habit
+    const old = i >= 10;
+    const L = (link) => (old ? '' : link);
+    const met = old ? [] : meetings.filter((m) => m.date === date);
     const lines = [`# ${date}`, ''];
     if (met.length) lines.push('## Meetings', '', ...met.map((m) => `- ${m.link}`), '');
-    lines.push('## Notes', '', `- ${said[i % said.length]}${linkFor(said[i % said.length])}`);
-    if (i % 3 === 0) lines.push(`- ${said[(i + 7) % said.length]}${linkFor(said[(i + 7) % said.length])}`);
+    lines.push('## Notes', '', `- ${said[i % said.length]}${L(linkFor(said[i % said.length]))}`, `- ${said[(i + 7) % said.length]}${L(linkFor(said[(i + 7) % said.length]))}`, `- ${said[(i + 13) % said.length]}`);
     if (i === 0) lines.push('- Two meetings with prep notes today. The prep notes are in the prep folder next to this note.');
-    lines.push('', '## Log', '', ...[0, 1, 2, 3].map((k) => `- ${log[(i * 3 + k * 5) % log.length]}`));
+    lines.push('', '## Log', '', ...[0, 1, 2, 3].map((k) => `- ${old ? log[(i * 3 + k * 5) % log.length].replace(/\[\[|\]\]/g, '') : log[(i * 3 + k * 5) % log.length]}`));
     lines.push('', '## Tasks', '', `- [ ] ${todo[i % todo.length]}`);
     if (i % 2 === 0) lines.push(`- [ ] ${todo[(i + 9) % todo.length]}`);
     if (i > 4) lines.push(`- [x] ${todo[(i + 3) % todo.length]}`);
-    lines.push('', '## End of day', '', close[i % close.length], '', `Related: [[atlas-launch]]${i % 4 === 1 ? ' [[pricing v2]]' : ''}`);
+    lines.push('', '## Plan for tomorrow', '', ...[0, 1, 2].map((k) => `- ${tomorrow[(i * 2 + k * 7) % tomorrow.length]}`));
+    lines.push('', '## End of day', '', close[i % close.length]);
+    if (!old) lines.push('', `Related: [[atlas-launch]] [[${['q1-planning', 'seed-extension', 'hiring-a-designer', 'customer-advisory-board', 'globex'][i % 5]}]]${i % 4 === 1 ? ' [[pricing v2]]' : ''}`);
     put(`${f('daily')}/${date}.md`, lines.join('\n'));
   });
   // longer notes on the shorter project documents, placed before their Related section
   for (const [rel, text] of Object.entries(files)) {
-    const more = MORE[rel.split('/').pop().replace(/\.md$/, '')];
+    const k = rel.split('/').pop().replace(/\.md$/, '');
+    const more = [MORE[k], MORE2[k], MORE3[k]].filter(Boolean).join('\n\n');
     if (!more || !rel.startsWith(`${P}/`)) continue;
     const at = text.indexOf('\n## Related');
     files[rel] = at < 0 ? `${text}\n## Notes\n\n${more}\n` : `${text.slice(0, at)}\n## Notes\n\n${more}\n${text.slice(at)}`;
@@ -445,4 +462,130 @@ const MORE = {
   'q1-okr-draft': 'Each goal has an owner: goal 1 is mine, goal 2 is Ada, goal 3 is Dana. The not-this-quarter list came from the Q1 planning meeting, where the team agreed mobile capture and a company plan wait until Q2.',
   'free-tier-limits': 'The beta data covers 14 teams, which is a small sample. We will check again two months after launch with real signups.',
   'seat-billing-spec': 'Ben wants the billing job to write one line per team per month to an audit log, so any question about a charge can be answered from the log.',
+};
+
+// what was said in each meeting beyond the bullets, written up after the call
+const DISCUSSION = {
+  ada0: 'Ada walked through the rota she has in mind: two people on call each day of launch week, with Fay answering first and Ada or Ben behind her. She asked whether I would take a shift. I said yes for the Saturday. We also talked about what counts as a page: data loss, sync stopped for a whole space, or billing charging twice. Everything else waits for the morning. The [[support-playbook]] gets these rules.',
+  ada1: 'Ben finished dual writes two days early because the old job runner needed fewer changes than he planned. Ada wants the time spent on search. She compared three chunk sizes on the internal vault and 400 words gave the best answers, as written in [[search-ranking-notes]]. We agreed she reports the Globex timings in the next launch sync.',
+  ada2: 'Ada said the lead role takes about 70 percent of her week now, mostly reviews and planning. She wants two afternoons a week without meetings to keep writing code. I agreed and will move our 1:1 to the morning. She also asked for feedback on her written status. It is clear, and I asked her to put decisions needed at the top.',
+  ada3: 'Chen pulled the step 3 numbers per team. Nine teams lost more than a third of new members at the calendar step; Harbor and Pine lost all of them because of their shared calendar account. Ada thinks skipping the step and asking later costs less than a redesign. The prototype takes two days.',
+  ada4: 'Ada brought the conflict counts from the internal spaces and a sketch of how Postgres would hold the shared graph. Her main point: merging graphs from many devices produces duplicates that users have to clean up. I asked for a week of beta data before we change the written decision. The comparison is in [[postgres-vs-sqlite]].',
+  ada5: 'We read the PRD together for 40 minutes. Ada wanted the limits section added, because the editor count and the English-only search are things customers will ask about. She also asked who signs off on scope changes after the PRD is approved. Anything over two days of work comes to me.',
+  ada6: 'Ada had been the senior engineer for a year and now leads the launch. We talked about what changes: she owns the date, she writes the weekly status, and she decides the order of work inside the agreed scope. I own scope, pricing and customers. We will review how this works after the launch.',
+  globex0: 'Mara showed us the usage report from Globex IT. Most use is in the morning after the daily customer calls. She asked for single sign-on before the finance team of 20 joins, because Globex policy requires it for any tool that holds customer data. Ben thinks it takes three weeks after launch. Mara needs the date in writing for her IT review on the 15th.',
+  globex1: 'Search on a long project note took four seconds during the call. Ben explained that long notes are indexed as one document and that the chunking fix ships before launch. Mara asked about the price for 60 seats. I said the beta terms give three free months, then the list price, which we announce at launch. She asked for the price in writing as soon as it is set.',
+  globex2: 'The customer success team at Globex records about 25 calls a week. Mara asked for a way to keep some meetings out of the shared space, for example calls about a customer dispute. Ben will check how hiding a meeting works with sync, since hidden notes still need to sync to the person who recorded them. PDF export is for their monthly customer reports.',
+  globex3: 'Mara described the shared notes document her team used before. It had 400 pages and nobody searched it. Her success measure is that her managers stop asking for call summaries by email. Our ask is a quote at launch. We set the check-in for 30 minutes each week, with Ben joining for technical questions.',
+  globexfb: 'This was the first feedback call, two weeks into the beta. Mara was positive about the weekly summary and frustrated by search on long notes. She mentioned Slack summaries twice. I added both items to the beta feedback list that Chen later turned into the synthesis. Mara also asked whether Atlas can import the old shared document. It cannot today, and she said her team will start fresh instead.',
+  sync0: 'Ada showed the search timings on the Globex sample: p95 of 1.2 seconds after chunking, against the target of 800 ms. She needs three more days plus a week of testing. Chen checked the launch emails and said all three can move by a week. Ben confirmed the beta spaces move to the new store this week. We agreed on the new date and I will tell Globex.',
+  sync1: 'Chen read the release notes draft aloud. Ada asked for every feature line to say what changed for the user. Ben asked that the known issues include the editor cap. The comms plan has three emails; Chen wants the waitlist email on launch day morning, Pacific time, and the newsletter two days later.',
+  sync2: 'Ben explained how conflicts happen: two people editing the same line within a few seconds of each other. In spaces under 20 editors it is rare. Globex has one space with 60 people, so the risk is real there. A cap of 25 editors at launch keeps us inside the numbers we have measured. Fay asked for a help article on what a conflict looks like.',
+  sync3: 'Chen presented the synthesis in 15 minutes and took questions for 20. The team agreed search speed comes first. The Slack summary was the surprise: 11 teams asked for it without being prompted. Ada estimated five days of work if it ships behind a setting, so it moves into v1. PDF export stays a stretch item.',
+  price0: 'Chen checked the numbers again after the interviews and nothing changed the case for $12. We spent the rest of the call on the annual discount. Two months free matches what the competitors offer. Chen will write the pricing page copy this week and send it to me before it goes to legal review. He also asked whether beta teams keep their free months if they move to annual billing. They do.',
+  price1: 'Chen showed the three pricing pages side by side. The cheapest plan limits history to 30 days, which beta teams told us they would not accept. The most expensive has no free tier at all. Five of eight interview teams accepted $12 if the Slack summary is included, so pricing and the v1 scope depend on each other. Method notes are in [[pricing-research-method]].',
+  price2: 'Chen made the case for five free seats: small agencies try a tool with the whole team, and five covers most of them. My concern is that most paying beta teams have four to eight people. We picked three and agreed to look at the numbers two months after launch. Chen recorded the disagreement in the decision note so we can check it later.',
+  price3: 'First pricing meeting. Chen proposed eight interviews in two weeks, using our interview guide, and a scan of three competitors. I asked that every interview start with how the team works today, before any number comes up. The v1 price list from the summer had no free tier and a lower price, and we know it did not fit teams of four to eight.',
+  inv0: 'Owen asked most of his questions about retention. He wanted to know how many beta teams use Atlas every week and how we define that. I did not have a written definition, so I promised one. On the extension, Owen said his partners will want one full month of launch numbers. Eli suggested we size the round to reach 50 paying teams with six months of margin.',
+  inv1: 'This was the first monthly update. Owen asked how we will choose the price and when. I said per seat, decided by November, after interviews with beta teams. Eli asked about the designer hire and recommended starting the search before launch because it takes two to three months.',
+  adv0: 'Eli read the pricing plan before the call. He agreed with three free seats and suggested we watch the share of free teams closely in the first two months. He offered to review the November investor update and asked that the lowlight be specific. He also asked how the designer search is going and recommended deciding within two days of the final round.',
+  adv1: 'Eli ran an advisory board at his last company with six customers. What worked: a written agenda three days before, a vote on roadmap items, and publishing the result. What did not work: sessions that turned into support calls. He suggested a separate support channel for board members. Notes went into the [[cab-charter]].',
+  hire0: 'Ada joined the second half for the exercise review. Jo explained how she would measure the calendar step by time to the first note, and Ada liked that the measure is one we already log. The other candidate proposed a research study first. Dana collects the scores and sends a summary tomorrow. We aim to decide within two days.',
+  hire1: 'Jo joined from home and shared her screen without trouble. Jo presented for 30 minutes and took questions for 30. Her scheduling app redesign cut the steps to book a meeting from seven to four, and she showed the numbers before and after. She asked good questions about how we decide what ships. Her notice period is three weeks.',
+  hire2: 'Kai presented a research plan for the exercise, with a recruiting screener and five interview questions. The plan was thorough, and it had no interface work. Dana noted that the role needs someone who ships screens in the first month. Kai is a strong researcher and we may contact him for a research contract later. Dana will send him a decision with written feedback by the end of the week.',
+  tall0: 'Noor runs a dispatch team that handles driver calls all day. Today each dispatcher writes notes in a shared spreadsheet, one row per call, and route owners read it at the end of the day. She wants a summary per route, sent automatically. The data location question comes from a contract with one of their largest clients.',
+  harb0: 'Gus set up the space in ten minutes. The calendar step failed because the studio books every client meeting through one shared account, and our connection expects one person per calendar. Fay found a manual workaround during the call. Gus asked for client tags so the studio can find every meeting with one client.',
+  cab0: 'Eli explained the format he used before. Chen suggested Bramble Foods for the fourth seat because they asked for a company plan. The open seat stays open until a logistics customer joins, so Tallgrass may take it. We agreed the board does not see unreleased pricing. Chen owns the board, and I run the sessions. Eli offered to attend the first session as an observer and stay quiet unless asked.',
+  q1plan: 'Each lead brought one page. Ada asked for a second backend engineer as the top hire. Chen asked for a sales hire. Dana said she can run one loop at a time while onboarding the designer. We agreed on three goals and wrote down what we will not do this quarter, which is the part that took the longest. The draft goals follow our [[okr-writing]] rules.',
+};
+
+// one more paragraph per person: what the notes show about working with them
+const PERSON_MORE = {
+  'Ada Park': 'Ada answers in writing within a few hours and prefers to discuss trade-offs with numbers in front of her. She disagreed with the September database decision and said so in two 1:1s, with data each time. When she says a date, she has usually added a few days of margin.',
+  'Ben Ortiz': 'Ben gives estimates in days and has met every one during the beta. He asks for the reason behind a request before he starts on it. In customer calls he speaks only to technical questions, and Mara says his answers are the clearest she gets from any vendor.',
+  'Chen Li': 'Chen keeps the pricing work in one folder with a summary at the top. He argues for his position until a decision is made and then follows it fully, as with the free tier. He runs the interviews and writes every summary the same day.',
+  'Dana Wolfe': 'Dana works Monday to Wednesday. She sends interview summaries the evening of each interview and keeps a scorecard per candidate. She asks for a decision within two days of a final round and reminds us when we pass that.',
+  'Eli Moss': 'Eli reviews drafts with comments in the margin and one summary line at the top. His advice is usually about sequence: what to do first and what can wait. He introduced us to Owen before the seed round.',
+  'Fay Lund': 'Fay answers most tickets within two hours. She writes a weekly summary of ticket topics, and that summary is how we learned about the shared calendar account problem. She asked for weekend support help during launch week.',
+  'Owen Hart': 'Owen reads the update before the call and spends the call on questions. He asks about retention more than growth. He has said he prefers bad news early, in writing, before a call.',
+  'Mara Quinn': 'Mara prepares an agenda for each check-in and sends it the day before. She speaks for 60 people at Globex and repeats feedback only when it comes from several teams. She needs dates in writing for her IT review.',
+  'Noor Haddad': 'Noor asked specific questions about data location and retention on the first call. She will bring their IT lead to the next call. Tallgrass decides on new tools at the start of each quarter.',
+  'Gus Brandt': 'Gus gives feedback in short emails with a screenshot. The studio uses one shared calendar account for all client meetings, which is why the calendar step failed for them.',
+  'Jo Ellison': 'Jo explained her work through the numbers she measured before and after each change. She asked how designers and engineers review work together here, and how often we ship.',
+};
+
+const MORE2 = {
+  'support-playbook': 'Launch week has a separate rota. Fay covers weekdays from 8:00 and the weekend from 10:00 to 14:00; Ada and Ben share the second line. Every ticket gets a topic tag, and Fay sends the topic counts every evening of launch week so the team sees what is coming in. Answers that repeat three times become a macro. Escalations go to the launch channel with the ticket link, never by direct message, so the next person on call can see the history.',
+  'interview-loop': 'Each stage has one owner and one question it answers. The screen checks the basics and salary range. The portfolio review checks that the person has shipped interfaces. The exercise checks how they reason about a real problem of ours. The final round checks how they work with Ada and with me. Every interviewer writes a summary within a day, and Dana collects them before we talk, so the first opinion does not shape the others.',
+  'investor-list': 'The two seed angels said they will follow whatever Owen decides. The four new funds came from Eli and from Owen. Each gets the November update and a short call after launch. Notes from each call go into this list with the date and the next step. Nobody outside the leads sees this note.',
+  'q1-planning': 'The plan has three parts: goals with numbers, the hiring plan, and the list of things we will not do. Each lead wrote one page before the planning meeting. The draft goes to Eli for comments, then to the team in the first week after launch. We review it at the end of each month of the quarter.',
+  'pricing-page-copy': 'Chen wrote three versions of the Team plan description. This one won because it states the price and what a seat is in the first two lines. The FAQ answers the questions we heard most in the pricing interviews: what counts as a seat, whether viewers pay, and what happens when a team drops to three people. The annual terms still need legal review.',
+  'release-notes-draft': 'Every line says what changed for the person using Atlas, as Ada asked in the launch sync. The known issues list is short on purpose: only things a customer will notice in the first week. The notes go on the website on launch day and into the beta team email two days before.',
+  'customer-advisory-board': 'The board exists so that roadmap choices come from teams that pay. Eli suggested the format and Chen owns it. Members get the roadmap before anyone else and one vote each on the top items. The first session is planned for two weeks after launch so members have used the launched version first. Support questions from members go to Fay, separate from the sessions.',
+  'onboarding-flow': 'We measured the flow with the beta teams in October. The median time from signup to the first note was 11 minutes, mostly spent at the calendar step. With the step skippable, the internal test took four minutes. The change shipped to the beta in the second week of November. Chen will measure step 3 again two weeks after launch with new signups. Related emails are in [[onboarding-email-sequence]].',
+  'november-investor-update': 'Eli asked that the lowlight be specific, so the draft names the launch move and the reason. The ask is introductions to operations leads at logistics companies, because Tallgrass showed that dispatch teams hold many calls a day. The update follows the format in [[writing-investor-updates]]. It goes out after the investor call this week.',
+  'competitor-pricing-scan': 'Chen checked each page twice, two weeks apart, and nothing changed. App A gets the lowest price by limiting history, which beta teams said they would not accept. App C has no free tier and a short trial, which suits larger companies. The scan set the range of $8 to $15, and the interviews chose the point inside it.',
+  'launch-comms-plan': 'Chen owns every email and I review each one. The beta email goes first so beta teams hear about pricing from us before the public announcement. The waitlist email has one link and one video. The newsletter tells the beta story with numbers from the beta cohort and the Globex quote if Mara approves it. Each email is sent on a weekday morning, Pacific time.',
+  'hiring-a-designer': 'The search opened in early September. Dana screened 12 people from 64 applications, I reviewed 7 portfolios, and 2 reached the final round. The paid exercise is the redesign of our calendar step. The offer goes out after two references. The designer starts in January, after launch, so the launch pages use the current design.',
+  'search-latency': 'The measurement uses the same 40 questions on each vault, run five times, and reports the slowest 5 percent. Chunking needs a reindex of every space, which takes about two hours for all beta spaces together. Ben plans to run it on the night before the launch. The ranking choices behind the fix are in [[search-ranking-notes]], and the embedding choice in [[embedding-models-comparison]].',
+  'pricing-v2': 'The work ran in three steps: eight interviews, a scan of three competitors, then a draft price tested in two pricing reviews. The price and the free tier are decided. What remains is the pricing page, the billing tests, and the answer to Bramble Foods about a company plan, which waits until after launch. The method is written up in [[pricing-research-method]].',
+  'pricing-interviews': 'Each interview followed the [[customer-interview-guide]]. Chen asked about the last meeting with a customer before mentioning price. The teams that cared most about price were the smallest. The teams that cared least were the ones where a manager reads the weekly summary. Bramble Foods asked about a company price because their finance team approves tools per company.',
+  'beta-cohort': 'Teams joined in waves of two or three each week so Fay could onboard each one by video call. Globex was first because Mara asked for early access in the summer. The smaller teams came from the waitlist. Weekly active teams are counted with the definition in [[metrics-definitions]].',
+  'sync-service-migration': 'Ben wrote the plan as four steps so that each one can be undone. The old store stays in place until a week after launch in case we need to read from it again. The conflict counter added after the risk review reports per space, so we can see whether large spaces like Globex behave differently.',
+  'launch-checklist': 'Ada reviews the checklist in every launch sync and marks items done only when they are in the beta. Three items are blocking: search speed, the Slack summary setting, and the on-call rota. Billing tests need three real cards from three banks. The release process follows [[release-process]].',
+  'slack-summary-spec': 'Eleven beta teams asked for this. The summary uses the decisions and actions sections of the meeting note, so a note without them posts only the title and attendees. Admins pick the channel per space. A meeting marked private never posts, and a note edited after posting does not post again.',
+  'beta-feedback-synthesis': 'Chen tagged every interview note and support message by topic and counted teams, not messages, so one loud team could not move the order.',
+  'seed-extension': 'The extension uses the seed terms so the process stays short. Eli recommended asking Owen first and the other investors only after he decides.',
+  'risk-register': 'Each risk has one owner who reports on it in the launch sync. A risk leaves the register when its plan is done and the beta shows no sign of it for two weeks.',
+  'atlas-prd': 'The PRD was approved in the Atlas PRD review with Ada. Changes after approval go into a dated list at the end, and anything over two days of work needs my approval.',
+  'free-tier-limits': 'Chen and I disagreed on this and the decision note records both positions.',
+  'mobile-capture-research': 'The research was six short interviews and a look at how each team records today. Most use the phone voice memo app and upload the file the same evening.',
+  'designer-role-description': 'The salary range is based on two salary surveys for product designers at seed-stage companies. Equity is 0.3 to 0.5 percent.',
+  'q1-headcount-plan': 'The plan assumes the extension closes in the first quarter. Without it, only the designer hire goes ahead.',
+  'website-refresh': 'Chen built the pages with a contractor in three weeks.',
+  'data-room-checklist': 'The folder is shared with Owen only after he asks for it.',
+  'portfolio-exercise': 'Dana sends the brief on a Monday and the candidate hands it in by Friday.',
+  'cab-charter': 'The charter goes to each member with the invite.',
+};
+
+const KNOW_MORE2 = {
+  'okr-writing': 'We tried five goals in the summer and finished two. Three goals with one owner each worked better in the beta quarter. A goal without a number turns into a task list, so every goal here names a number and a date. The list of things we will not do gets as much discussion as the goals.',
+  'board-meeting-prep': 'We have no formal board yet; Owen and Eli get the monthly update instead. These notes are for the first board meeting after the extension. The decisions page lists each decision with the options and a recommendation, so the meeting spends its time on the ones that need discussion.',
+  'release-process': 'Releases happen on Thursday mornings so the team has Friday to fix anything that breaks. The internal space runs the new build for a full day first. Ben owns the release checklist and Ada approves each release. Release notes go out the same day.',
+  'meeting-cost-math': 'I use this number when a customer asks whether a notes tool is worth the price. A team that saves ten minutes per meeting across 40 meetings saves about 400 minutes a week. At $90 per hour that is $600 a week, against a price of $12 per seat per month.',
+  'feature-flag-hygiene': 'We had 14 flags in the beta and removed 9 after rollout. The ones left are for the Slack summary, the editor cap, and three experiments. Every flag has an owner listed in the flag description.',
+  'incident-review-template': 'We used this template once, after a sync outage in October that stopped saving notes for 40 minutes in two spaces. The review found a missing alert on the queue length, and Ben added it the same week.',
+  'accessibility-checklist': 'We check every new screen against this list before release. The weekly summary email gets the same check for contrast and image text. The designer will own this list after January.',
+  'hiring-loop-design': 'These rules come from the designer search. The paid exercise had the most effect: both finalists said it showed them the real work, and it showed us how they reason. The two-day decision rule keeps candidates from taking other offers while they wait.',
+  'negotiation-notes': 'These notes come from the Globex pricing questions and from the seed round. Writing down what was agreed and sending it the same day prevented two misunderstandings during the beta.',
+  'sales-call-structure': 'I use this for every waitlist team that asks for a call. The demo shows only the feature that answers their stated problem. The next step always has a date before the call ends.',
+};
+
+// what happened after each decision, and where it is tracked now
+const FOLLOW = {
+  'pricing-12-per-seat': 'Chen wrote the pricing page copy at this price and the seat billing spec assumes it. The first check is the share of trial teams that convert in the first month after launch. If fewer than one in five convert, we look at the price again in the second pricing review after launch. Tracked in [[pricing-page-copy]] and [[seat-billing-spec]].',
+  'free-tier-three-seats': 'The pricing page states the limit in its first line. Billing moves a team to Free when it drops to three seats at the next billing date. Chen added a weekly count of free teams to the metrics note so the two-month check has data. Tracked in [[metrics-weekly]] and [[pricing-page-copy]].',
+  'launch-date-moved': 'I told Mara the same day and she agreed, since search speed was her main complaint. The launch emails moved by one week. The comms plan and the checklist carry the new date. Ben runs the reindex of every beta space on the night before launch. Tracked in [[launch-checklist]] and [[launch-comms-plan]].',
+  'slack-summary-in-v1': 'Ada sized the work at five days. The setting is off by default and a space admin turns it on. Mara saw the mockup in the Globex check-in and asked for the meeting channel option, which is in the spec. Tracked in [[slack-summary-spec]] and [[release-notes-draft]]. Pricing interviews showed that five of eight teams accept $12 per seat when the summary is included, so the price depends on it shipping.',
+  'editor-cap-25': 'Mara agreed to two spaces, one per Globex team. Fay wrote a help article on what happens when a space reaches the cap. Ben added a conflict counter per space so we can raise the cap with data. Tracked in [[sync-service-migration]] and [[support-playbook]]. The first review of the cap is planned for one month after launch, using the conflict counts per space.',
+  'pause-mobile-capture': 'The research stays in the project folder for the Q2 plan. Two beta teams asked about it since the pause, and Fay told both that it comes after launch. Consent for recording in-person meetings needs its own design work first. Tracked in [[q1-okr-draft]] under not this quarter. Ada estimates six weeks of one engineer for a first version once the consent design is done.',
+  'seed-extension-size': 'Owen asked for one full month of launch numbers before his partners decide. The data room is half done and the November update is drafted. Eli reviews the update before it goes out. Tracked in [[data-room-checklist]] and [[november-investor-update]]. If launch numbers fall short, the plan is to wait one more month and keep the burn under $75k per month.',
+};
+
+// the last details added to documents that were short of a full page
+const MORE3 = {
+  'interview-loop': 'The loop took three weeks from first screen to final round for both finalists.',
+  'release-notes-draft': 'Chen keeps the previous drafts in the same folder so the team can see what was cut. The second draft removed four adjectives and added the known issues section. The third draft waits for the search numbers from Ben.',
+  'atlas-architecture': 'Data for every space is stored in one region in the United States today. Tallgrass asked about this, and the answer goes into the pricing page FAQ.',
+  'q1-planning': 'The follow-up meeting is in the second week after launch, once the first numbers are in.',
+  'seat-billing-spec': 'Billing emails go to the space admin three days before each charge, with the seat count and the names of members who count as seats that month.',
+  'investor-list': 'Owen gets the update first, then the angels, then the new funds after their first calls. Each send is logged here with the date.',
+  'q1-okr-draft': 'Goal 2 depends on the onboarding change and the Slack summary, so its first check is two weeks after launch. Goal 3 starts when Dana finishes the designer hire.',
+  'designer-role-description': 'The posting asks for a portfolio with at least one shipped product and a short written note on one decision the candidate would make differently now. Applications without the note were screened out.',
+  'q1-headcount-plan': 'Dana wants the backend role description written by the end of December so the loop can open in the first week of January. The sales role needs a written list of what it would own before it gets a budget line.',
+  'mobile-capture-research': 'The four teams that would use it hold between three and eight in-person meetings a week, mostly site visits and workshops.',
+  'free-tier-limits': 'If more than 60 percent of new teams stay on Free after two months, the limit goes back to discussion.',
+  'portfolio-exercise': 'The exercise files and the scoring notes for each candidate are kept by Dana and deleted three months after the role is filled.',
+  'cab-charter': 'Members can leave at any time and their seat goes to the next team on the list. The list has two teams on it today.',
+  'discount-policy': 'Chen logs each discount in the billing notes with the team, the amount, the reason and who approved it. Three discounts were given in the beta, all to nonprofits.',
 };

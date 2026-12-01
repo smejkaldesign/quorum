@@ -29,9 +29,11 @@ const heading = (text) => (String(text).match(/^# (.+)$/m) ?? [])[1] ?? '';
 // the catalog Quorum reads first: one line per note, by folder
 function indexNote(files) {
   const groups = new Map();
-  for (const rel of Object.keys(files).filter((r) => r.endsWith('.md') && r !== 'index.md').sort()) {
+  // inbox scraps are not filed yet, so the index leaves them out; folder READMEs share a name, so they go by path
+  for (const rel of Object.keys(files).filter((r) => r.endsWith('.md') && r !== 'index.md' && !(r.startsWith(`${f('inbox')}/`) && !r.endsWith('README.md'))).sort()) {
     const top = rel.includes('/') ? rel.split('/')[0] : 'Top level';
-    (groups.get(top) ?? groups.set(top, []).get(top)).push(`- [[${base(rel)}]] - ${heading(files[rel]) || base(rel)}`);
+    const target = base(rel) === 'README' && rel.includes('/') ? rel.replace(/\.md$/, '') : base(rel);
+    (groups.get(top) ?? groups.set(top, []).get(top)).push(`- [[${target}]] - ${heading(files[rel]) || base(rel)}`);
   }
   return `# Index\n\nOne line per note. Quorum starts here when it looks for an answer.\n\n${[...groups].map(([g, lines]) => `## ${g}\n\n${lines.join('\n')}`).join('\n\n')}\n`;
 }

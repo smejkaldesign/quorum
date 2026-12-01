@@ -12,12 +12,25 @@ import path from 'node:path';
 // meetings of scripts/demoVault.mjs join the calendar for the next `days`. scripts/ is left out of the package, and the
 // path is built at run time so the package check (scripts/check-package.mjs) does not look for it in app.asar
 const DEMO_MODULE = new URL('./scripts/demoVault.mjs', import.meta.url).href;
-export async function demoCalendar(vault, days = 1, now = Date.now()) {
+// the demo module when `vault` is the demo vault (its setup file names it), else null
+async function demoOf(vault) {
   let name;
-  try { name = JSON.parse(readFileSync(path.join(vault, '.quorum', 'setup.json'), 'utf8')).name; } catch { return []; }
+  try { name = JSON.parse(readFileSync(path.join(vault, '.quorum', 'setup.json'), 'utf8')).name; } catch { return null; }
   const demo = await import(DEMO_MODULE);
-  if (name !== demo.DEMO_NAME) return [];
+  return name === demo.DEMO_NAME ? demo : null;
+}
+export async function demoCalendar(vault, days = 1, now = Date.now()) {
+  const demo = await demoOf(vault);
+  if (!demo) return [];
   return demo.demoCalendar(now).filter((e) => new Date(e.end).getTime() > now && new Date(e.start).getTime() < now + days * 86400000);
+}
+// The demo's prep notes show only with the meeting-prep flag, which the relay keeps off. A development copy that starts
+// on the demo vault turns it on through QUORUM_FLAGS (flags.js reads it on every check), unless QUORUM_FLAGS already
+// sets meeting-prep either way
+export async function demoFlags(vault, env = process.env) {
+  if (/(^|,)\s*meeting-prep\s*(=|,|$)/i.test(env.QUORUM_FLAGS ?? '') || !(await demoOf(vault))) return false;
+  env.QUORUM_FLAGS = [env.QUORUM_FLAGS, 'meeting-prep'].filter(Boolean).join(',');
+  return true;
 }
 
 export function install({ win, meeting, toUI, log, endMeeting, sessionsDir, userName }) {

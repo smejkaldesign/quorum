@@ -5461,6 +5461,8 @@ registerBeta({
 // the environment overrides them for a dev copy. Both editions read the same list
 // A change applies at once: the helper starts or stops watching for calls, the tray redraws, and every gate below reads
 // the new value on its next use
+// the development copy on the demo vault turns meeting prep on (dev-hooks.js)
+await devHooks?.demoFlags(brain()?.vault);
 flagsApi = registerFlags({ ipcMain, settings, saveSettings, log, source: () => account.envStatus?.().config ?? 'production', emit: (s) => { refreshGates(); toUI('flags', s); syncMeetingWatch(); updateTray(); } });
 refreshGates();
 syncMeetingWatch();
