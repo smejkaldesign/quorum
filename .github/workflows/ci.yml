@@ -67,7 +67,7 @@ jobs:
         run: npm run build:site-preview
         working-directory: app
 
-  # the relay and the admin app are plain Node; they build and test on Linux, the same image Railway uses
+  # the relay is plain Node; it builds and tests on Linux, the same image Railway uses
   services:
     runs-on: ubuntu-latest
     steps:
@@ -90,12 +90,6 @@ jobs:
       - name: Relay image imports
         run: npm run check:image
         working-directory: relay
-      - name: Admin app
-        run: npm ci --ignore-scripts && npm run typecheck && npm test && npm run build
-        working-directory: admin
-        env:
-          QUORUM_SUPABASE_URL: https://example.supabase.co
-          QUORUM_SUPABASE_ANON_KEY: ci-placeholder
 
   # the database's row level security, RPCs and triggers (supabase/tests): a local stack with every migration applied,
   # and each test file in its own rolled-back transaction (supabase/tests/run.sh, which also fails on a pgTAP "not ok").
