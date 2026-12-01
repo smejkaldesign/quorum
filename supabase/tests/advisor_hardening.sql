@@ -14,7 +14,7 @@ begin
     'public.add_workspace_owner()', 'public.auth_user_gate()', 'public.sync_profile()', 'public.kb_note_upstream_follow()',
     'public.workspace_connector_clear_overrides()', 'public.workspace_connector_drop_secret()', 'public.invites_daily_limit()',
     'public.kb_is_hosted(public.ulid)',
-    'public.platform_passkey_ok()', 'public.platform_issue_access_code(text, text, integer, text)', 'public.platform_access_codes()'] loop
+    'public.platform_passkey_ok()', 'public.platform_issue_access_code(text, text, integer, text, text)', 'public.platform_access_codes()'] loop
     if has_function_privilege('anon', f, 'execute') or has_function_privilege('authenticated', f, 'execute') then
       raise exception '% should not be executable by anon or authenticated', f;
     end if;
