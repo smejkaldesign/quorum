@@ -89,7 +89,7 @@ export function FirstSignIn() {
   return (
     <div className="onb">
       <div className="onb-card">
-        <section className="onb-step">
+        <section className="onb-step acct-first-step">
           <img className="onb-mark" src={mark} alt="" />
           <h1>Sign in to Quorum</h1>
           <SignIn first />
@@ -150,7 +150,8 @@ function SignIn({ first = false }: { first?: boolean }) {
     setEmailStep(false); setNeedsCode(false);
   };
   return (
-    <div className="set-card form acct">
+    // the first screen sits straight in the onboarding card, centered with the buttons stacked; Settings keeps its card
+    <div className={first ? 'acct acct-first' : 'set-card form acct'}>
       {!emailStep ? (
         <>
           <p className="acct-copy">{first ? 'Quorum is in early beta. Sign in with Google or your email; a new email asks for the access code you were given.' : 'Sign in to sync notes and meetings and to share a workspace with your team. Everything keeps working on this Mac without it.'}</p>

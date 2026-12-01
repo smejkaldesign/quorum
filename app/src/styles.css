@@ -2888,3 +2888,14 @@ button.meta-pill:hover:not(:disabled), a.meta-pill:hover, .nf-toggle:hover, .nf-
 .acct-google .pill > svg { flex: none; }
 .acct-or-word { color: var(--muted); font-size: 13px; }
 .acct-back { margin: 12px 0 0 -8px; align-self: flex-start; }
+/* the first sign-in screen (FirstSignIn): centered in the onboarding card, no inner card, Google and email stacked */
+.acct-first-step { text-align: center; }
+.acct-first-step .onb-mark { display: block; margin: 0 auto 14px; }
+.acct-first { display: flex; flex-direction: column; align-items: stretch; width: min(400px, 100%); margin: 0 auto; }
+.acct-first .acct-copy { margin: 0 0 18px; }
+.acct-first .set-line { display: flex; align-items: center; gap: 12px; padding: 6px 0; text-align: left; }
+.acct-first .set-line.acct-google { flex-direction: column; align-items: stretch; gap: 10px; padding: 0; }
+.acct-first .acct-google .pill { justify-content: center; }
+.acct-first .acct-or-word { align-self: center; }
+.acct-first .acct-back { align-self: flex-start; margin: 0 0 10px -8px; }
+.acct-first .set-error { margin: 12px 0 0; }
