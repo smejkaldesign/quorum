@@ -2883,3 +2883,8 @@ button.meta-pill:hover:not(:disabled), a.meta-pill:hover, .nf-toggle:hover, .nf-
 .report-lines code { flex: 1; min-width: 0; font-size: 11.5px; line-height: 1.45; overflow-wrap: anywhere; color: var(--muted); }
 .report-switch { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: 13.5px; }
 .crash-report { margin-top: 14px; }
+/* the sign-in choice: Google, the word or, then email, in one row that wraps on a narrow window */
+.set-card.form .set-line.acct-google { justify-content: flex-start; flex-wrap: wrap; gap: 12px; border-bottom: 0; }
+.acct-google .pill > svg { flex: none; }
+.acct-or-word { color: var(--muted); font-size: 13px; }
+.acct-back { margin: 12px 0 0 -8px; align-self: flex-start; }
