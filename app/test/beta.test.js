@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { HEARTBEAT_EVERY, betaState, createBeta, gateOn, nextHeartbeatIn } from '../beta.js';
+import { HEARTBEAT_EVERY, betaState, createBeta, gateOn, nextHeartbeatIn, otherEnvironment } from '../beta.js';
 import { codeHint, isCode, normalizeCode } from '../betaCode.js';
 import { DEFAULT_RELAY, FALLBACK_RELAY, httpUrl, relayUrls } from '../relayUrl.js';
 
@@ -8,17 +8,24 @@ const make = (over = {}) => {
   const settings = over.settings ?? {};
   const saveSettings = vi.fn();
   const fetchImpl = over.fetchImpl ?? okFetch();
-  const beta = createBeta({ settings, saveSettings, account: over.account ?? null, on: over.on ?? true, edition: over.edition ?? 'local', version: '0.2.9', source: over.source ?? 'production', env: over.env ?? { QUORUM_RELAY_URL: 'https://relay.example.com' }, fetchImpl, timers: { set: setTimeout, clear: clearTimeout } });
+  const beta = createBeta({ settings, saveSettings, account: over.account ?? null, on: over.on ?? true, edition: over.edition ?? 'local', environment: over.environment ?? 'production', version: '0.2.9', source: over.source ?? 'production', env: over.env ?? { QUORUM_RELAY_URL: 'https://relay.example.com' }, fetchImpl, timers: { set: setTimeout, clear: clearTimeout } });
   return { beta, settings, saveSettings, fetchImpl };
 };
 
 describe('the build switch', () => {
-  it('is on unless the package or the environment turns it off', () => {
-    expect(gateOn({ env: {}, pkg: {} })).toBe(true);
+  it('is on in a released build, whose package.json the release workflow gave quorumBetaGate: true', () => {
     expect(gateOn({ env: {}, pkg: { quorumBetaGate: true } })).toBe(true);
+    expect(gateOn({ env: {}, pkg: { quorumBetaGate: true }, source: 'production' })).toBe(true);
+  });
+  it('is off in a packaged build without the flag, so a build from a fork has no gate', () => {
+    expect(gateOn({ env: {}, pkg: {} })).toBe(false);
     expect(gateOn({ env: {}, pkg: { quorumBetaGate: false } })).toBe(false);
-    for (const v of ['0', 'false', 'off', 'no']) expect(gateOn({ env: { QUORUM_BETA_GATE: v }, pkg: {} })).toBe(false);
-    expect(gateOn({ env: { QUORUM_BETA_GATE: '1' }, pkg: { quorumBetaGate: false } })).toBe(true);
+    expect(gateOn({ env: {}, pkg: { quorumBetaGate: 'true' } })).toBe(false);
+  });
+  it('lets QUORUM_BETA_GATE win either way', () => {
+    for (const v of ['0', 'false', 'off', 'no']) expect(gateOn({ env: { QUORUM_BETA_GATE: v }, pkg: { quorumBetaGate: true } })).toBe(false);
+    expect(gateOn({ env: { QUORUM_BETA_GATE: '1' }, pkg: {} })).toBe(true);
+    expect(gateOn({ env: { QUORUM_BETA_GATE: '0' }, development: true, source: 'production' })).toBe(false);
   });
 
   it('reaches the relay the Cloud edition uses: the public one with its fallback, a local one on the local stack, or QUORUM_RELAY_URL', () => {
@@ -73,7 +80,7 @@ describe('the gate', () => {
     expect(settings.machineId).toMatch(/^[0-9a-f-]{36}$/);
     expect(saveSettings).toHaveBeenCalled();
     const body = JSON.parse(fetchImpl.mock.calls[0][1].body);
-    expect(body).toEqual({ code: 'ABCD-EFGH', machineId: settings.machineId, edition: 'cloud', version: '0.2.9' });
+    expect(body).toEqual({ code: 'ABCD-EFGH', machineId: settings.machineId, edition: 'cloud', version: '0.2.9', environment: 'production' });
     expect(fetchImpl.mock.calls[0][0]).toBe('https://relay.example.com/v1/beta/check');
     expect(beta.status().gate).toBe(false);
     beta.stop();
@@ -94,6 +101,15 @@ describe('the gate', () => {
     await beta.check('ABCD-EFGH');
     expect(fetchImpl.mock.calls[0][0]).toBe('http://127.0.0.1:8787/v1/beta/check');
     beta.stop();
+  });
+
+  it('sends the environment this copy runs in, so the relay can refuse a code for the other one', async () => {
+    const fetchImpl = vi.fn(async () => ({ ok: true, json: async () => ({ ok: false, reason: 'wrong_environment', error: 'That access code is for the installed Quorum. Ask for a code for a development copy.' }) }));
+    const { beta, settings } = make({ fetchImpl, environment: 'development' });
+    const r = await beta.check('ABCD-EFGH');
+    expect(JSON.parse(fetchImpl.mock.calls[0][1].body).environment).toBe('development');
+    expect(r).toMatchObject({ ok: false, reason: expect.stringMatching(/installed Quorum/) });
+    expect(settings.beta).toBeUndefined();
   });
 
   it('passes the relay\'s reason through and stores nothing when the code is refused', async () => {
@@ -121,68 +137,147 @@ describe('the gate', () => {
   });
 });
 
-describe('the Cloud account is the identity', () => {
-  const cloudFetch = (email = 'ada@example.com') => vi.fn(async (url) => ({ ok: true, json: async () => (url.endsWith('/v1/beta/check') ? { ok: true, plan: 'cloud', email } : { ok: true }) }));
-  const fakeAccount = (email, { signOutWorks = true } = {}) => { let e = email; return { email: vi.fn(async () => e), signOut: vi.fn(async () => { if (signOutWorks) e = null; return signOutWorks ? {} : { error: 'no' }; }) }; };
+// a stand-in for the Cloud account (ee/account.js): who is signed in, what account_access answers per environment,
+// what access_code_activate does, and the session token
+function fakeAccount({ email = 'ada@example.com', access = { production: true }, owner = false, missing = false, offline = false, token = 'tok-ada' } = {}) {
+  const st = { email, envs: Object.keys(access).filter((k) => access[k]), owner, missing, offline };
+  const codes = { 'ABCD-EFGH': ['production'], 'DEVC-ODES': ['development'], 'BOTH-CODE': ['production', 'development'] };
+  return {
+    st,
+    email: vi.fn(async () => st.email),
+    access: vi.fn(async (env) => (st.missing ? { missing: true } : st.offline ? { offline: true } : { active: st.owner || st.envs.includes(env), owner: st.owner, plan: 'free', environments: st.owner ? ['development', 'production'] : [...st.envs].sort() })),
+    activate: vi.fn(async (code) => {
+      if (st.offline) return { error: 'Quorum could not reach the server. Try again.', offline: true };
+      if (!codes[code]) return { error: 'That access code is not valid for this account.' };
+      for (const e of codes[code]) if (!st.envs.includes(e)) st.envs.push(e);
+      return { ok: true, environment: codes[code].length > 1 ? 'both' : codes[code][0], plan: 'free', environments: [...st.envs].sort() };
+    }),
+    token: vi.fn(async () => (st.email ? token : null)),
+  };
+}
 
-  it('stands the gate down for a signed-in account, with no code stored', async () => {
-    const account = fakeAccount('ada@example.com');
+describe('the Cloud edition: sign in first, then the account', () => {
+  it('asks for sign-in before anything else while no account is signed in', async () => {
+    const account = fakeAccount({ email: null });
+    const { beta, fetchImpl } = make({ edition: 'cloud', account });
+    expect(await beta.gateStatus()).toMatchObject({ gate: true, signIn: true, signedIn: false, environment: 'production' });
+    expect(account.access).not.toHaveBeenCalled();
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('lets an account active for this environment straight through and remembers the answer', async () => {
+    const { beta, settings } = make({ edition: 'cloud', account: fakeAccount() });
+    expect(await beta.gateStatus()).toMatchObject({ gate: false, signIn: false, signedIn: true, account: 'ada@example.com', environments: ['production'] });
+    expect(settings.access.production).toMatchObject({ active: true, email: 'ada@example.com' });
+    beta.stop();
+  });
+
+  it('shows the code screen, still signed in, to an account active only in the other environment', async () => {
+    const account = fakeAccount({ access: { development: true } });
     const { beta } = make({ edition: 'cloud', account });
-    expect(beta.status().gate).toBe(true);
+    const s = await beta.gateStatus();
+    expect(s).toMatchObject({ gate: true, signIn: false, signedIn: true, account: 'ada@example.com', environments: ['development'] });
+    expect(account.email).toHaveBeenCalled();
+    beta.stop();
+  });
+
+  it('admits the platform owner in both environments without a code', async () => {
+    for (const environment of ['production', 'development']) {
+      const { beta } = make({ edition: 'cloud', environment, account: fakeAccount({ access: {}, owner: true }) });
+      expect(await beta.gateStatus()).toMatchObject({ gate: false, owner: true });
+      beta.stop();
+    }
+  });
+
+  it('activates a code for the signed-in account without signing out, and the gate comes down', async () => {
+    const account = fakeAccount({ access: { development: true } });
+    const { beta, settings, fetchImpl } = make({ edition: 'cloud', account });
+    const r = await beta.handlers['beta-check']('abcd-efgh');
+    expect(r).toMatchObject({ ok: true, email: 'ada@example.com', environments: ['development', 'production'] });
+    expect(r.status).toMatchObject({ gate: false, signedIn: true });
+    expect(account.activate).toHaveBeenCalledWith('ABCD-EFGH');
+    expect(account.st.email).toBe('ada@example.com');
+    expect(settings.beta?.code).toBeUndefined();
+    expect(fetchImpl.mock.calls.filter((c) => c[0].endsWith('/v1/beta/check'))).toHaveLength(0);
+    beta.stop();
+  });
+
+  it('says so when the activated code opens only the other environment, and clears it', async () => {
+    const account = fakeAccount({ access: {} });
+    const { beta } = make({ edition: 'cloud', account });
+    const r = await beta.check('DEVC-ODES');
+    expect(r).toEqual({ ok: false, refused: true, reason: otherEnvironment('production') });
+    expect(r.reason).toBe('That code opens a development copy. This copy needs a code for the installed Quorum.');
+    expect((await beta.gateStatus()).environments).toEqual(['development']);
+  });
+
+  it('passes a refused activation through and keeps an offline one for another try', async () => {
+    const { beta } = make({ edition: 'cloud', account: fakeAccount({ access: {} }) });
+    expect(await beta.check('ZZZZ-ZZZZ')).toEqual({ ok: false, refused: true, reason: 'That access code is not valid for this account.' });
+    const away = make({ edition: 'cloud', account: fakeAccount({ access: {}, offline: true }) }).beta;
+    expect(await away.check('ABCD-EFGH')).toMatchObject({ ok: false, refused: false, reason: expect.stringMatching(/could not reach/) });
+  });
+
+  it('never asks an active account for a code after it signs out and back in', async () => {
+    const account = fakeAccount();
+    const { beta } = make({ edition: 'cloud', account });
+    expect((await beta.gateStatus()).gate).toBe(false);
+    account.st.email = null;
+    expect(await beta.gateStatus()).toMatchObject({ gate: true, signIn: true });
+    account.st.email = 'ada@example.com';
     expect(await beta.gateStatus()).toMatchObject({ gate: false, signedIn: true });
-    expect(await beta.handlers['beta-status']()).toMatchObject({ gate: false });
-  });
-
-  it('keeps the gate up when no account is signed in, or when reading the session fails', async () => {
-    expect((await make({ edition: 'cloud', account: fakeAccount(null) }).beta.gateStatus()).gate).toBe(true);
-    const broken = { email: vi.fn(async () => { throw new Error('no session'); }), signOut: vi.fn() };
-    expect((await make({ edition: 'cloud', account: broken }).beta.gateStatus()).gate).toBe(true);
-  });
-
-  it('keeps the email the code was issued to, so sign-in can use it', async () => {
-    const { beta, settings } = make({ edition: 'cloud', fetchImpl: cloudFetch('Ada@Example.com'), account: fakeAccount(null) });
-    const r = await beta.check('abcd-efgh');
-    expect(r).toMatchObject({ ok: true, email: 'ada@example.com', notice: null });
-    expect(settings.beta.email).toBe('ada@example.com');
-    expect(beta.status().email).toBe('ada@example.com');
     beta.stop();
   });
 
-  it('signs out an account of another email and says so', async () => {
-    const account = fakeAccount('Rick@Example.com');
-    const { beta } = make({ edition: 'cloud', fetchImpl: cloudFetch('ada@example.com'), account });
-    const r = await beta.check('abcd-efgh');
-    expect(account.signOut).toHaveBeenCalledTimes(1);
-    expect(r.notice).toBe('You were signed in as rick@example.com. Quorum signed you out so you can sign in as ada@example.com, the email this code was issued to.');
-    beta.stop();
-  });
-
-  it('keeps no code and says why when the other account could not be signed out', async () => {
-    const account = fakeAccount('rick@example.com', { signOutWorks: false });
-    const { beta, settings } = make({ edition: 'cloud', fetchImpl: cloudFetch('ada@example.com'), account });
-    const r = await beta.check('abcd-efgh');
-    expect(r).toMatchObject({ ok: false, refused: false });
-    expect(r.reason).toMatch(/rick@example.com could not be signed out/);
+  it('never asks an active account for a code on a second Mac, where nothing is stored yet', async () => {
+    const { beta, settings } = make({ edition: 'cloud', account: fakeAccount(), settings: {} });
+    expect((await beta.gateStatus()).gate).toBe(false);
     expect(settings.beta?.code).toBeUndefined();
     beta.stop();
   });
 
-  it('leaves the account signed in when it is the email the code was issued to', async () => {
-    const account = fakeAccount('ada@example.com');
-    const { beta } = make({ edition: 'cloud', fetchImpl: cloudFetch('ada@example.com'), account });
-    const r = await beta.check('abcd-efgh');
-    expect(account.signOut).not.toHaveBeenCalled();
-    expect(r.notice).toBeNull();
+  it('opens offline with a stored session the way the last answer for that account did', async () => {
+    const settings = { access: { production: { active: true, email: 'ada@example.com', checkedAt: 1 } } };
+    const { beta } = make({ edition: 'cloud', account: fakeAccount({ offline: true }), settings });
+    expect(await beta.gateStatus()).toMatchObject({ gate: false, offline: true });
+    const closed = make({ edition: 'cloud', account: fakeAccount({ offline: true }), settings: { access: { production: { active: false, email: 'ada@example.com', checkedAt: 1 } } } }).beta;
+    expect((await closed.gateStatus()).gate).toBe(true);
+    // another account never inherits the answer
+    const other = make({ edition: 'cloud', environment: 'development', account: fakeAccount({ offline: true }), settings: { access: { development: { active: true, email: 'rick@example.com', checkedAt: 1 } } } }).beta;
+    expect((await other.gateStatus()).gate).toBe(true);
+    beta.stop();
+  });
+
+  it('reads a project without account_access as active in production and inactive in development', async () => {
+    const prod = make({ edition: 'cloud', account: fakeAccount({ missing: true }) }).beta;
+    expect((await prod.gateStatus()).gate).toBe(false);
+    prod.stop();
+    const dev = make({ edition: 'cloud', environment: 'development', account: fakeAccount({ missing: true }) }).beta;
+    expect((await dev.gateStatus()).gate).toBe(true);
+  });
+
+  it('keeps the gate down for an install that stored an accepted code before, without asking the account', async () => {
+    const account = fakeAccount({ email: null });
+    const { beta } = make({ edition: 'cloud', account, settings: { beta: { code: 'ABCD-EFGH', plan: 'free', email: 'ada@example.com' } } });
+    expect(await beta.gateStatus()).toMatchObject({ gate: false, code: 'ABCD-EFGH' });
+    expect(account.email).not.toHaveBeenCalled();
+    expect(account.access).not.toHaveBeenCalled();
+  });
+
+  it('still keeps a code the relay accepted with no account signed in, and the email it was issued to', async () => {
+    const fetchImpl = vi.fn(async () => ({ ok: true, json: async () => ({ ok: true, plan: 'cloud', email: 'Ada@Example.com' }) }));
+    const { beta, settings } = make({ edition: 'cloud', fetchImpl, account: fakeAccount({ email: null }) });
+    expect(await beta.check('abcd-efgh')).toMatchObject({ ok: true, email: 'ada@example.com' });
+    expect(settings.beta).toMatchObject({ code: 'ABCD-EFGH', email: 'ada@example.com' });
     beta.stop();
   });
 
   it('ignores an email in the answer in the open-source edition', async () => {
-    const account = fakeAccount('rick@example.com');
-    const { beta, settings } = make({ edition: 'local', fetchImpl: cloudFetch('ada@example.com'), account });
+    const fetchImpl = vi.fn(async () => ({ ok: true, json: async () => ({ ok: true, plan: 'free', email: 'ada@example.com' }) }));
+    const { beta, settings } = make({ edition: 'local', fetchImpl });
     const r = await beta.check('abcd-efgh');
     expect(r.email).toBeNull();
     expect(settings.beta.email).toBeNull();
-    expect(account.signOut).not.toHaveBeenCalled();
     beta.stop();
   });
 });
@@ -212,7 +307,8 @@ describe('the heartbeat', () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     expect(fetchImpl.mock.calls[0][0]).toBe('https://relay.example.com/v1/beta/heartbeat');
-    expect(JSON.parse(fetchImpl.mock.calls[0][1].body)).toMatchObject({ code: 'ABCD-EFGH', version: '0.2.9', edition: 'local' });
+    expect(JSON.parse(fetchImpl.mock.calls[0][1].body)).toMatchObject({ code: 'ABCD-EFGH', version: '0.2.9', edition: 'local', environment: 'production' });
+    expect(fetchImpl.mock.calls[0][1].headers.authorization).toBeUndefined();
     expect(settings.beta.lastHeartbeatAt).toBeGreaterThanOrEqual(Date.now() - 1);
     await vi.advanceTimersByTimeAsync(HEARTBEAT_EVERY - 10);
     expect(fetchImpl).toHaveBeenCalledTimes(1);
@@ -250,6 +346,41 @@ describe('the heartbeat', () => {
     beta.stop();
   });
 
+  it('reports a signed-in Cloud install with its session token, with no code needed', async () => {
+    const { beta, fetchImpl } = make({ edition: 'cloud', environment: 'development', account: fakeAccount({ access: {}, owner: true }) });
+    beta.start();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchImpl.mock.calls[0];
+    expect(url).toBe('https://relay.example.com/v1/beta/heartbeat');
+    expect(init.headers.authorization).toBe('Bearer tok-ada');
+    const body = JSON.parse(init.body);
+    expect(body).toMatchObject({ edition: 'cloud', environment: 'development', version: '0.2.9' });
+    expect(body.code).toBeUndefined();
+    beta.stop();
+  });
+
+  it('prefers the session token over a stored code when both are there', async () => {
+    const { beta, fetchImpl } = make({ edition: 'cloud', account: fakeAccount(), settings: { beta: { code: 'ABCD-EFGH', plan: 'free' } } });
+    beta.start();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fetchImpl.mock.calls[0][1].headers.authorization).toBe('Bearer tok-ada');
+    beta.stop();
+  });
+
+  it('starts beating once an account signs in, rather than a day later', async () => {
+    const account = fakeAccount({ email: null });
+    const { beta, fetchImpl } = make({ edition: 'cloud', account });
+    beta.start();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    account.st.email = 'ada@example.com';
+    await beta.gateStatus();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    beta.stop();
+  });
+
   it('stays quiet when the build has no gate', async () => {
     const { beta, fetchImpl } = make({ on: false, settings: { beta: { code: 'ABCD-EFGH' } } });
     beta.start();
@@ -259,9 +390,20 @@ describe('the heartbeat', () => {
 });
 
 describe('gateOn in a development copy', () => {
-  it('is off unless QUORUM_BETA_GATE turns it on', () => {
-    expect(gateOn({ env: {}, pkg: { quorumBetaGate: true }, development: true })).toBe(false);
-    expect(gateOn({ env: { QUORUM_BETA_GATE: '1' }, pkg: {}, development: true })).toBe(true);
-    expect(gateOn({ env: {}, pkg: {}, development: false })).toBe(true);
+  it('runs the real gate when the copy signs in to a hosted project', () => {
+    for (const source of ['production', 'development', 'shell']) expect(gateOn({ env: {}, pkg: {}, development: true, source })).toBe(true);
+  });
+  it('is off on the local Supabase stack, in the open-source edition, or with QUORUM_BETA_GATE=0', () => {
+    expect(gateOn({ env: {}, pkg: { quorumBetaGate: true }, development: true, source: 'local' })).toBe(false);
+    expect(gateOn({ env: {}, pkg: {}, development: true, source: null })).toBe(false);
+    expect(gateOn({ env: { QUORUM_BETA_GATE: '0' }, pkg: {}, development: true, source: 'production' })).toBe(false);
+    expect(gateOn({ env: { QUORUM_BETA_GATE: '1' }, pkg: {}, development: true, source: 'local' })).toBe(true);
+  });
+  it('follows the copy when on is a function, as main.js passes it', async () => {
+    let source = 'local';
+    const { beta } = make({ on: () => gateOn({ env: {}, development: true, source }) });
+    expect(beta.status().on).toBe(false);
+    source = 'production';
+    expect(beta.status()).toMatchObject({ on: true, gate: true });
   });
 });
