@@ -126,6 +126,7 @@ cd ../app && npm ci && npm run start
 |---|---|
 | `npm run start` | Local edition from source. No account, no server. |
 | `npm run start:cloud` | Cloud edition against your own Supabase project (`docs/self-hosting.md`). |
+| `npm run dev:watch`, `npm run dev:watch:cloud` | The same, with the window reloading on every saved renderer edit. Main-process edits still need a restart. |
 | `npm run package` | Signed DMG and zip of the Local edition in `app/release/`. |
 | `npm run typecheck`, `npm run lint`, `npm test` | The checks CI runs. |
 

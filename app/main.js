@@ -6245,6 +6245,16 @@ app.whenReady().then(() => {
   win.webContents.on('did-navigate', () => stopRecordingForRenderer('window reloaded'));
   win.webContents.on('preload-error', (_e, p, err) => log('preload error', p, err));
   win.loadFile(path.join(here, 'dist/index.html'));
+  // npm run dev:watch (scripts/dev-watch.mjs) rebuilds the renderer on every save; a development copy started that way
+  // reloads its windows once the new build is written, so an edit shows without a restart. Main-process edits still need one
+  if (isDevelopment && process.env.QUORUM_RELOAD_ON_BUILD === '1') {
+    let reloadTimer = null;
+    watchFile(path.join(here, 'dist/index.html'), { interval: 400, persistent: false }, (cur) => {
+      if (!cur.mtimeMs) return;
+      clearTimeout(reloadTimer);
+      reloadTimer = setTimeout(() => { for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.reloadIgnoringCache(); }, 300);
+    });
+  }
   // the vault index reads every note once; it runs after the window is on its way so a large vault never delays it
   setImmediate(openIndex);
   popup = new BrowserWindow({

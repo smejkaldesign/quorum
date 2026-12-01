@@ -11,6 +11,8 @@
     "start": "vite build && node dev-app.cjs",
     "start:cloud": "QUORUM_EDITION=cloud vite build && QUORUM_EDITION=cloud node dev-app.cjs",
     "dev": "npm start",
+    "dev:watch": "node scripts/dev-watch.mjs",
+    "dev:watch:cloud": "QUORUM_EDITION=cloud node scripts/dev-watch.mjs",
     "dev:demo": "node scripts/dev-demo.mjs",
     "dev:demo:reset": "node scripts/dev-demo.mjs --reset",
     "typecheck": "tsc --noEmit",
