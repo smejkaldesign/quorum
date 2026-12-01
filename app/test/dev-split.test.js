@@ -113,6 +113,19 @@ describe('the demo vault', () => {
     expect(() => buildDemo({ home: other, reset: true, log: () => {} })).toThrow(/not the demo vault/);
     expect(readFileSync(path.join(demoPaths(other).vault, 'mine.md'), 'utf8')).toBe('keep');
   });
+  it('builds again a demo vault an older version wrote, and keeps one this version wrote', () => {
+    const home = tmp();
+    const p = buildDemo({ home, now: NOW, log: () => {} });
+    writeFileSync(path.join(p.vault, 'scratch.md'), 'test');
+    buildDemo({ home, now: NOW, log: () => {} });
+    expect(existsSync(path.join(p.vault, 'scratch.md'))).toBe(true);
+    const setup = path.join(p.vault, '.quorum', 'setup.json');
+    // what the first version of the demo wrote: the name, with no demoVersion
+    writeFileSync(setup, JSON.stringify({ name: 'Demo memory' }));
+    buildDemo({ home, now: NOW, log: () => {} });
+    expect(existsSync(path.join(p.vault, 'scratch.md'))).toBe(false);
+    expect(existsSync(path.join(p.vault, '03-projects/atlas-launch.md'))).toBe(true);
+  });
 });
 
 describe('carrying the development copy memory over to the installed app', () => {

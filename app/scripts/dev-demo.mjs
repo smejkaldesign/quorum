@@ -18,7 +18,7 @@ import { createHash } from 'node:crypto';
 import { createVersionStore } from '../memoryVersions.js';
 import { inviteStamp, inviteesOf, prepSettings } from '../meetingPrep.js';
 import { prepHash } from '../meetingPrepRun.js';
-import { DEMO_NAME, demoPreps, writeDemoVault } from './demoVault.mjs';
+import { DEMO_NAME, DEMO_VERSION, demoPreps, writeDemoVault } from './demoVault.mjs';
 
 export function demoPaths(home = homedir()) {
   const data = path.join(home, 'Library/Application Support/Quorum Dev');
@@ -60,10 +60,14 @@ const historyDir = (versions, vault) => path.join(versions, createHash('sha1').u
 
 export function buildDemo({ home = homedir(), now = Date.now(), reset = false, log = console.log } = {}) {
   const p = demoPaths(home);
+  const setup = path.join(p.vault, '.quorum', 'setup.json');
+  let found = null;
+  try { found = JSON.parse(readFileSync(setup, 'utf8')); } catch {}
+  // a demo vault an older version of this script wrote is rebuilt, the same as --reset
+  if (existsSync(p.vault) && found?.name === DEMO_NAME && found.demoVersion !== DEMO_VERSION) { log('The demo vault is from an older version, so it is built again'); reset = true; }
   if (reset) {
     // only ever the demo vault itself, which the setup file names
-    const setup = path.join(p.vault, '.quorum', 'setup.json');
-    if (existsSync(p.vault) && !(existsSync(setup) && JSON.parse(readFileSync(setup, 'utf8')).name === DEMO_NAME)) throw new Error(`${p.vault} is not the demo vault, so it was left alone`);
+    if (existsSync(p.vault) && found?.name !== DEMO_NAME) throw new Error(`${p.vault} is not the demo vault, so it was left alone`);
     rmSync(p.vault, { recursive: true, force: true });
     rmSync(historyDir(p.versions, p.vault), { recursive: true, force: true });
   }

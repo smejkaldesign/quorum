@@ -13,6 +13,8 @@ import { PLATFORM_NAMES } from '../meetingPrepRun.js';
 import { PEOPLE, buildMeetings, buildNotes, granolaMeeting, quorumMeeting } from './demoNotes.mjs';
 
 export const DEMO_NAME = 'Demo memory';
+// bump when the generated vault changes, so npm run dev:demo rebuilds a demo vault an older version wrote
+export const DEMO_VERSION = 2;
 const ANSWERS = {
   template: 'founder',
   role: 'Founder of Acme Notes, a small team building a meeting notes app',
@@ -47,7 +49,7 @@ export function demoFiles(now = Date.now()) {
   files['index.md'] = indexNote(files);
   // the vault was set up ten weeks ago, when its notes start
   const setup = '.quorum/setup.json';
-  files[setup] = `${JSON.stringify({ ...JSON.parse(files[setup]), createdAt: new Date(now - 70 * 86400000).toISOString() }, null, 2)}\n`;
+  files[setup] = `${JSON.stringify({ ...JSON.parse(files[setup]), demoVersion: DEMO_VERSION, createdAt: new Date(now - 70 * 86400000).toISOString() }, null, 2)}\n`;
   return { files, meetings: p.meetings, meetingList };
 }
 
