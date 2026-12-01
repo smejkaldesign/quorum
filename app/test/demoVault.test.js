@@ -31,24 +31,46 @@ describe('the demo vault', () => {
   const { files } = demoFiles(NOW);
   const g = graph(files);
 
+  // the targets come from a real vault of about 1,300 notes, measured once: 39% projects and decisions, 30% knowledge,
+  // 13% meetings, 12% daily notes, 5% inbox; 56% with frontmatter, 51% with a Related section, 0.8 open tasks per note;
+  // 5.2 links per note with a median of 2, 39% of notes linking nowhere and 3% isolated
   it('has the size and shape of a mature vault', () => {
-    expect(g.rels.length).toBeGreaterThanOrEqual(140);
-    expect(g.rels.length).toBeLessThanOrEqual(180);
-    const withFm = g.rels.filter((r) => files[r].startsWith('---\n')).length / g.rels.length;
+    expect(g.rels.length).toBeGreaterThanOrEqual(900);
+    expect(g.rels.length).toBeLessThanOrEqual(1150);
+    const share = (test) => g.rels.filter(test).length / g.rels.length;
+    const inFolder = (...folders) => (r) => folders.some((x) => r.startsWith(`${x}/`));
+    expect(share(inFolder('03-projects', 'decisions'))).toBeGreaterThan(0.32);
+    expect(share(inFolder('03-projects', 'decisions'))).toBeLessThan(0.45);
+    expect(share(inFolder('05-knowledge'))).toBeGreaterThan(0.25);
+    expect(share(inFolder('05-knowledge'))).toBeLessThan(0.35);
+    expect(share(inFolder('08-meetings'))).toBeGreaterThan(0.1);
+    expect(share(inFolder('08-meetings'))).toBeLessThan(0.16);
+    expect(share(inFolder('01-daily'))).toBeGreaterThan(0.09);
+    expect(share(inFolder('01-daily'))).toBeLessThan(0.15);
+    expect(share(inFolder('00-inbox'))).toBeGreaterThan(0.03);
+    expect(share(inFolder('00-inbox'))).toBeLessThan(0.07);
+    const withFm = share((r) => files[r].startsWith('---\n'));
     expect(withFm).toBeGreaterThan(0.5);
-    expect(withFm).toBeLessThan(0.65);
-    expect(g.links / g.rels.length).toBeGreaterThan(3.5);
-    expect(g.links / g.rels.length).toBeLessThan(5.5);
-    // many notes link nowhere themselves, yet almost every note is linked to from somewhere
+    expect(withFm).toBeLessThan(0.62);
+    expect(g.links / g.rels.length).toBeGreaterThan(4.5);
+    expect(g.links / g.rels.length).toBeLessThan(6);
     const out = (r) => g.notes[r].links.length;
-    expect(g.rels.filter((r) => !out(r)).length / g.rels.length).toBeGreaterThan(0.3);
-    expect(g.rels.filter((r) => !out(r) && !g.into[r]).length / g.rels.length).toBeLessThan(0.05);
+    const outs = g.rels.map(out).sort((a, b) => a - b);
+    expect(outs[Math.floor(outs.length / 2)]).toBeGreaterThanOrEqual(1);
+    expect(outs[Math.floor(outs.length / 2)]).toBeLessThanOrEqual(3);
+    // many notes link nowhere themselves, yet almost every note is linked to from somewhere
+    expect(share((r) => !out(r))).toBeGreaterThan(0.33);
+    expect(share((r) => !out(r))).toBeLessThan(0.45);
+    expect(share((r) => !out(r) && !g.into[r])).toBeGreaterThan(0.01);
+    expect(share((r) => !out(r) && !g.into[r])).toBeLessThan(0.05);
     const words = g.rels.map((r) => files[r].split(/\s+/).length).sort((a, b) => a - b);
     expect(words[Math.floor(words.length / 2)]).toBeGreaterThanOrEqual(150);
     const tasks = g.rels.reduce((n, r) => n + (files[r].match(/^\s*- \[ \] /gm) ?? []).length, 0);
-    expect(tasks / g.rels.length).toBeGreaterThan(0.6);
-    const related = g.rels.filter((r) => /\n## Related\n/.test(files[r])).length / g.rels.length;
-    expect(related).toBeGreaterThan(0.4);
+    expect(tasks / g.rels.length).toBeGreaterThan(0.65);
+    expect(tasks / g.rels.length).toBeLessThan(1);
+    const related = share((r) => /\n## Related\n/.test(files[r]));
+    expect(related).toBeGreaterThan(0.45);
+    expect(related).toBeLessThan(0.58);
     for (const folder of ['01-daily', '02-people', '03-projects', '05-knowledge', '06-customers', '08-meetings/quorum', '08-meetings/granola', 'decisions', 'archive', '00-inbox']) {
       expect(g.rels.filter((r) => r.startsWith(`${folder}/`)).length, folder).toBeGreaterThanOrEqual(4);
     }
@@ -57,10 +79,34 @@ describe('the demo vault', () => {
   it('has a few hub notes that carry most incoming links, and a small share of broken links', () => {
     const top = Object.entries(g.into).sort((a, b) => b[1] - a[1]);
     expect(top[0][0]).toBe('03-projects/atlas-launch.md');
-    expect(top[0][1]).toBeGreaterThanOrEqual(30);
-    expect(top.filter(([, n]) => n >= 12).map(([r]) => r)).toEqual(expect.arrayContaining(['02-people/ada-park.md', '03-projects/pricing-v2.md', '06-customers/globex.md']));
-    expect(g.broken).toBeGreaterThan(0);
-    expect(g.broken / g.links).toBeLessThan(0.1);
+    expect(top[0][1]).toBeGreaterThanOrEqual(70);
+    expect(top[0][1]).toBeLessThanOrEqual(110);
+    expect(top.slice(0, 4).map(([r]) => r)).toEqual(expect.arrayContaining(['02-people/ada-park.md', '03-projects/pricing-v2.md']));
+    expect(top.filter(([, n]) => n >= 12).map(([r]) => r)).toEqual(expect.arrayContaining(['06-customers/globex.md']));
+    // a dense core and a long tail: only a handful of notes have 40 or more links in
+    expect(top.filter(([, n]) => n >= 40).length).toBeLessThanOrEqual(8);
+    expect(top[1][1]).toBeLessThan(top[0][1]);
+    expect(g.broken / g.links).toBeGreaterThan(0.04);
+    expect(g.broken / g.links).toBeLessThan(0.08);
+  });
+
+  it('never repeats a note, and no sentence shows up in more than a handful of notes', () => {
+    const bodies = g.rels.map((r) => files[r].replace(/^---\n[\s\S]*?\n---\n/, ''));
+    expect(new Set(bodies).size).toBe(bodies.length);
+    const seen = new Map();
+    for (const body of bodies) {
+      const sentences = new Set(body.split(/(?<=[.!?])\s+|\n/).map((s) => s.replace(/^[-#*\s[\]x]+/, '').trim()).filter((s) => s.length > 40 && !s.includes('[[')));
+      for (const s of sentences) seen.set(s, (seen.get(s) ?? 0) + 1);
+    }
+    expect([...seen].filter(([, n]) => n > 5)).toEqual([]);
+  });
+
+  it('keeps the planted broken links among the generated notes', () => {
+    const into = (target) => g.rels.filter((r) => g.notes[r].links.some((l) => l.target === target));
+    for (const target of ['Atlas Roadmap', 'Design Rubric']) {
+      expect(into(target).length, target).toBeGreaterThan(0);
+      expect(g.resolve(target, into(target)[0]), target).toBeNull();
+    }
   });
 
   it('links decisions back to the meeting they came from, and meetings to people and projects', () => {

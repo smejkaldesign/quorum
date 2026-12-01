@@ -1,5 +1,5 @@
-// The demo vault the development copy runs on (npm run dev:demo): about ten weeks of a made-up founder's memory at
-// Acme Notes, with people, customers, projects, decisions, daily notes, meeting notes from Quorum and from Granola, a
+// The demo vault the development copy runs on (npm run dev:demo): about five months of a made-up founder's memory at
+// Acme Notes, about a thousand notes, with people, customers, projects, decisions, daily notes, meeting notes from Quorum and from Granola, a
 // confidential note, links that point nowhere and a fact two notes disagree on, so Memory, Memory health, guardrails
 // and the memory check all have something to show. demoCalendar adds upcoming meetings for today and the next work
 // days, and demoPreps the prep notes Quorum would have written for the first ones. Every name, company and address is
@@ -11,10 +11,11 @@ import { folderName, plan, writeStarter } from '../starter.js';
 import { prepRel, renderPrep } from '../meetingPrep.js';
 import { PLATFORM_NAMES } from '../meetingPrepRun.js';
 import { PEOPLE, buildMeetings, buildNotes, granolaMeeting, quorumMeeting } from './demoNotes.mjs';
+import { SPAN, buildBulk } from './demoBulk.mjs';
 
 export const DEMO_NAME = 'Demo memory';
 // bump when the generated vault changes, so npm run dev:demo rebuilds a demo vault an older version wrote
-export const DEMO_VERSION = 2;
+export const DEMO_VERSION = 3;
 const ANSWERS = {
   template: 'founder',
   role: 'Founder of Acme Notes, a small team building a meeting notes app',
@@ -46,10 +47,11 @@ export function demoFiles(now = Date.now()) {
   const meetingList = buildMeetings(now, f('meetings'));
   const files = { ...p.files, ...buildNotes(now, f, meetingList) };
   for (const m of meetingList) files[m.rel] = m.app === 'quorum' ? quorumMeeting(m) : granolaMeeting(m);
+  Object.assign(files, buildBulk(now, f, files, meetingList));
   files['index.md'] = indexNote(files);
-  // the vault was set up ten weeks ago, when its notes start
+  // the vault was set up just before its oldest notes
   const setup = '.quorum/setup.json';
-  files[setup] = `${JSON.stringify({ ...JSON.parse(files[setup]), demoVersion: DEMO_VERSION, createdAt: new Date(now - 70 * 86400000).toISOString() }, null, 2)}\n`;
+  files[setup] = `${JSON.stringify({ ...JSON.parse(files[setup]), demoVersion: DEMO_VERSION, createdAt: new Date(now - (SPAN + 5) * 86400000).toISOString() }, null, 2)}\n`;
   return { files, meetings: p.meetings, meetingList };
 }
 
