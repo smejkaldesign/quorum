@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { PassThrough } from 'node:stream';
 import { RelayError } from '../lib/auth.js';
-import { betaDecision, betaStore, cleanCheck, cleanHeartbeat, cleanSignedHeartbeat, handleBetaCheck, handleBetaHeartbeat, heartbeatDecision } from '../beta.js';
+import { betaDecision, betaStore, missingColumn, cleanCheck, cleanHeartbeat, cleanSignedHeartbeat, handleBetaCheck, handleBetaHeartbeat, heartbeatDecision } from '../beta.js';
 
 const now = Date.parse('2026-11-12T00:00:00Z');
 const row = (over = {}) => ({ id: 'c1', email: 'x@example.com', plan: 'free', expires_at: '2026-12-12T00:00:00Z', revoked_at: null, redeemed_at: null, redeemed_machine_id: null, ...over });
@@ -67,7 +67,7 @@ describe('the check decision', () => {
     assert.equal(r.reason, 'wrong_environment');
     assert.match(r.message, /development copy/);
     assert.equal(betaDecision({ row: row({ environment: 'production' }), machineId: 'mac-1', edition: 'cloud', environment: 'development', now }).reason, 'wrong_environment');
-    assert.deepEqual(betaDecision({ row: dev, installs: [], machineId: 'mac-1', edition: 'local', environment: 'development', now }), { ok: true, plan: 'free', bind: false });
+    assert.deepEqual(betaDecision({ row: dev, installs: [], machineId: 'mac-1', edition: 'local', environment: 'development', now }), { ok: true, plan: 'free', bind: true });
   });
   it('a code from before migration 0051 opens production only, and an older build without an environment is production', () => {
     assert.equal(betaDecision({ row: row(), machineId: 'mac-1', edition: 'local', now }).ok, true);
@@ -79,8 +79,11 @@ describe('the check decision', () => {
     assert.deepEqual(betaDecision({ row: both, installs: [], machineId: 'mac-app', edition: 'local', environment: 'production', now }), { ok: true, plan: 'free', bind: true });
     const held = row({ environment: 'both', redeemed_machine_id: 'mac-app', redeemed_at: '2026-11-10T00:00:00Z' });
     const installs = [{ machine_id: 'mac-app', edition: 'local', environment: 'production' }];
-    // the development copy on the same Mac reports another machine id and is admitted for development
-    assert.deepEqual(betaDecision({ row: held, installs, machineId: 'mac-dev', edition: 'local', environment: 'development', now }), { ok: true, plan: 'free', bind: false });
+    // the development copy on the same Mac reports another machine id and is admitted for development, where it binds
+    assert.deepEqual(betaDecision({ row: held, installs, machineId: 'mac-dev', edition: 'local', environment: 'development', now }), { ok: true, plan: 'free', bind: true });
+    const devHeld = row({ environment: 'both', redeemed_machine_id: 'mac-app', development_machine_id: 'mac-dev' });
+    assert.deepEqual(betaDecision({ row: devHeld, installs, machineId: 'mac-dev', edition: 'local', environment: 'development', now }), { ok: true, plan: 'free', bind: false });
+    assert.equal(betaDecision({ row: devHeld, installs, machineId: 'mac-dev-2', edition: 'local', environment: 'development', now }).reason, 'used');
     const both2 = [...installs, { machine_id: 'mac-dev', edition: 'local', environment: 'development' }];
     assert.equal(betaDecision({ row: held, installs: both2, machineId: 'mac-dev', edition: 'local', environment: 'development', now }).ok, true);
     assert.equal(betaDecision({ row: held, installs: both2, machineId: 'mac-app', edition: 'local', environment: 'production', now }).ok, true);
@@ -96,8 +99,8 @@ describe('the check decision', () => {
 });
 
 // a stand-in for the access_codes table: the conditional update lands only while no Mac holds the code
-function fakeCodesDb(holder) {
-  const table = { redeemed_machine_id: holder };
+function fakeCodesDb(holder, devHolder = null) {
+  const table = { redeemed_machine_id: holder, development_machine_id: devHolder };
   const builder = (op, patch) => {
     const filters = [];
     const b = {
@@ -126,6 +129,14 @@ describe('binding a free code', () => {
     assert.equal(await store.redeemLocal({ codeId: 'c1', machineId: 'mac-1' }), true);
     assert.equal(await store.redeemLocal({ codeId: 'c1', machineId: 'mac-2' }), false);
     assert.equal(db.table.redeemed_machine_id, 'mac-1');
+  });
+  it('holds a code in development the same way: two Macs racing for one code there cannot both win', async () => {
+    const db = fakeCodesDb('mac-app');
+    const store = betaStore(db);
+    const [a, b] = await Promise.all([store.redeemLocal({ codeId: 'c1', machineId: 'mac-dev-1', environment: 'development' }), store.redeemLocal({ codeId: 'c1', machineId: 'mac-dev-2', environment: 'development' })]);
+    assert.deepEqual([a, b], [true, false]);
+    assert.equal(db.table.development_machine_id, 'mac-dev-1');
+    assert.equal(db.table.redeemed_machine_id, 'mac-app');
   });
   it('answers true for the Mac that already holds the code', async () => {
     const store = betaStore(fakeCodesDb('mac-1'));
@@ -161,7 +172,7 @@ function call(handler, body, deps, headers = {}) {
   const res = { writeHead: (s) => { out.status = s; }, end: (b) => { out.body = String(b ?? ''); } };
   return handler(req, res, deps).then(() => ({ status: out.status, body: JSON.parse(out.body || '{}') }));
 }
-function fakeStore(codeRow, installs = [], { bindWins = true } = {}) {
+function fakeStore(codeRow, installs = [], { bindWins = true, active = ['u-member', 'u-owner', 'u-busy'] } = {}) {
   const calls = { upserts: [], touches: [], redeems: [], accounts: [] };
   return {
     calls,
@@ -170,11 +181,12 @@ function fakeStore(codeRow, installs = [], { bindWins = true } = {}) {
     upsert: async (i) => { calls.upserts.push(i); },
     redeemLocal: async (r) => { calls.redeems.push(r); return bindWins; },
     touch: async (t) => { calls.touches.push(t); return installs.some((i) => i.machine_id === t.machineId); },
+    accountActive: async ({ userId }) => active.includes(userId),
     touchAccount: async (a) => { calls.accounts.push(a); return true; },
   };
 }
 // the token check stands in for Supabase Auth: two known sessions, everything else refused as verifyToken does
-const USERS = { 'tok-member': { userId: 'u-member', email: 'Member@Example.com' }, 'tok-owner': { userId: 'u-owner', email: 'owner@example.com' } };
+const USERS = { 'tok-member': { userId: 'u-member', email: 'Member@Example.com' }, 'tok-owner': { userId: 'u-owner', email: 'owner@example.com' }, 'tok-busy': { userId: 'u-busy', email: 'busy@example.com' } };
 const verify = async (token) => { if (!USERS[token]) throw new RelayError('unauthorized', 'You are signed out. Sign in again.', 401); return USERS[token]; };
 const deps = (store) => ({ clients: { db: null }, config: { corsOrigins: [] }, store, verify });
 
@@ -202,7 +214,7 @@ describe('POST /v1/beta/check', () => {
     const store = fakeStore(row());
     const r = await call(handleBetaCheck, { code: 'K7PQ2MX9', machineId: 'mac-1', edition: 'local', version: '0.2.9' }, deps(store));
     assert.deepEqual(r.body, { ok: true, plan: 'free' });
-    assert.deepEqual(store.calls.redeems, [{ codeId: 'c1', machineId: 'mac-1' }]);
+    assert.deepEqual(store.calls.redeems, [{ codeId: 'c1', machineId: 'mac-1', environment: 'production' }]);
     assert.equal(store.calls.upserts.length, 1);
   });
   it('a Mac that loses the race to bind a free code is told it is in use and leaves no install row', async () => {
@@ -227,12 +239,24 @@ describe('POST /v1/beta/check', () => {
     assert.equal(r.body.reason, 'wrong_environment');
     assert.equal(store.calls.upserts.length + store.calls.redeems.length, 0);
   });
-  it('a development check of a both code records a development install and binds nothing', async () => {
+  it('a development check of a both code binds it in development and records a development install', async () => {
     const store = fakeStore(row({ environment: 'both', redeemed_machine_id: 'mac-app', redeemed_at: '2026-11-10T00:00:00Z' }), [{ machine_id: 'mac-app', edition: 'local', environment: 'production' }]);
     const r = await call(handleBetaCheck, { code: 'K7PQ2MX9', machineId: 'mac-dev', edition: 'local', environment: 'development' }, deps(store));
     assert.deepEqual(r.body, { ok: true, plan: 'free' });
-    assert.equal(store.calls.redeems.length, 0);
+    assert.deepEqual(store.calls.redeems, [{ codeId: 'c1', machineId: 'mac-dev', environment: 'development' }]);
     assert.equal(store.calls.upserts[0].environment, 'development');
+  });
+  it('a Mac that loses the development race is told the code is in use and leaves no install row', async () => {
+    const store = fakeStore(row({ environment: 'development' }), [], { bindWins: false });
+    const r = await call(handleBetaCheck, { code: 'K7PQ2MX9', machineId: 'mac-dev-2', edition: 'local', environment: 'development' }, deps(store));
+    assert.deepEqual(r.body, { ok: false, reason: 'used', error: 'That access code is already in use on another Mac.' });
+    assert.equal(store.calls.upserts.length, 0);
+  });
+  it('limits checks per connection, so a new machine id on each request gets no fresh bucket', async () => {
+    const store = fakeStore(null);
+    let last;
+    for (let i = 0; i < 31; i++) last = await call(handleBetaCheck, { code: 'ZZZZ2222', machineId: `rotating-${i}`, edition: 'local' }, deps(store), { 'x-forwarded-for': '10.200.0.1' });
+    assert.equal(last.status, 429);
   });
   it('a malformed body is a 400 with ok false', async () => {
     const r = await call(handleBetaCheck, { code: 'nope', machineId: 'mac-2', edition: 'local' }, deps(fakeStore(null)));
@@ -273,5 +297,75 @@ describe('POST /v1/beta/heartbeat', () => {
     assert.equal(r.status, 401);
     assert.equal(r.body.ok, false);
     assert.equal(store.calls.accounts.length + store.calls.touches.length, 0);
+  });
+  it('records a signed-in install only when the account may use that environment', async () => {
+    const store = fakeStore(null, [], { active: ['u-owner'] });
+    const r = await call(handleBetaHeartbeat, { machineId: 'mac-1', edition: 'cloud', environment: 'production' }, deps(store), { authorization: 'Bearer tok-member' });
+    assert.deepEqual(r.body, { ok: false, reason: 'inactive' });
+    assert.equal(store.calls.accounts.length, 0);
+  });
+  it('limits signed-in heartbeats per connection before the token is checked, and per account after', async () => {
+    let verified = 0;
+    const counting = { ...deps(fakeStore(null)), verify: async (t) => { verified++; return verify(t); } };
+    let last;
+    for (let i = 0; i < 601; i++) last = await call(handleBetaHeartbeat, { machineId: `rotating-${i}` }, counting, { authorization: 'Bearer forged', 'x-forwarded-for': '10.200.0.2' });
+    assert.equal(last.status, 429);
+    assert.equal(verified, 600);
+    // one account from many connections and machine ids still meets its own bucket
+    for (let i = 0; i < 61; i++) last = await call(handleBetaHeartbeat, { machineId: `busy-${i}` }, deps(fakeStore(null)), { authorization: 'Bearer tok-busy' });
+    assert.equal(last.status, 429);
+  });
+});
+
+// a project without migration 0051: every select, write or filter that names an 0051 column fails as PostgREST does
+function preMigrationDb() {
+  const calls = [];
+  const builder = (table, op, arg) => {
+    const q = { cols: null, filters: [] };
+    const run = async () => {
+      const text = JSON.stringify([q.cols, arg ?? null, q.filters]);
+      calls.push({ table, op, text });
+      if (/environment|development_machine_id|user_id/.test(text)) return { data: null, error: { code: '42703', message: `column ${table}.environment does not exist` } };
+      if (table === 'access_codes') return { data: { id: 'c1', email: 'x@example.com', plan: 'free', expires_at: '2026-12-12T00:00:00Z', revoked_at: null, redeemed_at: '2026-11-10T00:00:00Z', redeemed_machine_id: 'mac-1' }, error: null };
+      if (op === 'select') return { data: [{ machine_id: 'mac-1', edition: 'local' }], error: null };
+      return { data: [{ id: 'i1' }], error: null };
+    };
+    const chain = {
+      select: (cols) => { if (op === 'select') q.cols = cols; return chain; },
+      eq: (col) => { q.filters.push(col); return chain; },
+      is: () => chain, order: () => chain, limit: () => chain,
+      maybeSingle: () => run(),
+      then: (resolve, reject) => run().then(resolve, reject),
+    };
+    return chain;
+  };
+  return { calls, from: (t) => ({ select: (c) => builder(t, 'select').select(c), update: (p) => builder(t, 'update', p), upsert: (r) => builder(t, 'upsert', r) }) };
+}
+
+describe('a relay deployed before migration 0051', () => {
+  it('reads the missing column error', () => {
+    assert.equal(missingColumn({ code: '42703', message: 'column access_codes.environment does not exist' }), true);
+    assert.equal(missingColumn({ code: 'PGRST204', message: "Could not find the 'environment' column of 'beta_installs' in the schema cache" }), true);
+    assert.equal(missingColumn({ code: '23505', message: 'duplicate key' }), false);
+  });
+  it('asks again without the environment, reads every code and install as production, and remembers that', async () => {
+    const db = preMigrationDb();
+    const store = betaStore(db);
+    const r = await call(handleBetaCheck, { code: 'K7PQ2MX9', machineId: 'mac-1', edition: 'local', version: '0.4.0' }, { clients: { db }, config: { corsOrigins: [] }, store });
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body, { ok: true, plan: 'free' });
+    assert.equal(store.environments, false);
+    const upsert = db.calls.filter((c) => c.op === 'upsert');
+    assert.equal(upsert.length, 1);
+    assert.doesNotMatch(upsert[0].text, /environment/);
+    const before = db.calls.length;
+    assert.equal(await store.touch({ codeId: 'c1', machineId: 'mac-1', version: '0.4.0' }), true);
+    assert.equal(db.calls.length, before + 1);
+    assert.equal(await store.touch({ codeId: 'c1', machineId: 'mac-1', environment: 'development' }), false);
+  });
+  it('a development check is refused, since no code opens development before 0051', async () => {
+    const db = preMigrationDb();
+    const r = await call(handleBetaCheck, { code: 'K7PQ2MX9', machineId: 'mac-1', edition: 'local', environment: 'development' }, { clients: { db }, config: { corsOrigins: [] }, store: betaStore(db) });
+    assert.equal(r.body.reason, 'wrong_environment');
   });
 });

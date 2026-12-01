@@ -6,8 +6,8 @@
 // redeems it by the account email, one account per code (migrations 0009, 0018). A code opens production, development
 // or both (migration 0051); a build that sends no environment is an installed app, so production. A signed-in Cloud
 // install sends its session token with the heartbeat instead of a code, and is recorded by account, Mac and
-// environment, the platform owner included. Both routes are public, rate limited per machine (per address when the
-// body carries none).
+// environment, the platform owner included. Both routes are public and rate limited per connection; a signed-in
+// heartbeat also per account.
 import { RelayError, bearer, verifyToken } from './lib/auth.js';
 import { readJson } from './summary.js';
 import { CODE, EMAIL, clientAddress, corsHeaders, createLimiter, json } from './platform.js';
@@ -48,11 +48,16 @@ export function cleanSignedHeartbeat(b = {}) {
 // the installs of a code in one environment; rows from before migration 0051 are production
 const inEnvironment = (installs, environment) => installs.filter((i) => (i.environment ?? 'production') === environment);
 
-// whether this Mac already holds the code in this environment: in production the redeeming Mac of a free code, and in
-// either environment an install row for it there. A development copy and the installed app on one Mac report
-// different machine ids, so one code that opens both is held once in each
+// the Mac that holds a free code in an environment: redeemed_machine_id in production (0018), development_machine_id
+// in development (0051). A row read before 0051 has no development column and nobody holds it there
+const HOLDER = { production: 'redeemed_machine_id', development: 'development_machine_id' };
+export const holderOf = (row, environment = 'production') => row?.[HOLDER[environment] ?? HOLDER.production] ?? null;
+
+// whether this Mac already holds the code in this environment: the holding Mac, or an install row for it there. A
+// development copy and the installed app on one Mac report different machine ids, so one code that opens both is held
+// once in each
 export const boundTo = (row, installs, machineId, environment = 'production') =>
-  (environment === 'production' && !!row?.redeemed_machine_id && row.redeemed_machine_id === machineId) || inEnvironment(installs, environment).some((i) => i.machine_id === machineId);
+  holderOf(row, environment) === machineId || inEnvironment(installs, environment).some((i) => i.machine_id === machineId);
 
 const USED = 'That access code is already in use on another Mac.';
 const WRONG = {
@@ -77,13 +82,13 @@ export function betaDecision({ row, installs = [], machineId, edition, environme
     return { ok: true, plan, bind: false };
   }
   // the open-source edition: one code, one Mac per environment. The first Mac holds it and the same Mac checking again
-  // is admitted; expiry counts at first use only. In production the hold is redeemed_machine_id, written by a
-  // conditional update so two Macs cannot both win; in development it is the install row itself
+  // is admitted; expiry counts at first use only. The hold is written by a conditional update (redeemLocal), so two
+  // Macs racing for one code in one environment cannot both win
   const bound = boundTo(row, installs, machineId, environment);
   if (!bound && expired) return { ok: false, reason: 'expired', message: 'That access code has expired. Ask for a new one.' };
-  const held = inEnvironment(installs, environment).some((i) => i.edition !== 'cloud') || (environment === 'production' && !!row.redeemed_machine_id);
+  const held = inEnvironment(installs, environment).some((i) => i.edition !== 'cloud') || !!holderOf(row, environment);
   if (!bound && held) return { ok: false, reason: 'used', message: USED };
-  return { ok: true, plan, bind: environment === 'production' && !row.redeemed_machine_id };
+  return { ok: true, plan, bind: !holderOf(row, environment) };
 }
 
 // what a heartbeat may do: touch a known install of a live code; a revoked code is refused, an expired one too
@@ -94,55 +99,96 @@ export function heartbeatDecision({ row, installs = [], machineId, environment =
   if (!covers(row, environment)) return { ok: false, reason: 'wrong_environment' };
   const bound = boundTo(row, installs, machineId, environment);
   if (!bound) return { ok: false, reason: 'unknown' };
-  if (new Date(row.expires_at).getTime() <= now && !inEnvironment(installs, environment).some((i) => i.machine_id === machineId) && row.redeemed_machine_id !== machineId) return { ok: false, reason: 'expired' };
+  if (new Date(row.expires_at).getTime() <= now && !inEnvironment(installs, environment).some((i) => i.machine_id === machineId) && holderOf(row, environment) !== machineId) return { ok: false, reason: 'expired' };
   return { ok: true };
 }
 
-// the reads and writes, on the service role client; tests pass a stand-in
+// a column or table the project does not have yet: the relay can deploy before migration 0051 is applied, and then
+// reads every code and install as production
+export const missingColumn = (error) => ['42703', 'PGRST204'].includes(String(error?.code ?? '')) || /column .* does not exist|could not find the .* column/i.test(String(error?.message ?? ''));
+export const missingTable = (error) => ['42P01', 'PGRST205'].includes(String(error?.code ?? '')) || /relation .* does not exist|could not find the table/i.test(String(error?.message ?? ''));
+
+// the reads and writes, on the service role client; tests pass a stand-in. `environments` turns false on the first
+// missing column and stays so for this process
 export function betaStore(db) {
+  let environments = true;
+  const fail = (message) => new RelayError('server', message, 500);
+  // runs `withEnv`, and once the project answers that the 0051 columns are missing, `without` from then on
+  const read = async (withEnv, without) => {
+    if (environments) {
+      const r = await withEnv();
+      if (!r.error || !missingColumn(r.error)) return r;
+      environments = false;
+    }
+    return without();
+  };
   return {
+    get environments() { return environments; },
     async code(code) {
-      const { data, error } = await db.from('access_codes').select('id, email, plan, environment, expires_at, revoked_at, redeemed_at, redeemed_machine_id').eq('code', code).order('issued_at', { ascending: false }).limit(1).maybeSingle();
-      if (error) throw new RelayError('server', 'The code could not be checked. Try again.', 500);
+      const q = (cols) => () => db.from('access_codes').select(cols).eq('code', code).order('issued_at', { ascending: false }).limit(1).maybeSingle();
+      const { data, error } = await read(q('id, email, plan, environment, expires_at, revoked_at, redeemed_at, redeemed_machine_id, development_machine_id'), q('id, email, plan, expires_at, revoked_at, redeemed_at, redeemed_machine_id'));
+      if (error) throw fail('The code could not be checked. Try again.');
       return data;
     },
     async installs(codeId) {
-      const { data, error } = await db.from('beta_installs').select('machine_id, edition, environment').eq('code_id', codeId);
-      if (error) throw new RelayError('server', 'The code could not be checked. Try again.', 500);
+      const q = (cols) => () => db.from('beta_installs').select(cols).eq('code_id', codeId);
+      const { data, error } = await read(q('machine_id, edition, environment'), q('machine_id, edition'));
+      if (error) throw fail('The code could not be checked. Try again.');
       return data ?? [];
     },
     async upsert({ codeId, email, machineId, edition, version, environment = 'production' }) {
-      const { error } = await db.from('beta_installs').upsert({ code_id: codeId, email, machine_id: machineId, edition, environment, app_version: version, last_seen: new Date().toISOString() }, { onConflict: 'code_id,machine_id' });
-      if (error) throw new RelayError('server', 'The install could not be recorded. Try again.', 500);
+      const row = { code_id: codeId, email, machine_id: machineId, edition, app_version: version, last_seen: new Date().toISOString() };
+      const q = (r) => () => db.from('beta_installs').upsert(r, { onConflict: 'code_id,machine_id' });
+      const { error } = await read(q({ ...row, environment }), q(row));
+      if (error) throw fail('The install could not be recorded. Try again.');
     },
-    // a free code is held by its first Mac. The update only lands while no Mac holds the code, so two Macs racing for
-    // it cannot both win; the loser reads the row back and is told the code is in use. True when this Mac holds it.
-    async redeemLocal({ codeId, machineId }) {
-      const { data, error } = await db.from('access_codes').update({ redeemed_at: new Date().toISOString(), redeemed_machine_id: machineId }).eq('id', codeId).is('redeemed_machine_id', null).select('id');
-      if (error) throw new RelayError('server', 'The install could not be recorded. Try again.', 500);
+    // a free code is held by its first Mac in each environment. The update only lands while no Mac holds the code
+    // there, so two Macs racing for it cannot both win; the loser reads the row back and is told the code is in use.
+    // True when this Mac holds it.
+    async redeemLocal({ codeId, machineId, environment = 'production' }) {
+      const col = HOLDER[environment] ?? HOLDER.production;
+      const { data, error } = await db.from('access_codes').update({ redeemed_at: new Date().toISOString(), [col]: machineId }).eq('id', codeId).is(col, null).select('id');
+      if (error) throw fail('The install could not be recorded. Try again.');
       if ((data ?? []).length > 0) return true;
-      const again = await db.from('access_codes').select('redeemed_machine_id').eq('id', codeId).maybeSingle();
-      if (again.error) throw new RelayError('server', 'The install could not be recorded. Try again.', 500);
-      return again.data?.redeemed_machine_id === machineId;
+      const again = await db.from('access_codes').select(col).eq('id', codeId).maybeSingle();
+      if (again.error) throw fail('The install could not be recorded. Try again.');
+      return again.data?.[col] === machineId;
     },
     async touch({ codeId, machineId, version, environment = 'production' }) {
-      const { data, error } = await db.from('beta_installs').update({ last_seen: new Date().toISOString(), ...(version ? { app_version: version } : {}) }).eq('code_id', codeId).eq('machine_id', machineId).eq('environment', environment).select('id');
-      if (error) throw new RelayError('server', 'The heartbeat could not be recorded.', 500);
+      const patch = { last_seen: new Date().toISOString(), ...(version ? { app_version: version } : {}) };
+      const q = (byEnv) => () => { const b = db.from('beta_installs').update(patch).eq('code_id', codeId).eq('machine_id', machineId); return (byEnv ? b.eq('environment', environment) : b).select('id'); };
+      // before 0051 every install is production, so a development heartbeat has nothing to touch
+      const { data, error } = await read(q(true), environment === 'production' ? q(false) : async () => ({ data: [], error: null }));
+      if (error) throw fail('The heartbeat could not be recorded.');
       return (data ?? []).length > 0;
     },
-    // a signed-in install: one row per account, Mac and environment, created on its first heartbeat (migration 0051)
+    // whether an account may use an environment: the platform owner always, anyone else with a live
+    // account_environments row (migration 0051). Before 0051 nobody is recorded this way
+    async accountActive({ userId, environment }) {
+      const owner = await db.from('platform_owners').select('user_id').eq('user_id', userId).maybeSingle();
+      if (owner.error) throw fail('The heartbeat could not be recorded.');
+      if (owner.data) return true;
+      const { data, error } = await db.from('account_environments').select('id').eq('user_id', userId).eq('environment', environment).is('revoked_at', null).limit(1);
+      if (error) { if (missingTable(error) || missingColumn(error)) return false; throw fail('The heartbeat could not be recorded.'); }
+      return (data ?? []).length > 0;
+    },
+    // a signed-in install: one row per account, Mac and environment, created on its first heartbeat (migration 0051).
+    // False when the project has no such columns yet
     async touchAccount({ userId, email, machineId, edition, environment, version }) {
       const { error } = await db.from('beta_installs').upsert({ user_id: userId, email, machine_id: machineId, edition, environment, app_version: version, last_seen: new Date().toISOString() }, { onConflict: 'user_id,machine_id,environment' });
-      if (error) throw new RelayError('server', 'The heartbeat could not be recorded.', 500);
+      if (error) { if (missingColumn(error)) return false; throw fail('The heartbeat could not be recorded.'); }
       return true;
     },
   };
 }
 
-// a code check is rare, a heartbeat routine; each has its own bucket, keyed by the Mac when the body names one
+// a code check is rare, a heartbeat routine; each has its own bucket per connection, read before anything the body
+// says, so a caller cannot get a fresh bucket by sending a new machine id. A signed-in heartbeat also has a bucket per
+// account once its token is verified: one install beats once a day, so this leaves room for many Macs and both
+// environments
 const checkLimiter = createLimiter({ max: 30 });
 const heartbeatLimiter = createLimiter({ max: 600 });
-const limitKey = (req, b) => String(b?.machineId ?? '').trim().slice(0, 120) || clientAddress(req);
+const accountLimiter = createLimiter({ max: 60 });
 
 const refuse = (res, err, cors, log, what) => {
   const status = err instanceof RelayError ? err.status : 500;
@@ -155,15 +201,15 @@ export async function handleBetaCheck(req, res, { clients, config, log = () => {
   if (req.method === 'OPTIONS') { res.writeHead(204, cors); return res.end(); }
   try {
     if (req.method !== 'POST') throw new RelayError('bad_request', 'POST only.', 405);
+    if (!checkLimiter.allow(clientAddress(req))) throw new RelayError('rate_limit', 'Too many attempts. Try again in an hour.', 429);
     const b = await readJson(req, 16 * 1024);
-    if (!checkLimiter.allow(limitKey(req, b))) throw new RelayError('rate_limit', 'Too many attempts. Try again in an hour.', 429);
     const c = cleanCheck(b);
     const row = await store.code(c.code);
     const installs = row ? await store.installs(row.id) : [];
     const d = betaDecision({ row, installs, machineId: c.machineId, edition: c.edition, environment: c.environment });
     if (!d.ok) { log('beta_refused', { reason: d.reason, edition: c.edition, environment: c.environment }); return json(res, 200, { ok: false, reason: d.reason, error: d.message }, cors); }
     // bind before recording the install, so a Mac that lost the race leaves no row behind
-    if (d.bind && !(await store.redeemLocal({ codeId: row.id, machineId: c.machineId }))) {
+    if (d.bind && !(await store.redeemLocal({ codeId: row.id, machineId: c.machineId, environment: c.environment }))) {
       log('beta_refused', { reason: 'used', edition: c.edition, race: true });
       return json(res, 200, { ok: false, reason: 'used', error: USED }, cors);
     }
@@ -175,21 +221,24 @@ export async function handleBetaCheck(req, res, { clients, config, log = () => {
   } catch (err) { refuse(res, err, cors, log, 'beta_check'); }
 }
 
-// a heartbeat with a Bearer token is a signed-in Cloud install and is recorded by account; without one it is the code
-// heartbeat as before. A token the project refuses is a 401, never a silent fall back to the code
+// a heartbeat with a Bearer token is a signed-in Cloud install, recorded by account when that account may use the
+// environment it reports (the platform owner always); without one it is the code heartbeat as before. A token the
+// project refuses is a 401, never a silent fall back to the code
 export async function handleBetaHeartbeat(req, res, { clients, config, log = () => {}, store = betaStore(clients.db), verify = (token) => verifyToken(clients.anon, token) }) {
   const cors = corsHeaders(req.headers.origin, config.corsOrigins);
   if (req.method === 'OPTIONS') { res.writeHead(204, cors); return res.end(); }
   try {
     if (req.method !== 'POST') throw new RelayError('bad_request', 'POST only.', 405);
+    if (!heartbeatLimiter.allow(clientAddress(req))) throw new RelayError('rate_limit', 'Too many heartbeats. Slow down.', 429);
     const b = await readJson(req, 16 * 1024);
-    if (!heartbeatLimiter.allow(limitKey(req, b))) throw new RelayError('rate_limit', 'Too many heartbeats. Slow down.', 429);
     const token = bearer(req.headers.authorization);
     if (token) {
       const s = cleanSignedHeartbeat(b);
       const user = await verify(token);
-      await store.touchAccount({ userId: user.userId, email: user.email ? String(user.email).toLowerCase() : null, ...s });
-      return json(res, 200, { ok: true }, cors);
+      if (!accountLimiter.allow(user.userId)) throw new RelayError('rate_limit', 'Too many heartbeats. Slow down.', 429);
+      if (!(await store.accountActive({ userId: user.userId, environment: s.environment }))) return json(res, 200, { ok: false, reason: 'inactive' }, cors);
+      const seen = await store.touchAccount({ userId: user.userId, email: user.email ? String(user.email).toLowerCase() : null, ...s });
+      return json(res, 200, seen ? { ok: true } : { ok: false, reason: 'unsupported' }, cors);
     }
     const h = cleanHeartbeat(b);
     const row = await store.code(h.code);
