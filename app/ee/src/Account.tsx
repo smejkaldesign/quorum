@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { AccountState, Member, MemberInvite, Result, Role } from '../../src/quorum';
 import { Row, Toggle, useMenu } from '../../src/controls';
-import { IconBuilding, IconMore, IconPower, IconReset, IconTrash, ProviderMark } from '../../src/icons';
+import { GoogleMark, IconBack, IconBuilding, IconMail, IconMore, IconPower, IconReset, IconTrash } from '../../src/icons';
 import { accountApi } from './accountMock';
 import { PhraseConfirm, useDataResetInfo } from '../../src/DeleteData';
 import mark from '../../assets/quorum-mark.png';
@@ -141,16 +141,35 @@ function SignIn({ first = false }: { first?: boolean }) {
   const accessOk = !needsCode || access.replace(/[^A-Za-z0-9]/g, '').length === 8;
   const verify = () => run(() => api.accountVerifyCode(email.trim(), code), () => {});
   const ok = EMAIL.test(email.trim());
+  // two steps: the choice between Google and email, then the email form on its own; Back leaves the code entry for the
+  // email form, and the email form for the choice
+  const [emailStep, setEmailStep] = useState(false);
+  const back = () => {
+    setError('');
+    if (sent) { setSent(false); setCode(''); return; }
+    setEmailStep(false); setNeedsCode(false);
+  };
   return (
     <div className="set-card form acct">
-      <p className="acct-copy">{first ? 'Quorum is in early beta. Sign in with your email or Google; a new email asks for the access code you were given.' : 'Sign in to sync notes and meetings and to share a workspace with your team. Everything keeps working on this Mac without it.'}</p>
-      {!sent ? (
+      {!emailStep ? (
         <>
+          <p className="acct-copy">{first ? 'Quorum is in early beta. Sign in with Google or your email; a new email asks for the access code you were given.' : 'Sign in to sync notes and meetings and to share a workspace with your team. Everything keeps working on this Mac without it.'}</p>
           <div className="set-line acct-google">
-            <button type="button" className="pill with-icon" disabled={busy || waiting} onClick={google}><ProviderMark provider="google" />{waiting ? 'Waiting for Google…' : 'Continue with Google'}</button>
-            {waiting && <button type="button" className="link-btn" onClick={() => setWaiting(false)}>Cancel</button>}
+            <button type="button" className="pill with-icon" disabled={busy || waiting} onClick={google}><GoogleMark />{waiting ? 'Waiting for Google…' : 'Continue with Google'}</button>
+            {waiting ? <button type="button" className="link-btn" onClick={() => setWaiting(false)}>Cancel</button> : (
+              <>
+                <span className="acct-or-word">or</span>
+                <button type="button" className="pill with-icon" disabled={busy} onClick={() => { setError(''); setEmailStep(true); }}><IconMail width={16} height={16} />Sign in with email</button>
+              </>
+            )}
           </div>
-          <div className="acct-or"><span>or use your email</span></div>
+        </>
+      ) : (
+        <button type="button" className="tk-back acct-back" disabled={busy} onClick={back}><IconBack width={16} height={16} />Back</button>
+      )}
+      {emailStep && (!sent ? (
+        <>
+          <p className="acct-copy">Quorum emails you a sign-in code. A new email asks for the access code you were given.</p>
           <div className="set-line">
             <label className="set-field wide"><input type="email" autoComplete="email" aria-label="Email" placeholder="you@example.com" value={email} readOnly={locked} onChange={(e) => { typed.current = true; setEmail(e.target.value); setNeedsCode(false); }} onKeyDown={(e) => { if (e.key === 'Enter' && ok && accessOk && !busy) send(); }} /></label>
             {!needsCode && <div className="set-line-end"><button className="pill primary" disabled={!ok || busy} onClick={send}>{busy ? 'Sending…' : 'Send code'}</button></div>}
@@ -175,9 +194,8 @@ function SignIn({ first = false }: { first?: boolean }) {
             <CodeField value={code} onChange={setCode} onSubmit={() => { if (code.length === 6 && !busy) verify(); }} />
             <div className="set-line-end"><button className="pill primary" disabled={code.length < 6 || busy} onClick={verify}>{busy ? 'Signing in…' : 'Sign in'}</button></div>
           </div>
-          <div className="set-line acct-alt"><button className="link-btn" onClick={() => { setSent(false); setCode(''); setError(''); }}>Use a different email</button></div>
         </>
-      )}
+      ))}
       {error && <p className="set-error">{error}</p>}
     </div>
   );
