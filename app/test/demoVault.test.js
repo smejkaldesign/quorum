@@ -6,7 +6,10 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { clusterAssign } from '../clusters.js';
+import { louvain } from '../graph/communities.js';
 import { createResolver, parseNote } from '../linkparse.js';
+import { walk } from '../vault.js';
 import { inviteStamp, inviteesOf, safeJoin } from '../meetingPrep.js';
 import { createPrepCache, createPrepRunner, prepHash } from '../meetingPrepRun.js';
 import { demoCalendar as devCalendar, demoFlags } from '../dev-hooks.js';
@@ -99,6 +102,37 @@ describe('the demo vault', () => {
       for (const s of sentences) seen.set(s, (seen.get(s) ?? 0) + 1);
     }
     expect([...seen].filter(([, n]) => n > 5)).toEqual([]);
+  });
+
+  // the graph view colors notes by label propagation over the links, numbering notes in the order the vault walk lists
+  // them (vindex.js graph); a vault with neighborhoods shows many colors, one tangle shows one
+  it('has neighborhoods: the graph view colors many clusters, and Louvain finds strong communities', () => {
+    const vault = path.join(tmp(), 'Demo memory');
+    writeDemoVault(vault, NOW);
+    const rels = walk(vault, '', () => false, []);
+    const notes = Object.fromEntries(rels.map((r) => [r, parseNote(r, readFileSync(path.join(vault, r), 'utf8'))]));
+    const resolve = createResolver(rels, (r) => notes[r].aliases);
+    const at = new Map(rels.map((r, i) => [r, i]));
+    const ghosts = new Map();
+    const pairs = new Set();
+    const add = (a, b) => { if (a !== b) pairs.add(a < b ? `${a}:${b}` : `${b}:${a}`); };
+    for (const r of rels) for (const l of notes[r].links) {
+      const t = resolve(l.target, r);
+      const key = l.target.toLowerCase();
+      if (t) add(at.get(r), at.get(t));
+      else { if (!ghosts.has(key)) ghosts.set(key, rels.length + ghosts.size); add(at.get(r), ghosts.get(key)); }
+    }
+    const links = [...pairs].map((k) => k.split(':').map(Number));
+    const { cluster } = clusterAssign([...rels, ...[...ghosts.keys()].map((x) => `?${x}`)], links, (i) => i >= rels.length);
+    const sizes = new Map();
+    for (const c of cluster.slice(0, rels.length)) if (c >= 0) sizes.set(c, (sizes.get(c) ?? 0) + 1);
+    const colored = [...sizes.values()].reduce((s, n) => s + n, 0);
+    expect([...sizes.values()].filter((n) => n >= 15).length).toBeGreaterThanOrEqual(8);
+    expect(Math.max(...sizes.values()) / colored).toBeLessThanOrEqual(0.25);
+    // Louvain over the links between notes; index.md links every note, so the first check leaves it out
+    const between = (skip) => links.filter(([a, b]) => b < rels.length && !skip(rels[a]) && !skip(rels[b])).map(([a, b]) => [a, b, 1]);
+    expect(louvain(rels.length, between((r) => r === 'index.md')).modularity).toBeGreaterThanOrEqual(0.7);
+    expect(louvain(rels.length, between(() => false)).modularity).toBeGreaterThanOrEqual(0.6);
   });
 
   it('keeps the planted broken links among the generated notes', () => {

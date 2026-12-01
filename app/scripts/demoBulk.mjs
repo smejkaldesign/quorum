@@ -1,8 +1,9 @@
 // The generated part of the demo vault (demoVault.mjs). The hand-written notes in demoNotes.mjs give the demo its
 // stories; these add about 850 more notes around them so the vault has the size and shape of a real one: project
-// documents, decisions, meetings, daily notes, knowledge and inbox scraps over about five months. Most of them link
-// into a few hub notes (Atlas launch, Pricing v2, Ada, the customers), many link nowhere, and some links point at notes
-// nobody wrote. A seeded generator picks the words, so the same `now` always gives the same vault. Every person,
+// documents, decisions, meetings, daily notes, knowledge and inbox scraps over about five months. Each note has a home
+// workstream with its own small cast, and most of its links stay there, so the graph has neighborhoods the way a team's
+// notes do; a few links reach the company-wide notes and the workstreams next door. Many notes link nowhere, and some
+// links point at notes nobody wrote. A seeded generator picks the words, so the same `now` always gives the same vault. Every person,
 // company and number is made up, and every email ends in @example.com.
 import { slug } from '../starter.js';
 import { PEOPLE, dates, granolaMeeting, quorumMeeting } from './demoNotes.mjs';
@@ -50,13 +51,17 @@ const CAST = {
   'Ivo Petrov': { role: 'IT lead at Ironbark Freight.', bg: 'Owns software purchasing at Ironbark Freight. Sends a security questionnaire before every new tool.', threads: ['Security questionnaire answers'], org: 'ironbark-freight' },
   'Cleo Vance': { role: 'Director of programs at Lumen Tutors.', bg: 'Runs a tutoring program with 40 part-time tutors. Interested in the education discount.', threads: ['Education discount answer'], org: 'lumen-tutors' },
   'Hal Whitby': { role: 'Office manager at Copperline Legal.', bg: 'Runs operations for a law office of 15 people. Asked how long deleted notes are kept.', threads: ['Data retention answer'], org: 'copperline-legal' },
+  'Mila Okafor': { role: 'Billing engineer. Owns checkout, invoices and the seat counts.', bg: 'Joined in August from a payments company. Rebuilt the seat counting after the double-count bug. Writes a test for every billing case before fixing it.', threads: ['Invoice email fixes', 'Seat count audit'], internal: true },
+  'Ines Duarte': { role: 'Recruiting coordinator, part-time. Runs scheduling and the candidate pipeline.', bg: 'Works with Dana three days a week. Keeps the pipeline sheet and sends every candidate a written update within two days.', threads: ['Backend pipeline update', 'Interview training dates'], internal: true },
+  'Omar Velez': { role: 'Support specialist. Joined in November for launch.', bg: 'Joined for the launch on a six-month contract. Answers the billing and calendar tickets and keeps the known issues list.', threads: ['Known issues list', 'Calendar ticket saved replies'], internal: true },
+  'Kit Lam': { role: 'Web designer on contract. Owns the website and the docs site design.', bg: 'Works two days a week. Designed the waitlist page and the new pricing page. Hands over designs with written notes for each state.', threads: ['Docs site layout', 'Pricing page on phones'], internal: true },
   'Nina Sato': { role: 'Associate at Larkspur Ventures. Works with Owen on the seed extension.', bg: 'Joined Larkspur in the spring. Builds the models for Owen and asked for the monthly metrics export.', threads: ['Metrics export for the extension'] },
   'Theo Grant': { role: 'Independent security consultant. Reviews the security questionnaire answers.', bg: 'Works with small software companies on security reviews. Charges by the day. Reviewed the first questionnaire for Ironbark in two days.', threads: ['Review of the access policy'] },
 };
 const email = (name) => PEOPLE[name]?.email ?? `${first(name).toLowerCase()}@example.com`;
 // the workstream each new teammate spends most of their time on
-const HOME = { 'Hugo Varga': 'atlas', 'Lena Brook': 'analytics', 'Rafi Osei': 'mobile', 'Tess Moreau': 'growth', 'Wen Zhao': 'infra', 'Sam Ito': 'success', 'Theo Grant': 'security' };
-const TEAM = ['Ada Park', 'Ben Ortiz', 'Chen Li', 'Dana Wolfe', 'Fay Lund', 'Hugo Varga', 'Lena Brook', 'Rafi Osei', 'Tess Moreau', 'Wen Zhao', 'Sam Ito'];
+const HOME = { 'Omar Velez': 'support', 'Kit Lam': 'website', 'Mila Okafor': 'pricing', 'Ines Duarte': 'hiring', 'Nina Sato': 'fund', 'Hugo Varga': 'atlas', 'Lena Brook': 'analytics', 'Rafi Osei': 'mobile', 'Tess Moreau': 'growth', 'Wen Zhao': 'infra', 'Sam Ito': 'success', 'Theo Grant': 'security' };
+const TEAM = ['Ada Park', 'Ben Ortiz', 'Chen Li', 'Dana Wolfe', 'Fay Lund', 'Hugo Varga', 'Lena Brook', 'Rafi Osei', 'Tess Moreau', 'Wen Zhao', 'Sam Ito', 'Mila Okafor', 'Ines Duarte', 'Omar Velez', 'Kit Lam'];
 
 const CUSTOMERS = {
   globex: { name: 'Globex', contact: 'Mara Quinn' },
@@ -76,9 +81,9 @@ const CUST = Object.keys(CUSTOMERS);
 // sentences draw on. ph is how often one of its notes links to the hub
 const CLUSTERS = [
   {
-    key: 'atlas', hub: 'atlas-launch', dir: 'atlas', ph: 0.12, people: ['Ada Park', 'Ben Ortiz', 'Hugo Varga', 'Hugo Varga', 'Chen Li', 'Fay Lund', 'Wen Zhao'],
+    key: 'atlas', hub: 'atlas-launch', dir: 'atlas', ph: 0.08, people: ['Hugo Varga', 'Hugo Varga', 'Ada Park', 'Ada Park'],
     customers: ['globex', 'globex', 'corvid-labs', 'quillfield-agency', 'harbor-and-pine', 'copperline-legal'],
-    topics: ['offline mode', 'calendar sync', 'shared spaces', 'search index', 'note templates', 'action item extraction', 'transcript cleanup', 'speaker labels', 'mentions', 'permissions model', 'audit log', 'data export', 'document import', 'keyboard shortcuts', 'notifications', 'weekly summary email', 'single sign-on', 'admin console', 'space invites', 'attachment storage', 'desktop updater', 'crash reporting', 'accessibility pass', 'dark mode', 'time zone handling', 'recurring meeting detection', 'Zoom integration', 'Teams integration', 'Google Meet integration', 'status page', 'rate limits', 'editor performance', 'link previews', 'note history'],
+    topics: ['offline mode', 'calendar sync', 'shared spaces', 'search index', 'note templates', 'action item extraction', 'transcript cleanup', 'speaker labels', 'permissions model', 'audit log', 'data export', 'keyboard shortcuts', 'notifications', 'weekly summary email', 'single sign-on', 'admin console', 'space invites', 'attachment storage', 'desktop updater', 'crash reporting', 'accessibility pass', 'dark mode', 'time zone handling', 'recurring meeting detection', 'Zoom integration', 'Teams integration', 'Google Meet integration', 'editor performance'],
     kinds: ['spec', 'notes', 'plan', 'tests', 'retro', 'research', 'questions', 'options', 'numbers'],
     metrics: [['p95 search time', (g) => `${g.int(9, 24) * 100} ms`, '800 ms'], ['sync conflicts per 1,000 edits', (g) => `${g.int(3, 14)}`, 'under 5'], ['crash-free sessions', (g) => `${g.int(960, 994) / 10} percent`, '99.5 percent'], ['calendar connection rate in week one', (g) => `${g.int(48, 71)} percent`, '75 percent'], ['notes saved per team per week', (g) => `${g.int(9, 31)}`, '25']],
     issues: ['a duplicate note after reconnecting', 'a blank preview for notes with tables', 'a sync retry loop on a slow network', 'the wrong time zone on recurring meetings', 'a missing speaker name in the summary', 'the cursor jumping on long notes', 'an invite email that landed in spam', 'a stale search result after a rename'],
@@ -86,7 +91,7 @@ const CLUSTERS = [
     cuts: ['bulk editing', 'custom fields', 'the PDF layout options', 'per-note permissions', 'the second import format'],
   },
   {
-    key: 'pricing', hub: 'pricing-v2', dir: 'pricing', ph: 0.6, people: ['Chen Li', 'Chen Li', 'Lena Brook', 'Ben Ortiz', 'Eli Moss', 'Sam Ito'],
+    key: 'pricing', hub: 'pricing-v2', dir: 'pricing', ph: 0.55, people: ['Mila Okafor', 'Mila Okafor', 'Mila Okafor', 'Chen Li'],
     customers: ['globex', 'bramble-foods', 'lumen-tutors', 'ironbark-freight', 'quillfield-agency'],
     topics: ['annual plans', 'seat counting', 'invoice emails', 'trial length', 'upgrade prompts', 'billing emails', 'refund handling', 'sales tax', 'plan comparison table', 'education discount', 'nonprofit discount', 'volume discount', 'failed payments', 'procurement questions', 'quote template', 'usage reporting', 'checkout flow', 'plan limits', 'price change notice', 'billing admin role', 'currency support', 'reseller requests'],
     kinds: ['spec', 'notes', 'research', 'options', 'faq', 'numbers', 'plan'],
@@ -96,7 +101,7 @@ const CLUSTERS = [
     cuts: ['quarterly billing', 'custom contracts under 50 seats', 'currencies other than US dollars', 'a usage-based add-on'],
   },
   {
-    key: 'infra', hub: 'infrastructure', title: 'Infrastructure', owner: 'Wen Zhao', dir: 'infrastructure', ph: 0.4, people: ['Wen Zhao', 'Wen Zhao', 'Wen Zhao', 'Ben Ortiz', 'Ben Ortiz', 'Ada Park'],
+    key: 'infra', hub: 'infrastructure', title: 'Infrastructure', owner: 'Wen Zhao', dir: 'infrastructure', ph: 0.4, people: ['Wen Zhao', 'Wen Zhao', 'Wen Zhao', 'Ben Ortiz'],
     customers: ['ironbark-freight', 'tallgrass-logistics', 'corvid-labs'],
     goal: 'Keep the service up, backed up and affordable through launch and the first 50 paying teams.',
     topics: ['nightly backups', 'on-call rota', 'Postgres migration', 'US data region', 'monitoring alerts', 'deploy pipeline', 'secrets rotation', 'load testing', 'hosting costs', 'log retention', 'database indexes', 'queue workers', 'staging environment', 'disaster recovery', 'uptime reporting', 'dependency updates'],
@@ -107,7 +112,7 @@ const CLUSTERS = [
     cuts: ['a second region', 'automatic failover', 'per-customer databases'],
   },
   {
-    key: 'support', hub: 'support-operations', title: 'Support operations', owner: 'Fay Lund', dir: 'support', ph: 0.5, people: ['Fay Lund', 'Fay Lund', 'Fay Lund', 'Sam Ito', 'Sam Ito', 'Tess Moreau', 'Ada Park'],
+    key: 'support', hub: 'support-operations', title: 'Support operations', owner: 'Fay Lund', dir: 'support', ph: 0.5, people: ['Fay Lund', 'Fay Lund', 'Omar Velez'],
     customers: ['harbor-and-pine', 'bramble-foods', 'copperline-legal', 'saltmarsh-studio', 'globex'],
     goal: 'Answer every ticket within four business hours and turn repeated questions into help articles.',
     topics: ['ticket tags', 'help center', 'escalation path', 'response time targets', 'saved reply review', 'weekly support report', 'bug triage', 'feature request log', 'support inbox', 'refund requests', 'calendar connection tickets', 'status updates', 'support tooling'],
@@ -118,7 +123,7 @@ const CLUSTERS = [
     cuts: ['chat support', 'phone support', 'a community forum'],
   },
   {
-    key: 'growth', hub: 'launch-marketing', title: 'Launch marketing', owner: 'Chen Li', dir: 'marketing', ph: 0.45, people: ['Chen Li', 'Chen Li', 'Tess Moreau', 'Tess Moreau', 'Lena Brook', 'Hugo Varga'],
+    key: 'growth', hub: 'launch-marketing', title: 'Launch marketing', owner: 'Chen Li', dir: 'marketing', ph: 0.45, people: ['Tess Moreau'],
     customers: ['globex', 'quillfield-agency', 'harbor-and-pine'],
     goal: 'Turn the waitlist and the beta teams into the first ten paying teams in launch month.',
     topics: ['launch blog post', 'newsletter', 'launch webinar', 'launch video', 'comparison pages', 'waitlist emails', 'social posts', 'app directory listings', 'analytics events', 'customer stories', 'referral program', 'press list', 'landing page tests', 'product tour'],
@@ -129,7 +134,7 @@ const CLUSTERS = [
     cuts: ['paid ads', 'a second webinar', 'translated pages'],
   },
   {
-    key: 'security', hub: 'security-review', title: 'Security review', owner: 'Ada Park', dir: 'security', ph: 0.5, people: ['Ada Park', 'Theo Grant', 'Theo Grant', 'Wen Zhao', 'Ben Ortiz'],
+    key: 'security', hub: 'security-review', title: 'Security review', owner: 'Ada Park', dir: 'security', ph: 0.5, people: ['Theo Grant'],
     customers: ['ironbark-freight', 'copperline-legal', 'globex'],
     goal: 'Answer customer security questionnaires in under a week, with answers that match how the system works.',
     topics: ['vendor questionnaire', 'penetration test', 'access reviews', 'data retention', 'privacy policy update', 'data processing terms', 'laptop setup', 'incident response plan', 'encryption at rest', 'subprocessor list'],
@@ -140,7 +145,7 @@ const CLUSTERS = [
     cuts: ['a formal audit this year', 'customer-managed keys'],
   },
   {
-    key: 'hiring', hub: 'hiring-backend-engineer', title: 'Hiring a backend engineer', owner: 'Dana Wolfe', dir: 'hiring', ph: 0.5, people: ['Dana Wolfe', 'Dana Wolfe', 'Dana Wolfe', 'Ada Park', 'Ben Ortiz'],
+    key: 'hiring', hub: 'hiring-backend-engineer', title: 'Hiring a backend engineer', owner: 'Dana Wolfe', dir: 'hiring', ph: 0.5, people: ['Dana Wolfe', 'Ines Duarte'],
     customers: [],
     goal: 'Hire a second backend engineer in Q1 so the sync service has two owners.',
     topics: ['backend role', 'interview scorecard', 'take-home exercise', 'sourcing list', 'referral bonus', 'onboarding plan', 'salary bands', 'reference questions', 'candidate pipeline', 'interview training'],
@@ -151,7 +156,7 @@ const CLUSTERS = [
     cuts: ['a second take-home', 'a panel interview'],
   },
   {
-    key: 'success', hub: 'customer-success', title: 'Customer success', owner: 'Sam Ito', dir: 'success', ph: 0.45, people: ['Sam Ito', 'Sam Ito', 'Sam Ito', 'Fay Lund', 'Chen Li'],
+    key: 'success', hub: 'customer-success', title: 'Customer success', owner: 'Sam Ito', dir: 'success', ph: 0.45, people: ['Sam Ito', 'Sam Ito'],
     customers: ['globex', 'tallgrass-logistics', 'harbor-and-pine', 'bramble-foods', 'corvid-labs', 'quillfield-agency', 'copperline-legal'],
     goal: 'Every beta team converts to paid at launch, and someone notices within a week when a team stops saving notes.',
     topics: ['health scores', 'quarterly reviews', 'renewal plan', 'case study drafts', 'reference program', 'beta exit survey', 'champion map', 'expansion plays', 'onboarding checklist', 'usage reports'],
@@ -162,7 +167,7 @@ const CLUSTERS = [
     cuts: ['automated health emails', 'a customer portal'],
   },
   {
-    key: 'analytics', hub: 'analytics', title: 'Analytics', owner: 'Lena Brook', dir: 'analytics', ph: 0.5, people: ['Lena Brook', 'Lena Brook', 'Lena Brook', 'Chen Li', 'Ada Park'],
+    key: 'analytics', hub: 'analytics', title: 'Analytics', owner: 'Lena Brook', dir: 'analytics', ph: 0.5, people: ['Lena Brook'],
     customers: [],
     goal: 'One set of numbers that the team, the board and the investor updates all read the same way.',
     topics: ['event tracking plan', 'weekly metrics dashboard', 'retention cohorts', 'activation definition', 'funnel report', 'data warehouse', 'survey results', 'north star metric'],
@@ -173,35 +178,39 @@ const CLUSTERS = [
     cuts: ['a second dashboard tool', 'real-time charts'],
   },
   {
-    key: 'fund', hub: 'seed-extension', dir: 'fundraising', ph: 0.6, people: ['Owen Hart', 'Eli Moss', 'Nina Sato', 'Nina Sato', 'Lena Brook'],
+    key: 'fund', hub: 'seed-extension', dir: 'fundraising', ph: 0.15, people: ['Nina Sato', 'Nina Sato', 'Owen Hart'],
     customers: [], topics: ['investor FAQ', 'metrics pack', 'intro list', 'pitch deck', 'cap table', 'board update', 'use of funds', 'reference calls'],
     kinds: ['draft', 'notes', 'checklist', 'review'],
     metrics: [['monthly burn', (g) => `$${g.int(61, 74)}k`, '$70k'], ['months of runway', (g) => `${g.int(12, 15)}`, '18 after the extension'], ['committed paying teams', (g) => `${g.int(2, 5)}`, '10 at launch']],
     issues: ['a number in the deck that did not match the metrics pack', 'an old logo on the first slide'], devices: ['the data room'], cuts: ['a second investor meeting round'],
   },
   {
-    key: 'mobile', hub: 'mobile-capture', dir: 'mobile', ph: 0.6, people: ['Rafi Osei', 'Rafi Osei', 'Ada Park'], customers: ['tallgrass-logistics', 'harbor-and-pine'],
+    key: 'mobile', hub: 'mobile-capture', dir: 'mobile', ph: 0.15, people: ['Rafi Osei'], customers: ['tallgrass-logistics', 'harbor-and-pine'],
     topics: ['recording consent', 'audio upload', 'offline queue', 'phone prototype', 'battery tests'], kinds: ['research', 'notes', 'tests', 'plan'],
     metrics: [['battery used per hour of recording', (g) => `${g.int(6, 19)} percent`, 'under 10 percent'], ['upload time for one hour of audio', (g) => `${g.int(40, 240)} seconds`, '60 seconds']],
     issues: ['a recording that stopped when the screen locked', 'an upload that restarted from zero'], devices: ['an older phone', 'a weak signal in the warehouse'], cuts: ['video', 'live transcription on the phone'],
   },
   {
-    key: 'cab', hub: 'customer-advisory-board', dir: 'cab', ph: 0.7, people: ['Eli Moss', 'Chen Li', 'Mara Quinn', 'Noor Haddad', 'Gus Brandt'], customers: ['globex', 'tallgrass-logistics', 'harbor-and-pine', 'bramble-foods'],
+    key: 'cab', hub: 'customer-advisory-board', dir: 'cab', ph: 0.15, people: ['Eli Moss', 'Mara Quinn', 'Noor Haddad', 'Gus Brandt'], customers: ['globex', 'tallgrass-logistics', 'harbor-and-pine', 'bramble-foods'],
     topics: ['session notes', 'member list', 'roadmap preview', 'feedback log'], kinds: ['notes', 'plan', 'draft'],
     metrics: [['members who attended', (g) => `${g.int(3, 5)} of 5`, '5 of 5']], issues: ['a session that ran over by 20 minutes'], devices: ['the session agenda'], cuts: ['a second session per quarter'],
   },
   {
-    key: 'planning', hub: 'q1-planning', dir: 'planning', ph: 0.6, people: ['Ada Park', 'Chen Li', 'Dana Wolfe', 'Ben Ortiz'], customers: [],
+    key: 'planning', hub: 'q1-planning', dir: 'planning', ph: 0.15, people: ['Dana Wolfe', 'Ada Park'], customers: [],
     topics: ['Q1 budget', 'hiring plan', 'roadmap themes', 'team offsite', 'operating plan'], kinds: ['draft', 'notes', 'review'],
     metrics: [['planned Q1 spend', (g) => `$${g.int(190, 240)}k`, '$220k']], issues: ['two goals with the same owner'], devices: ['the planning sheet'], cuts: ['a fourth goal'],
   },
   {
-    key: 'website', hub: 'website-refresh', dir: 'website', ph: 0.6, people: ['Chen Li', 'Hugo Varga', 'Tess Moreau'], customers: [],
+    key: 'website', hub: 'website-refresh', dir: 'website', ph: 0.15, people: ['Kit Lam'], customers: [],
     topics: ['homepage copy', 'navigation', 'pricing page design', 'docs site', 'page speed'], kinds: ['draft', 'notes', 'review', 'plan'],
     metrics: [['homepage load time on a phone', (g) => `${g.int(18, 61) / 10} seconds`, '2 seconds']], issues: ['a menu that covered the signup button on a phone'], devices: ['a phone', 'the staging site'], cuts: ['a blog redesign'],
   },
 ];
 const CL = Object.fromEntries(CLUSTERS.map((c) => [c.key, c]));
+// the workstreams next to each one: a note that links outside its own workstream mostly links to one of these
+const NEAR = { atlas: ['infra', 'website'], pricing: ['growth', 'success'], infra: ['atlas', 'security'], support: ['success', 'atlas'], growth: ['website', 'analytics'], security: ['infra'], hiring: ['planning'], success: ['support', 'cab'], analytics: ['growth', 'pricing'], fund: ['planning'], mobile: ['planning'], cab: ['success'], planning: ['hiring', 'fund'], website: ['growth', 'atlas'] };
+// notes every part of the company links to
+const BRIDGES = ['atlas-launch', 'team-directory'];
 
 const KIND_TITLE = {
   spec: (t) => `${cap(t)} spec`, notes: (t) => `${cap(t)} notes`, plan: (t) => `${cap(t)} plan`, tests: (t) => `${cap(t)} test plan`,
@@ -269,24 +278,25 @@ function meetingPlan(d) {
   const S = [];
   const add = (key, app, title, people, cluster, back, hour, file = title) => S.push({ key, app, title, file, people, cluster, back, hour });
   for (let k = 8; k <= 17; k += 1) add(`gada${k}`, 'quorum', 'Ada 1:1', ['Ada Park'], 'atlas', 7 * k, 10, 'Ada 1-1');
-  for (let k = 0; k < 15; k += 1) add(`gben${k}`, 'quorum', 'Ben 1:1', ['Ben Ortiz'], k % 3 ? 'atlas' : 'infra', d.wk(7 * k + 1), 15, 'Ben 1-1');
-  for (let k = 0; k < 8; k += 1) add(`gchen${k}`, 'quorum', 'Chen 1:1', ['Chen Li'], k % 2 ? 'growth' : 'pricing', d.wk(14 * k + 2), 16, 'Chen 1-1');
-  for (let k = 0; k < 12; k += 1) add(`gsup${k}`, 'granola', 'Support weekly', ['Fay Lund', 'Sam Ito'], 'support', d.wk(7 * k + 3), 11);
-  for (let k = 0; k < 12; k += 1) add(`geng${k}`, 'quorum', 'Engineering sync', ['Ada Park', 'Ben Ortiz', 'Hugo Varga', 'Wen Zhao'], k % 4 === 1 ? 'infra' : 'atlas', d.wk(7 * k + 2), 9);
-  for (let k = 0; k < 6; k += 1) add(`gdes${k}`, 'quorum', 'Design review', ['Hugo Varga', 'Ada Park', 'Chen Li'], k % 3 === 2 ? 'website' : 'atlas', d.wk(14 * k + 4), 14);
-  for (let k = 0; k < 9; k += 1) add(`ggrow${k}`, 'granola', 'Growth weekly', ['Chen Li', 'Tess Moreau', 'Lena Brook'], k % 3 === 2 ? 'analytics' : 'growth', d.wk(7 * k + 4), 13);
+  for (let k = 0; k < 15; k += 1) add(`gben${k}`, 'quorum', 'Ben 1:1', ['Ben Ortiz'], 'infra', d.wk(7 * k + 1), 15, 'Ben 1-1');
+  for (let k = 0; k < 8; k += 1) add(`gchen${k}`, 'quorum', 'Chen 1:1', ['Chen Li'], 'pricing', d.wk(14 * k + 2), 16, 'Chen 1-1');
+  for (let k = 0; k < 12; k += 1) add(`gsup${k}`, 'granola', 'Support weekly', ['Fay Lund', 'Omar Velez'], 'support', d.wk(7 * k + 3), 11);
+  for (let k = 0; k < 12; k += 1) add(`geng${k}`, 'quorum', 'Engineering sync', ['Ada Park', 'Hugo Varga'], 'atlas', d.wk(7 * k + 2), 9);
+  for (let k = 0; k < 6; k += 1) add(`gdes${k}`, 'quorum', 'Design review', ['Kit Lam'], 'website', d.wk(14 * k + 4), 14);
+  for (let k = 0; k < 9; k += 1) add(`ggrow${k}`, 'granola', 'Growth weekly', ['Tess Moreau'], 'growth', d.wk(7 * k + 4), 13);
+  for (let k = 0; k < 6; k += 1) add(`gmet${k}`, 'granola', 'Metrics review', ['Lena Brook'], 'analytics', d.wk(14 * k + 5), 10);
   const calls = [
     ['Corvid Labs intro', ['Abel Tran'], 'success', 96], ['Corvid Labs onboarding', ['Abel Tran', 'Sam Ito'], 'success', 61], ['Corvid Labs sync questions', ['Abel Tran', 'Ben Ortiz'], 'atlas', 33],
     ['Quillfield intro', ['Yara Benn'], 'success', 88], ['Quillfield onboarding', ['Yara Benn', 'Sam Ito'], 'success', 54], ['Quillfield feedback call', ['Yara Benn'], 'atlas', 19],
-    ['Saltmarsh Studio demo', ['Remy Fox'], 'growth', 26], ['Ironbark Freight discovery', ['Ivo Petrov'], 'success', 40], ['Ironbark security questions', ['Ivo Petrov', 'Theo Grant', 'Ada Park'], 'security', 23],
+    ['Saltmarsh Studio demo', ['Remy Fox'], 'growth', 26], ['Ironbark Freight discovery', ['Ivo Petrov'], 'success', 40], ['Ironbark security questions', ['Ivo Petrov', 'Theo Grant'], 'security', 23],
     ['Lumen Tutors intro', ['Cleo Vance'], 'pricing', 30], ['Copperline Legal onboarding', ['Hal Whitby', 'Sam Ito'], 'success', 47], ['Copperline retention questions', ['Hal Whitby', 'Ada Park'], 'security', 12],
     ['Bramble Foods check-in', ['Pia Lindqvist'], 'success', 37], ['Harbor and Pine check-in', ['Gus Brandt', 'Sam Ito'], 'success', 29],
   ];
   calls.forEach(([title, people, cluster, back], i) => add(`gcall${i}`, i % 2 ? 'granola' : 'quorum', title, people, cluster, d.wk(back), 13 + (i % 3)));
-  [['Security questionnaire review', ['Theo Grant', 'Ada Park'], 'security', 44], ['Security questionnaire review', ['Theo Grant', 'Ada Park'], 'security', 16], ['Access review', ['Wen Zhao', 'Ada Park'], 'security', 58]]
+  [['Security questionnaire review', ['Theo Grant'], 'security', 44], ['Security questionnaire review', ['Theo Grant'], 'security', 16], ['Access review', ['Theo Grant'], 'security', 58]]
     .forEach(([title, people, cluster, back], i) => add(`gsec${i}`, 'quorum', title, people, cluster, d.wk(back), 11));
   [['Backend candidate screen', 62], ['Backend candidate screen', 55], ['Backend take-home review', 41], ['Backend final round', 34], ['Hiring plan check-in', 75]]
-    .forEach(([title, back], i) => add(`ghire${i}`, 'quorum', title, i === 3 ? ['Dana Wolfe', 'Ada Park', 'Ben Ortiz'] : ['Dana Wolfe', 'Ada Park'], 'hiring', d.wk(back), 15));
+    .forEach(([title, back], i) => add(`ghire${i}`, 'quorum', title, i === 3 ? ['Dana Wolfe', 'Ines Duarte', 'Ben Ortiz'] : ['Dana Wolfe', 'Ines Duarte'], 'hiring', d.wk(back), 15));
   [['Investor update', 85, ['Owen Hart', 'Eli Moss']], ['Investor update', 113, ['Owen Hart', 'Nina Sato']], ['Board prep with Eli', 71, ['Eli Moss']], ['Data room review', 49, ['Nina Sato', 'Lena Brook']]]
     .forEach(([title, back, people], i) => add(`gfund${i}`, 'granola', title, people, 'fund', d.wk(back), 16));
   [['Mobile prototype demo', 104], ['Mobile capture wrap-up', 78]].forEach(([title, back], i) => add(`gmob${i}`, 'quorum', title, ['Rafi Osei', 'Ada Park'], 'mobile', d.wk(back), 12));
@@ -297,6 +307,7 @@ const PHANTOMS = ['Launch retro', 'Q2 planning', 'Support SLA v2', 'Billing migr
 
 // knowledge: area, the nouns its notes are about
 const KNOWLEDGE = {
+  security: ['password policies', 'phishing drills', 'access requests', 'backup restores', 'audit trails', 'incident drills', 'device encryption', 'two-factor setup', 'security training', 'vendor risk reviews'],
   engineering: ['code reviews', 'migration plans', 'flaky tests', 'deploy checklists', 'rollback plans', 'API versioning', 'error messages', 'logging levels', 'background jobs', 'cache invalidation', 'schema changes', 'dependency upgrades', 'load tests', 'performance budgets', 'pull request size', 'on-call handoffs', 'postmortems', 'technical debt lists', 'local development setup', 'test data', 'sync protocols', 'database backups', 'code ownership', 'release branches', 'monitoring dashboards', 'secrets handling', 'build times', 'naming conventions'],
   product: ['product briefs', 'problem statements', 'roadmap reviews', 'feature requests', 'beta programs', 'success metrics', 'scope cuts', 'user stories', 'prioritization', 'launch tiers', 'product principles', 'changelogs', 'opportunity sizing', 'experiment design', 'feedback loops', 'deprecations', 'settings pages', 'empty states', 'onboarding checklists', 'release planning', 'beta feedback', 'pricing pages', 'competitive analysis', 'jobs to be done', 'roadmap themes', 'customer advisory boards'],
   design: ['design reviews', 'interface copy', 'prototypes', 'usability tests', 'design tokens', 'icon sets', 'form layouts', 'error states', 'loading states', 'color contrast', 'type scale', 'spacing rules', 'handoff notes', 'user flows', 'journey maps', 'information architecture', 'design debt', 'motion guidelines', 'accessibility reviews', 'mobile layouts', 'dark themes', 'illustration style', 'design critiques', 'component naming'],
@@ -308,7 +319,7 @@ const KNOWLEDGE = {
   operations: ['weekly planning', 'quarterly goals', 'vendor reviews', 'tool audits', 'access lists', 'offboarding', 'file naming', 'document templates', 'calendar hygiene', 'internal surveys', 'office setup', 'team calendars', 'meeting rooms', 'travel booking', 'equipment lists', 'shared inboxes', 'password managers', 'purchase approvals'],
   data: ['metric definitions', 'dashboards', 'cohort tables', 'survey design', 'event naming', 'sample sizes', 'data quality checks', 'SQL style', 'retention curves', 'funnel analysis', 'test readouts', 'weekly reports', 'event schemas', 'chart choices', 'data dictionaries', 'outlier checks', 'query reviews', 'metric changes'],
 };
-const AREA_CLUSTER = { engineering: 'atlas', product: 'atlas', design: 'website', sales: 'pricing', support: 'support', finance: 'fund', people: 'hiring', writing: 'growth', operations: 'planning', data: 'analytics' };
+const AREA_CLUSTER = { security: 'security', engineering: 'infra', product: 'planning', design: 'website', sales: 'pricing', support: 'support', finance: 'fund', people: 'hiring', writing: 'growth', operations: 'planning', data: 'analytics' };
 const SOURCE_KINDS = ['Book', 'Article', 'Talk', 'Podcast', 'Essay', 'Newsletter'];
 const SOURCE_SUBJECTS = ['pricing for small teams', 'the first hundred customers', 'writing for busy readers', 'running remote teams', 'hiring the first engineers', 'shipping weekly', 'customer interviews', 'churn in the first year', 'calm companies', 'founder-led sales', 'onboarding that sticks', 'saying no to features', 'meeting culture', 'small launches', 'software for operations teams', 'measuring retention', 'building trust with buyers', 'sync engines', 'local-first software', 'search relevance', 'support as a product', 'the cost of meetings', 'written decision logs', 'budgeting at seed stage', 'small boards', 'design critique', 'plain product copy', 'on-call without burnout', 'security reviews for startups', 'annual contracts'];
 const SOURCE_FOR = ['', ' at seed stage', ' for small teams', ' in practice', ' for founders', ' after launch'];
@@ -559,8 +570,11 @@ export function buildBulk(now, f, files, meetings) {
     if (fresh(base)) add({ type: 'source', kind, k: s.split(/[:]| at | for | in | after /)[0], title: `${kind}: ${s}`, base, rel: `${K}/${base}.md`, cl: g.pick(CLUSTERS.slice(0, 9)), back: g.int(5, SPAN) });
   }
   // a list note for each of the two biggest existing hubs, as people keep them
-  add({ type: 'list', cl: CL.atlas, title: 'Atlas documents', base: 'atlas-documents', rel: `${P}/atlas/atlas-documents.md`, back: 3 });
-  add({ type: 'list', cl: CL.pricing, title: 'Pricing documents', base: 'pricing-documents', rel: `${P}/pricing/pricing-documents.md`, back: 9 });
+  // a list of documents for each workstream whose project note was written by hand, as people keep them
+  for (const [k, what] of [['atlas', 'the Atlas launch'], ['pricing', 'Pricing v2'], ['fund', 'the seed extension'], ['mobile', 'mobile capture'], ['cab', 'the advisory board'], ['planning', 'Q1 planning'], ['website', 'the website refresh']]) {
+    const base = `${CL[k].dir}-documents`;
+    add({ type: 'list', cl: CL[k], what, title: `${cap(CL[k].dir)} documents`, base, rel: `${P}/${CL[k].dir}/${base}.md`, back: g.int(2, 12) });
+  }
   add({ type: 'directory', cl: CL.planning, title: 'Team directory', base: 'team-directory', rel: `${f('company')}/team-directory.md`, back: 20 });
   for (const [base, title] of [['tools-we-use', 'Tools we use'], ['holiday-calendar', 'Holiday calendar'], ['expense-policy', 'Expense policy']]) add({ type: 'company', cl: CL.planning, title, base, rel: `${f('company')}/${base}.md`, back: g.int(30, SPAN) });
   const ARCHIVE = [['launch-plan-summer-draft', 'Launch plan (summer draft)', 'atlas'], ['beta-invite-email-v1', 'Beta invite email v1', 'growth'], ['pricing-survey-july', 'Pricing survey (July)', 'pricing'], ['hiring-plan-spring', 'Hiring plan (spring)', 'hiring'], ['website-copy-v1', 'Website copy v1', 'website'], ['offsite-agenda-june', 'Offsite agenda (June)', 'planning'], ['sync-service-design-v0', 'Sync service design v0', 'infra'], ['competitor-list-may', 'Competitor list (May)', 'pricing']];
@@ -585,22 +599,23 @@ export function buildBulk(now, f, files, meetings) {
   // who links where
   const byCluster = new Map();
   for (const n of docs) if (['doc', 'decision', 'meeting', 'hub'].includes(n.type)) (byCluster.get(n.cl.key) ?? byCluster.set(n.cl.key, []).get(n.cl.key)).push(n);
-  const knowledgeBases = docs.filter((n) => n.type === 'knowledge').map((n) => n.base);
-  const linkable = docs.filter((n) => !['inbox', 'daily'].includes(n.type)).map((n) => n.base);
+  // every note has a home workstream; most of its links stay there, the rest go to the company-wide notes, the shared
+  // leads, a workstream next door, or a note nobody wrote
+  const home = new Map();
+  for (const n of docs) if (!['inbox', 'daily'].includes(n.type)) (home.get(n.cl.key) ?? home.set(n.cl.key, []).get(n.cl.key)).push(n.base);
   const targets = (n, count) => {
     const cl = n.cl;
     const set = new Set();
     if (count && g.chance(cl.ph)) set.add(cl.hub);
     for (let i = 0; set.size < count && i < count * 6; i += 1) {
       const x = g.r();
-      const sib = byCluster.get(cl.key) ?? [];
       let b;
-      if (x < 0.045) b = slug(g.pick(cl.people));
-      else if (x < 0.43 && sib.length) b = g.pick(sib).base;
-      else if (x < 0.48 && cl.customers.length) b = g.pick(cl.customers);
-      else if (x < 0.66) b = g.pick(knowledgeBases);
-      else if (x < 0.75) b = g.pick(PHANTOMS);
-      else b = g.pick(linkable);
+      // the first links of a note are always to its own workstream, so a note with one or two links belongs there
+      if (set.size < 2 || (x >= 0.03 && x < 0.86)) b = g.pick(home.get(cl.key));
+      else if (x < 0.03) b = slug(g.pick(cl.people));
+      else if (x < 0.868) b = g.pick(BRIDGES);
+      else if (x < 0.905) b = g.pick(home.get(g.pick(NEAR[cl.key])));
+      else b = g.pick(PHANTOMS);
       if (b && b !== n.base) set.add(b);
     }
     return [...set].map(name);
@@ -645,13 +660,13 @@ export function buildBulk(now, f, files, meetings) {
       const mine = (byCluster.get(n.cl.key) ?? []).filter((x) => x !== n);
       const list = (type) => mine.filter((x) => x.type === type).map((x) => `- ${name(x.base)}`).join('\n');
       const status = says(FINDING, { ...c, t: g.pick(n.cl.topics) }, 3);
-      return `${fm({ type: 'project', status: 'active', owner: n.cl.owner, created: d.day(n.back), updated: d.day(g.int(1, 6)) })}# ${n.title}\n\n## Goal\n\n${n.cl.goal}\n\n## Status\n\n${bullets(status)}\n\n## Documents\n\n${list('doc')}\n\n## Decisions\n\n${list('decision') || '- None yet.'}\n\n## People\n\n${[...new Set(n.cl.people)].map((x) => name(slug(x))).join(' ')}\n\n## Related\n\n[[atlas-launch]] [[q1-planning]]\n`;
+      return `${fm({ type: 'project', status: 'active', owner: n.cl.owner, created: d.day(n.back), updated: d.day(g.int(1, 6)) })}# ${n.title}\n\n## Goal\n\n${n.cl.goal}\n\n## Status\n\n${bullets(status)}\n\n## Documents\n\n${list('doc')}\n\n## Decisions\n\n${list('decision') || '- None yet.'}\n\n## People\n\n${[...new Set(n.cl.people)].map((x) => name(slug(x))).join(' ')}\n\n## Related\n\n[[atlas-launch]]\n`;
     },
     list(n) {
-      const mine = docs.filter((x) => x.type === 'doc' && x.cl === n.cl);
+      const mine = docs.filter((x) => ['doc', 'decision', 'meeting'].includes(x.type) && x.cl === n.cl);
       const groups = new Map();
-      for (const x of mine) (groups.get(x.kind) ?? groups.set(x.kind, []).get(x.kind)).push(`- ${name(x.base)}`);
-      return `# ${n.title}\n\nEvery working document for ${n.cl.key === 'atlas' ? 'the Atlas launch' : 'Pricing v2'}, by kind. The project note is ${name(n.cl.hub)}.\n\n${[...groups].map(([k, l]) => `## ${cap(k)}\n\n${l.join('\n')}`).join('\n\n')}\n`;
+      for (const x of mine) (groups.get(x.kind ?? `${x.type}s`) ?? groups.set(x.kind ?? `${x.type}s`, []).get(x.kind ?? `${x.type}s`)).push(`- ${name(x.base)}`);
+      return `# ${n.title}\n\nEvery working document for ${n.what}, by kind. The project note is ${name(n.cl.hub)}.\n\n${[...groups].map(([k, l]) => `## ${cap(k)}\n\n${l.join('\n')}`).join('\n\n')}\n`;
     },
     doc(n) {
       const c = ctx(n, n.t);
@@ -758,7 +773,7 @@ export function buildBulk(now, f, files, meetings) {
       const recent = n.back <= 60;
       const onDay = [...meetings.filter((m) => m.date === n.base).map((m) => m.link), ...docs.filter((x) => x.type === 'meeting' && x.date === n.base).map((x) => name(x.base))];
       const parts = [`# ${n.base}`];
-      if (onDay.length && g.chance(recent ? 0.75 : 0.35)) parts.push(`## Meetings\n\n${bullets(onDay)}`);
+      if (onDay.length && g.chance(recent ? 0.5 : 0.2)) parts.push(`## Meetings\n\n${bullets(onDay)}`);
       parts.push(`## Notes\n\n${bullets([say(FINDING, c), ...Array.from({ length: g.int(1, recent ? 3 : 2) }, () => { const o = other(); return say(FINDING, { ...o, t: g.pick(o.cl.topics) }); })])}`);
       const times = Array.from({ length: g.int(3, 5) }, () => `${String(g.int(8, 17)).padStart(2, '0')}:${g.pick(['00', '15', '30', '45', '10', '50'])}`).sort();
       parts.push(`## Log\n\n${bullets(times.map((tm) => { const o = other(); return `${tm} ${say(LOG, { ...o, t: g.pick(o.cl.topics) })}`; }))}`);

@@ -15,7 +15,7 @@ import { SPAN, buildBulk } from './demoBulk.mjs';
 
 export const DEMO_NAME = 'Demo memory';
 // bump when the generated vault changes, so npm run dev:demo rebuilds a demo vault an older version wrote
-export const DEMO_VERSION = 3;
+export const DEMO_VERSION = 4;
 const ANSWERS = {
   template: 'founder',
   role: 'Founder of Acme Notes, a small team building a meeting notes app',
