@@ -11,7 +11,7 @@ let current = 'quorum';
 export const setLinkScheme = (scheme) => { current = scheme; };
 export const linkScheme = () => current;
 
-// the app itself, as it is: Back to Quorum on the page an account sign-in ends on (ee/account.js)
+// the app itself, as it is: Open Quorum on the page an account sign-in ends on (ee/account.js)
 export const appLink = (scheme = current) => `${scheme}://open`;
 export const isAppLink = (url, scheme = current) => String(url ?? '').toLowerCase().replace(/\/+$/, '') === `${scheme}://open`;
 
