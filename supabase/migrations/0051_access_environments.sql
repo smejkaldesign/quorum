@@ -13,6 +13,7 @@
 --   access_code_activate lets a signed-in account redeem a code issued to its email, without signing out
 --   account_access answers whether the caller may use an environment
 --   beta_installs records signed-in installs by account, Mac and environment; code_id is optional for those rows
+--   access_codes.development_machine_id holds a free code on one Mac in development, as redeemed_machine_id does in production
 --   the platform RPCs take and return the environment
 -- Every existing account gets production and every platform owner gets both, so nobody signed in today is turned away.
 
@@ -159,6 +160,11 @@ alter table public.beta_installs
   add constraint beta_installs_user_machine_environment unique (user_id, machine_id, environment),
   add constraint beta_installs_owner check (code_id is not null or user_id is not null);
 
+-- the open-source edition holds a free code on one Mac per environment. Production has redeemed_machine_id (0018);
+-- development gets its own column, written by the same conditional update (only while it is null), so two Macs racing
+-- for one code in development cannot both win
+alter table public.access_codes add column development_machine_id text;
+
 -- ---------------------------------------------------------------------------------------------------------------
 -- 6. The platform RPCs for the admin app. The issuing and approving functions take the environment last with a
 -- default, so the admin build that does not send it keeps working; the older overloads go so a named call stays
@@ -216,7 +222,9 @@ begin
   select * into c from public.access_codes a where a.id = platform_set_code_environment.code_id;
   if not found then raise exception 'That code no longer exists'; end if;
   if c.revoked_at is not null then raise exception 'That code was revoked; approve the request again'; end if;
-  if c.redeemed_at is null and exists (select 1 from public.access_codes a where a.email = c.email and a.id <> c.id and a.redeemed_at is null and a.revoked_at is null and a.environment = env) then
+  -- the same overlap rule as issuing, so two open codes of one email never cover the same environment
+  if c.redeemed_at is null and exists (select 1 from public.access_codes a where a.email = c.email and a.id <> c.id and a.redeemed_at is null and a.revoked_at is null
+                                         and public.access_environments_of(a.environment) && public.access_environments_of(env)) then
     raise exception 'This email already has an open code for that environment';
   end if;
   update public.access_codes a set environment = env where a.id = c.id;

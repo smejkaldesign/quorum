@@ -4,7 +4,7 @@
 --   docker exec -i supabase_db_quorum psql -U postgres -d postgres -v ON_ERROR_STOP=1 -f - < supabase/tests/access_environments.sql
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(42);
+select plan(50);
 
 create function pg_temp.as_user(u uuid) returns void language sql as $$
   select set_config('request.jwt.claims', json_build_object('sub', u::text, 'role', 'authenticated')::text, true), set_config('role', 'authenticated', true);
@@ -35,6 +35,7 @@ select ok(not has_function_privilege('anon', 'public.platform_account_environmen
 select ok(has_function_privilege('authenticated', 'public.account_access(text)', 'execute'), 'a signed-in account reads its access');
 select ok(has_function_privilege('authenticated', 'public.access_code_activate(text)', 'execute'), 'a signed-in account activates a code');
 select ok(not has_function_privilege('authenticated', 'public.account_grant_environments(uuid, text, public.ulid, uuid)', 'execute'), 'the grant helper stays internal');
+select ok(not has_function_privilege('authenticated', 'public.account_environment_list(uuid)', 'execute'), 'nobody reads another account''s environments through the list helper');
 select ok(not has_function_privilege('authenticated', 'public.platform_issue_access_code(text, text, integer, text, text)', 'execute'), 'issuing stays internal as in 0043');
 select ok(not has_table_privilege('authenticated', 'public.account_environments', 'select'), 'no one reads the table directly');
 
@@ -96,6 +97,9 @@ select is((pg_temp.access('production') ->> 'active')::boolean, true, 'a revoked
 -- 7. the platform RPCs (no passkey registered, so the owner's session passes is_platform_owner)
 select pg_temp.as_user('00000000-0000-4000-8000-0000000000f1');
 select throws_like($$ select public.platform_grant_environment('00000000-0000-4000-8000-0000000000f1', 'development') $$, '%Only the platform owner%', 'only the owner grants');
+select throws_like($$ select public.platform_revoke_environment('00000000-0000-4000-8000-0000000000f1', 'production') $$, '%Only the platform owner%', 'only the owner revokes');
+select throws_like($$ select public.platform_set_code_environment('01AE0000000000000000000000', 'both') $$, '%Only the platform owner%', 'only the owner changes a code');
+select throws_like($$ select * from public.platform_account_environments() $$, '%Only the platform owner%', 'only the owner lists environments');
 select pg_temp.as_user('00000000-0000-4000-8000-0000000000f0');
 select is(public.platform_grant_environment('00000000-0000-4000-8000-0000000000f1', 'development') -> 'environments', '["development", "production"]'::jsonb, 'the owner grants development');
 select is(public.platform_revoke_environment('00000000-0000-4000-8000-0000000000f1', 'production') -> 'environments', '["development"]'::jsonb, 'the owner revokes production');
@@ -104,9 +108,18 @@ select pg_temp.as_definer_for('00000000-0000-4000-8000-0000000000f0');
 select is(public.platform_issue_access_code('late-env@example.com', null, 30, 'free', 'development') ->> 'environment', 'development', 'a code is issued for development');
 select is((public.platform_issue_access_code('late-env@example.com') ->> 'environment'), 'production', 'the default is production, and an open development code stays open beside it');
 select is((select count(*)::int from public.access_codes where email = 'late-env@example.com' and revoked_at is null), 2, 'one open code per environment');
+select throws_like($$ select public.platform_set_code_environment((select id from public.access_codes where email = 'late-env@example.com' and environment = 'development' and revoked_at is null), 'both') $$, '%already has an open code%', 'widening an open code onto another open code''s environment is refused, as issuing would revoke it');
 select is(public.platform_set_code_environment((select id from public.access_codes where code = 'BTHENVA2'), 'production') ->> 'added', '0', 'narrowing a redeemed code takes nothing away');
 select is(pg_temp.live('00000000-0000-4000-8000-0000000000f3'), array['development', 'production'], 'the account keeps both');
 select is((select count(*)::int from public.platform_audit where action in ('grant_environment', 'revoke_environment', 'set_code_environment', 'issue_access_code') and actor = '00000000-0000-4000-8000-0000000000f0'), 5, 'each change writes the audit');
+
+-- 8. with a passkey registered, the owner's plain session is refused until it presents a passkey session (0017)
+select pg_temp.as_postgres();
+insert into public.platform_passkeys (user_id, credential_id, public_key) values ('00000000-0000-4000-8000-0000000000f0', 'env-test-credential', 'env-test-key');
+select pg_temp.as_user('00000000-0000-4000-8000-0000000000f0');
+select throws_like($$ select * from public.platform_account_environments() $$, '%Only the platform owner%', 'a passkey owner without a passkey session cannot list environments');
+select throws_like($$ select public.platform_grant_environment('00000000-0000-4000-8000-0000000000f1', 'production') $$, '%Only the platform owner%', 'nor grant one');
+select is((pg_temp.access('development') ->> 'active')::boolean, true, 'the app''s own access check still admits the owner, with no passkey session');
 
 select pg_temp.as_postgres();
 select * from finish();
