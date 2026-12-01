@@ -4,6 +4,7 @@ import { Row, Toggle, useMenu } from '../../src/controls';
 import { IconBuilding, IconMore, IconPower, IconReset, IconTrash, ProviderMark } from '../../src/icons';
 import { accountApi } from './accountMock';
 import { PhraseConfirm, useDataResetInfo } from '../../src/DeleteData';
+import mark from '../../assets/quorum-mark.png';
 
 const api = accountApi();
 
@@ -82,7 +83,23 @@ export function AccountSlot({ fallback = null }: { fallback?: ReactNode }) {
   return account ? <AccountCard account={account} /> : <>{fallback}</>;
 }
 
-function SignIn() {
+// the first screen of the Cloud edition while the beta gate stands (app/beta.js): sign in before anything else. The
+// account's access to this copy's environment is checked next; App.tsx follows the account event and moves on
+export function FirstSignIn() {
+  return (
+    <div className="onb">
+      <div className="onb-card">
+        <section className="onb-step">
+          <img className="onb-mark" src={mark} alt="" />
+          <h1>Sign in to Quorum</h1>
+          <SignIn first />
+        </section>
+      </div>
+    </div>
+  );
+}
+
+function SignIn({ first = false }: { first?: boolean }) {
   const [email, setEmail] = useState('');
   const [sent, setSent] = useState(false);
   const [code, setCode] = useState('');
@@ -126,7 +143,7 @@ function SignIn() {
   const ok = EMAIL.test(email.trim());
   return (
     <div className="set-card form acct">
-      <p className="acct-copy">Sign in to sync notes and meetings and to share a workspace with your team. Everything keeps working on this Mac without it.</p>
+      <p className="acct-copy">{first ? 'Quorum is in early beta. Sign in with your email or Google; a new email asks for the access code you were given.' : 'Sign in to sync notes and meetings and to share a workspace with your team. Everything keeps working on this Mac without it.'}</p>
       {!sent ? (
         <>
           <div className="set-line acct-google">

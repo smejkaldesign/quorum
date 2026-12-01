@@ -22,6 +22,7 @@ const CloudSyncGrants = __QUORUM_EDITION__ === 'cloud' ? lazy(() => import('../e
 const CloudKnowledgeTab = __QUORUM_EDITION__ === 'cloud' ? lazy(() => import('../ee/src/KnowledgeTab').then((m) => ({ default: m.KnowledgeTab }))) : null;
 const CloudDeleteAccount = __QUORUM_EDITION__ === 'cloud' ? lazy(() => import('../ee/src/AccountDelete').then((m) => ({ default: m.DeleteAccountZone }))) : null;
 const CloudDeleteOrg = __QUORUM_EDITION__ === 'cloud' ? lazy(() => import('../ee/src/AccountDelete').then((m) => ({ default: m.DeleteOrgCard }))) : null;
+const CloudFirstSignIn = __QUORUM_EDITION__ === 'cloud' ? lazy(() => import('../ee/src/Account').then((m) => ({ default: m.FirstSignIn }))) : null;
 
 // whether this build can reach a hosted account at runtime: the cloud edition without QUORUM_SUPABASE_URL and the anon key
 // reports configured: false from account-status. Local is always false; null while the cloud answer is on its way
@@ -85,6 +86,14 @@ export function DeleteOrgArea() {
   const hosted = useHostedAccounts();
   if (!CloudDeleteOrg || !hosted) return null;
   return <Suspense fallback={null}><CloudDeleteOrg /></Suspense>;
+}
+
+// the beta gate's first screen in the Cloud edition: sign in (app/beta.js). The Local edition never asks for it
+export function GateSignIn() {
+  const hosted = useHostedAccounts();
+  if (!CloudFirstSignIn || hosted === null) return null;
+  if (!hosted) return <div className="onb"><div className="onb-card"><section className="onb-step">{NOT_SET_UP}</section></div></div>;
+  return <Suspense fallback={null}><CloudFirstSignIn /></Suspense>;
 }
 
 // Settings › Admin › Billing: the plan, seats, hours, the card and the upgrade; the Local edition has nothing to bill

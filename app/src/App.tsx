@@ -1,7 +1,7 @@
 import { useComposerFocus } from './ChatStack';
 import { BackButton } from './BackButton';
 import { Component, Suspense, lazy, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { NoteLinkTarget, AccountState, Brain, HelperEvent, MeetingMeta, Notes, NotesDraft, Settings, Source, SpeakersEvent, SummaryEvent, UpdateState, WhoAsk } from './quorum';
+import type { NoteLinkTarget, AccountState, BetaState, Brain, HelperEvent, MeetingMeta, Notes, NotesDraft, Settings, Source, SpeakersEvent, SummaryEvent, UpdateState, WhoAsk } from './quorum';
 import { Markdown } from './Markdown';
 import { readSession, useSession } from './session';
 import { requestHomePage, shownHomePage, shownMemoryNote, useNavHistory, type Place } from './navHistory';
@@ -13,7 +13,7 @@ const NoteView = lazy(() => import('./NoteView').then((m) => ({ default: m.NoteV
 const Onboarding = lazy(() => import('./Onboarding').then((m) => ({ default: m.Onboarding })));
 const KnowledgeView = lazy(() => import('./KnowledgeView').then((m) => ({ default: m.KnowledgeView })));
 const SettingsView = lazy(() => import('./SettingsView').then((m) => ({ default: m.SettingsView })));
-import { AccountArea, EDITION, isCloud, KnowledgeTabArea } from './edition';
+import { AccountArea, EDITION, GateSignIn, isCloud, KnowledgeTabArea } from './edition';
 import { MAIN_TAB_LABEL, keepTab, mainTabs, showsKnowledge, type MainTab } from './mainTabs';
 import markProd from '../assets/quorum-mark.png';
 import markDev from '../assets/quorum-mark-dev.png';
@@ -284,9 +284,23 @@ export function App() {
   // a fresh install shows the wizard until onboarding-done; null until the main process answers
   const [firstRun, setFirstRun] = useState<boolean | null>(null);
   useEffect(() => { window.quorum.onboardingStatus().then((s) => setFirstRun(s.firstRun)).catch(() => setFirstRun(false)); }, []);
-  // the beta gate comes before everything, wizard included, until an access code was accepted (beta.js)
-  const [gated, setGated] = useState<boolean | null>(null);
-  useEffect(() => { Promise.resolve(window.quorum.betaStatus?.()).then((s) => setGated(s?.gate === true)).catch(() => setGated(false)); }, []);
+  // the beta gate comes before everything, wizard included (beta.js). null while the first answer is on its way, false
+  // when there is no gate to show. In Cloud it is read again on every account event, so a sign-in, a sign-out or a
+  // switch of account moves the screen on at once; the newest answer wins
+  const [beta, setBeta] = useState<BetaState | false | null>(null);
+  useEffect(() => {
+    let live = true;
+    let asked = 0;
+    const read = () => {
+      const n = ++asked;
+      Promise.resolve(window.quorum.betaStatus?.()).then((s) => { if (live && n === asked) setBeta(s?.gate === true ? s : false); }).catch(() => { if (live && n === asked) setBeta(false); });
+    };
+    read();
+    // account events also carry sync progress; only a change of who is signed in asks again
+    let who: string | null = null;
+    const off = isCloud ? window.quorum.onAccount((a) => { const k = a.signedIn ? `in:${a.email ?? ''}` : 'out'; if (k !== who) { who = k; read(); } }) : undefined;
+    return () => { live = false; off?.(); };
+  }, []);
   const [settingsPage, setSettingsPage] = useState<({ page: SettingsPageId; n: number } & ConnectorsTarget) | null>(null);
   const openSettings = (page: SettingsPageId, target: ConnectorsTarget = {}) => { nav.mark(); setSettingsPage({ page, ...target, n: Date.now() }); setView('settings'); };
   // the composer sits in three views, so its "Choose a model source" button asks for Settings through a window event
@@ -589,8 +603,9 @@ export function App() {
   const lastUserIdx = msgs.findLastIndex((x) => x.kind === 'user');
 
   // nothing renders until the main process says whether this is a first run, so the wizard never flashes in or out
-  if (firstRun === null || gated === null) return <div className="panel" />;
-  if (gated) return <div className="panel"><BetaGate onDone={() => setGated(false)} /></div>;
+  if (firstRun === null || beta === null) return <div className="panel" />;
+  // Cloud: sign in first; an account without access to this environment then sees the code screen, still signed in
+  if (beta) return <div className="panel">{beta.signIn ? <GateSignIn /> : <BetaGate status={beta} onDone={(next) => setBeta(next?.gate === true ? next : false)} />}</div>;
   if (firstRun) {
     return <div className="panel"><OnboardingShell brain={brain} onBrain={setBrain} onDone={() => setFirstRun(false)} /></div>;
   }
