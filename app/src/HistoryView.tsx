@@ -218,12 +218,12 @@ export function HistoryView({ brain, focusAsk, onAsk, onOpenChat, onFiltered, on
       <div key={r.key} className="hist-item">
       <div className="hist-row" role="button" tabIndex={0} onClick={r.open} onKeyDown={(e) => { if (e.key === 'Enter') r.open(); }}>
         {r.avatar === 'chat' ? <span className="avatar-sq chat"><IconQuorum /></span>
-          : m?.calendar && ev ? <span className="avatar-sq app"><AppLogo {...CALENDAR_APP[m.calendar]} /></span>
+          : m?.calendar && CALENDAR_APP[m.calendar] && ev ? <span className="avatar-sq app"><AppLogo {...CALENDAR_APP[m.calendar]} /></span>
           : <span className="avatar-sq note" aria-label={m?.written ? 'Written note' : 'Transcribed note'}>{m?.written ? <IconQuill width={20} height={20} /> : <IconMic width={20} height={20} />}</span>}
         <span className="hist-text"><strong>{r.title}</strong>
           {m ? <RowDetails who={m.kind === 'note' && !ev ? 'Note' : peopleText(ev, m.people)}
               onCalendar={ev && (ev.item || ev.link) ? () => window.quorum.calendarOpen({ ...ev, id: ev.id ?? '', title: m.title, end: ev.start } as CalendarEvent) : null}
-              calendarName={m.calendar ? CALENDAR_APP[m.calendar].name : undefined}
+              calendarName={m.calendar ? CALENDAR_APP[m.calendar]?.name : undefined}
               platform={m.platform} meetingUrl={m.meetingUrl} source={m.source} sourceUrl={m.url}
               />
             : <span className="hist-sub"><span className="hist-sub-text">{r.sub}</span></span>}

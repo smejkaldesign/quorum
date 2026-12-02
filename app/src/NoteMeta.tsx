@@ -105,7 +105,7 @@ export function NoteMeta({ meta, onSetDate, children }: { meta: NoteMetaInfo; on
         : <span className="meta-pill meta-missing" data-tip="This note has no date in its details"><IconCalendar width={16} height={16} />Date missing</span>}
       {/* a source logo shows only for a note tied to a connector; Quorum's own notes show none */}
       {meta.source && meta.source !== 'quorum' && meta.source !== 'quorum-dev' && <AppIcon {...sourceApp(meta.source)} onOpen={meta.sourceUrl ? () => window.quorum.openExternal(meta.sourceUrl!) : null} />}
-      {meta.calendar && ev && <AppIcon {...CALENDAR_APP[meta.calendar]}
+      {meta.calendar && CALENDAR_APP[meta.calendar] && ev && <AppIcon {...CALENDAR_APP[meta.calendar]}
         onOpen={ev.item || ev.link ? () => window.quorum.calendarOpen({ ...ev, id: ev.id ?? '', title: meta.title ?? '', end: ev.start } as CalendarEvent) : null} />}
       {meta.platform && <AppIcon id={PLATFORM_APP[meta.platform].id} name={PLATFORM_APP[meta.platform].name} onOpen={meta.meetingUrl ? () => window.quorum.openExternal(meta.meetingUrl!) : null} />}
       <PeoplePill people={meta.people ?? []} />

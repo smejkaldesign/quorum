@@ -151,9 +151,9 @@ export function UpNext({ hidden = false, inline = false, floating = false, chats
             return (
               <div key={e.id} className="hist-item">
                 <div className={`hist-row up-row ${menu ? 'menu-open' : ''}`} role="button" tabIndex={0} onClick={() => openEvent(e)} onKeyDown={(ev) => { if (ev.key === 'Enter') openEvent(e); }}>
-                  {e.calendar ? <span className="avatar-sq app"><AppLogo {...CALENDAR_APP[e.calendar]} /></span> : <span className="avatar-sq cal"><IconCalendar width={18} height={18} /></span>}
+                  {e.calendar && CALENDAR_APP[e.calendar] ? <span className="avatar-sq app"><AppLogo {...CALENDAR_APP[e.calendar]} /></span> : <span className="avatar-sq cal"><IconCalendar width={18} height={18} /></span>}
                   <span className="hist-text"><strong>{e.title}</strong>
-                    <RowDetails who={peopleText(e)} onCalendar={e.item || e.link ? () => window.quorum.calendarOpen(e) : null} calendarName={e.calendar ? CALENDAR_APP[e.calendar].name : undefined}
+                    <RowDetails who={peopleText(e)} onCalendar={e.item || e.link ? () => window.quorum.calendarOpen(e) : null} calendarName={e.calendar ? CALENDAR_APP[e.calendar]?.name : undefined}
                       platform={e.platform} meetingUrl={e.join}
                       after={chats?.get(e.id)?.length ? <EventChatsLink n={chats.get(e.id)!.length} onOpen={() => openEvent({ ...e, openChat: true })} /> : null} />
                   </span>
