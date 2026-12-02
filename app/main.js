@@ -4488,6 +4488,9 @@ async function runOp(item, o, { step, keep, written, vault }) {
     vindex.sync();
     return;
   }
+  // memory setup: the ops its rules add (memorySetup.js), which check their own notes; a topic summary writes a note
+  // that is not there yet, so it goes there before the check that the note still exists
+  if (item.kind === 'finding' && SETUP_OPS.has(o.op)) { await runSetupOp(item, o, { step, keep, vault, written }, { vindex, trash: (p) => shell.trashItem(p) }); return; }
   const abs = vaultPath(vault, o.rel);
   if (!abs && o.op !== 'create') throw new Error(`“${o.rel}” is no longer in the vault`);
   if (!written.has(o.rel) && item.hashes && o.rel in item.hashes) {
@@ -4500,8 +4503,6 @@ async function runOp(item, o, { step, keep, written, vault }) {
     const now = readVault(vault, o.rel);
     if ((now == null ? null : sha(now)) !== o.expect) throw new Error(`“${o.rel}” changed after Quorum planned this batch, so Quorum did not write. Review the plan again`);
   }
-  // memory setup: the ops its rules add (memorySetup.js)
-  if (item.kind === 'finding' && SETUP_OPS.has(o.op)) { await runSetupOp(item, o, { step, keep, vault, written }, { vindex, trash: (p) => shell.trashItem(p) }); return; }
   const past = item.kind === 'pastfix';
   if (o.op === 'restore') {
     await step(past ? `Putting back ${o.rel} as it read before the earlier fix` : item.relinkTo ? `Pointing the links to ${item.target} in ${o.rel} at ${item.relinkTo}` : `Writing ${o.rel} as the agent drafted it`);

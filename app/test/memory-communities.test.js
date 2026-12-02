@@ -499,3 +499,13 @@ describe('topics: lasting ids, races, retries and the worker fallback', () => {
     expect(workerPath(inAsar)).toBe(path.join(root, 'app.asar.unpacked', 'graph', 'communityWorker.js'));
   });
 });
+
+describe('the summary step in a fix run', () => {
+  it('reaches the summary step before the check that the note still exists, so a new summary can be written', () => {
+    const main = readFileSync(new URL('../main.js', import.meta.url), 'utf8');
+    const setup = main.indexOf("if (item.kind === 'finding' && SETUP_OPS.has(o.op))");
+    const gone = main.indexOf("if (!abs && o.op !== 'create') throw new Error(`“${o.rel}” is no longer in the vault`)");
+    expect(setup).toBeGreaterThan(0);
+    expect(gone).toBeGreaterThan(setup);
+  });
+});

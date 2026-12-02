@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { nextMenuIndex, updateBadge } from '../src/headerItems.ts';
 import { UP_NEXT_SHOWN, dayLabel, upNextRows } from '../src/upNextList.ts';
@@ -103,5 +104,21 @@ describe('the shared connected check', () => {
     expect(isConnected(CONNECTOR_BY_ID.gemini, {})).toBe(false);
     expect(isConnected(CONNECTOR_BY_ID.zoom, { providers: [{ id: 'zoom', enabled: true, installed: true, access: null }] })).toBe(true);
     expect(isConnected(CONNECTOR_BY_ID.slack, {})).toBe(false);
+  });
+});
+
+describe('Home Up next', () => {
+  it('shows three calls before Show all, and Show all says how many there are', () => {
+    const tsx = readFileSync(new URL('../src/UpNext.tsx', import.meta.url), 'utf8');
+    expect(tsx).not.toMatch(/dayEvents\.slice\(0, 1\)/);
+    expect(tsx).toMatch(/upNextRows<CalendarEvent>\(dayEvents, moreOpen\)/);
+    expect(tsx).toMatch(/`Show all \(\$\{dayEvents\.length\}\)`/);
+  });
+});
+
+describe('a finished run banner', () => {
+  it('keeps its bottom padding when a closed steps fold follows its line', () => {
+    const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
+    expect(css).toMatch(/\.run-banner:not\(\.live\) > \.run-head:is\(:last-child, :has\(\+ \.fold-anim\)\) \{ padding-bottom: 14px; \}/);
   });
 });
