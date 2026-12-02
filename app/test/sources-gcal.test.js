@@ -144,6 +144,22 @@ describe('createGoogleCalendar', () => {
     expect(r.error).toMatch(/Invalid Credentials|Connect Google Calendar again/);
     expect(g.status().error).toBe(r.error);
   });
+  it('asks Google once a minute after a failed read and logs the error once', async () => {
+    let state = { connected: true, account: 'maya@example.com', calendars: 1, lastSyncAt: null };
+    const tokens = store();
+    await tokens.set('google-calendar', { accessToken: 'bad', refreshToken: null });
+    let calls = 0;
+    const logged = [];
+    const fetchImpl = async () => { calls += 1; return json({ error: { message: 'Invalid Credentials' } }, 401); };
+    const g = createGoogleCalendar({ tokens, client, open: async () => {}, state: () => state, save: (s) => { state = s; }, fetchImpl, log: (...a) => logged.push(a) });
+    await g.events(1);
+    const after = calls;
+    for (let i = 0; i < 5; i++) expect((await g.events(1)).connected).toBe(true);
+    expect(calls).toBe(after);
+    await g.events(1, { fresh: true });
+    expect(calls).toBeGreaterThan(after);
+    expect(logged).toHaveLength(1);
+  });
   it('revokes the Google grant on disconnect only when asked to', async () => {
     const tokens = store();
     const revoked = [];

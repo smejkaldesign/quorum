@@ -212,8 +212,11 @@ export function createGoogleCalendar({ tokens, client, open, log = () => {}, fet
         if (next.calendars !== s.calendars || next.account !== s.account || !s.connected) save({ ...s, ...next, lastSyncAt });
         return { connected: true, events: r.events };
       } catch (err) {
+        // a failed read waits out the same minute as a good one, so Home and the guard asking again do not each send
+        // Google another request; the log names an error once, until it changes or a read succeeds
+        cache = { ...cache, at: Date.now(), days: Math.max(cache.days, days) };
+        if (err.message !== lastError) log('google calendar read failed', err.message);
         lastError = err.message;
-        log('google calendar read failed', err.message);
         // a refused token leaves the account connected in name only; the status says so and Connect again fixes it
         return { connected: true, events: cache.events, error: err.message };
       }
