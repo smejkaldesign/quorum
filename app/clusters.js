@@ -1,11 +1,15 @@
 // Colors for the graph without anyone configuring groups: notes that link among themselves form a cluster, and each
-// cluster gets one color. Label propagation over the links finds the clusters; hubs (an index that links to everything)
+// cluster gets one color. Louvain over the links (graph/communities.js) finds the clusters; hubs (an index that links to everything)
 // sit out, since a node adjacent to the whole vault would pull it into one cluster. A cluster's color comes from the
 // names of its established notes, so the same part of a vault keeps its color as notes are added around it.
+import { louvain } from './graph/communities.js';
+
 export const PALETTE = ['#5ea9ff', '#ff8a5b', '#7ddc8f', '#f5c84c', '#c79bff', '#ff6f9c', '#4fd1c5', '#a3e635', '#ffb86b', '#8ad0ff', '#f2a2e8', '#9be7a6'];
 export const HUB = '#8ec5ff';
 const MIN_CLUSTER = 3;
-const ROUNDS = 24;
+// below 1 so a small, loosely chained group stays one color instead of splitting; 0.7 keeps real vaults at a dozen or so
+// large clusters with none over about a quarter of the colored notes
+const RESOLUTION = 0.7;
 
 const hash = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
 
@@ -19,8 +23,7 @@ export const HUB_CLUSTER = -2;
 export function clusterAssign(ids, links, skip = () => false) {
   const n = ids.length;
   const deg = new Array(n).fill(0);
-  const adj = Array.from({ length: n }, () => []);
-  for (const [a, b] of links) { deg[a]++; deg[b]++; adj[a].push(b); adj[b].push(a); }
+  for (const [a, b] of links) { deg[a]++; deg[b]++; }
   const live = [...deg.keys()].filter((i) => deg[i] > 0 && !skip(i));
   if (!live.length) return { colors: new Array(n).fill(null), cluster: new Array(n).fill(-1) };
   // a hub links to a large share of the graph; the index of a vault does, a project note does not
@@ -30,24 +33,26 @@ export function clusterAssign(ids, links, skip = () => false) {
   const hub = new Array(n).fill(false);
   for (const i of live) hub[i] = isHub(i);
 
-  const label = [...Array(n).keys()];
-  for (let round = 0; round < ROUNDS; round++) {
-    let moved = 0;
-    for (const i of live) {
-      if (hub[i]) continue;
-      const votes = new Map();
-      for (const j of adj[i]) if (!hub[j] && !skip(j)) votes.set(label[j], (votes.get(label[j]) ?? 0) + 1);
-      if (!votes.size) continue;
-      let best = label[i], bestN = -1;
-      for (const [l, c] of votes) if (c > bestN || (c === bestN && l < best)) { best = l; bestN = c; }
-      if (best !== label[i]) { label[i] = best; moved++; }
-    }
-    if (!moved) break;
+  // Louvain visits nodes in order, so it gets them sorted by id: the same vault gives the same clusters whatever order
+  // the files were read in
+  const order = live.filter((i) => !hub[i]).sort((a, b) => (ids[a] < ids[b] ? -1 : ids[a] > ids[b] ? 1 : 0));
+  const pos = new Map(order.map((i, p) => [i, p]));
+  const seen = new Set();
+  const pairs = [];
+  for (const [a, b] of links) {
+    let x = pos.get(a), y = pos.get(b);
+    if (x === undefined || y === undefined || x === y) continue;
+    if (x > y) [x, y] = [y, x];
+    const key = x * order.length + y;
+    if (!seen.has(key)) { seen.add(key); pairs.push([x, y, 1]); }
   }
+  pairs.sort((p, q) => p[0] - q[0] || p[1] - q[1]);
+  const { membership } = louvain(order.length, pairs, RESOLUTION);
 
   const members = new Map();
-  for (const i of live) if (!hub[i]) (members.get(label[i]) ?? members.set(label[i], []).get(label[i])).push(i);
-  const clusters = [...members.values()].filter((m) => m.length >= MIN_CLUSTER).sort((a, b) => b.length - a.length);
+  for (const [p, i] of order.entries()) (members.get(membership[p]) ?? members.set(membership[p], []).get(membership[p])).push(i);
+  // members are in id order, so m[0] is the smallest id and breaks ties between clusters of one size
+  const clusters = [...members.values()].filter((m) => m.length >= MIN_CLUSTER).sort((a, b) => b.length - a.length || (ids[a[0]] < ids[b[0]] ? -1 : 1));
   const used = new Set();
   const colors = new Array(n).fill(null);
   const cluster = new Array(n).fill(-1);

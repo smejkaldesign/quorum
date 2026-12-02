@@ -42,6 +42,39 @@ describe('cluster colors', () => {
     const c = clusterColors(['x.md', 'y.md', '?ghost'], [[0, 1], [1, 2], [0, 2]], (i) => i === 2);
     expect(c[2]).toBeNull();
   });
+
+  // six project groups that eight shared people link into, the way a team's leads appear across every project. The
+  // people link to 24 notes each, too few to sit out as hubs, so they tie the groups together
+  function team(people = 8) {
+    const ids = [], links = [];
+    for (let g = 0; g < 6; g++) {
+      const start = ids.length;
+      for (let i = 0; i < 12; i++) ids.push(`p${g}/note-${i}.md`);
+      for (let i = 0; i < 12; i++) for (let j = i + 1; j < 12; j++) if (j - i <= 3) links.push([start + i, start + j]);
+    }
+    for (let p = 0; p < people; p++) {
+      const at = ids.push(`people/lead-${p}.md`) - 1;
+      for (let g = 0; g < 6; g++) for (let i = 0; i < 4; i++) links.push([at, g * 12 + ((p * 4 + i) % 12)]);
+    }
+    return { ids, links };
+  }
+
+  it('keeps project groups apart when shared people link into all of them', () => {
+    const { ids, links } = team();
+    const c = clusterColors(ids, links);
+    const groupColor = [0, 1, 2, 3, 4, 5].map((g) => new Set(c.slice(g * 12, g * 12 + 12)));
+    expect(new Set(groupColor.map((s) => [...s][0])).size).toBeGreaterThanOrEqual(5);
+    for (const s of groupColor) expect(s.size).toBe(1);
+  });
+
+  it('gives each note the same color whatever order the notes and links come in', () => {
+    const { ids, links } = team(3);
+    const c = clusterColors(ids, links);
+    const order = ids.map((_, i) => i).reverse();
+    const at = new Map(order.map((old, i) => [old, i]));
+    const shuffled = clusterColors(order.map((i) => ids[i]), links.map(([a, b]) => [at.get(b), at.get(a)]).reverse());
+    ids.forEach((_, i) => expect(shuffled[at.get(i)]).toBe(c[i]));
+  });
 });
 
 describe('cluster names', () => {
