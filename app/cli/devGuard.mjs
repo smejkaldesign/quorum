@@ -2,7 +2,7 @@
 // memory folder, notes folder and meetings folder, from its own settings.json) the development copy neither opens nor
 // writes, so tests run on demo data (npm run dev:demo) and never touch real notes. QUORUM_DEV_REAL_VAULT=1 lifts it for
 // the rare check that needs a real folder.
-import { readFileSync, realpathSync } from 'node:fs';
+import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 
@@ -38,6 +38,23 @@ export function overlaps(a, b) {
 export function devBlocked(folder, { development, env = process.env, home = homedir() } = {}) {
   if (!development || !folder || env.QUORUM_DEV_REAL_VAULT === '1') return null;
   return installedFolders({ home }).find((t) => overlaps(folder, t)) ?? null;
+}
+
+// devBlocked for a caller that asks often (the app asks on every read of its memory folder): each folder's answer is
+// kept until the installed app's settings.json changes, so a check costs one stat instead of a read and a walk up
+// every folder in it
+export function devGuard({ development, env = process.env, home = homedir() } = {}) {
+  const file = installedSettingsFile(home);
+  const known = new Map();
+  let stamp = null;
+  return (folder) => {
+    if (!development || !folder || env.QUORUM_DEV_REAL_VAULT === '1') return null;
+    const st = statSync(file, { throwIfNoEntry: false });
+    const now = st ? `${st.mtimeMs}:${st.size}` : '';
+    if (now !== stamp) { known.clear(); stamp = now; }
+    if (!known.has(folder)) known.set(folder, devBlocked(folder, { development, env, home }));
+    return known.get(folder);
+  };
 }
 
 export const devBlockedText = (taken) => `The installed Quorum uses ${taken}, so the development copy leaves it alone. Use the demo vault (npm run dev:demo) or another folder.`;
