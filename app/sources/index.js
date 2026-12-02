@@ -43,7 +43,7 @@ export function scanExisting(root) {
   return ids;
 }
 
-export function createSources({ settings, saveSettings, toUI = () => {}, log = () => {}, meetingsDir, openExternal, openFresh = null, afterWrite = () => {}, onNoteWrite = () => {}, linkNote = (text) => text, keepKeys = (_prev, next) => next, store = createTokenStore(), version = '0', agentRuntime = null, detect = detectRunners }) {
+export function createSources({ settings, saveSettings, toUI = () => {}, log = () => {}, meetingsDir, openExternal, openFresh = null, afterWrite = () => {}, onNoteWrite = () => {}, linkNote = (text) => text, keepKeys = (_prev, next) => next, store = createTokenStore(), version = '0', agentRuntime = null, detect = detectRunners, recentCalls = async () => [], now = () => Date.now(), importer = runImport }) {
   const conf = () => (settings.sources ??= {});
   const stateOf = (id) => (conf()[id] ??= { method: BY_ID[id]?.recommended ?? 'connect', connected: false, syncNotes: true, syncTranscripts: false, lastSyncAt: null, imported: 0 });
   const jobs = createJobs({ emit: (job) => toUI('source-job', job) });
@@ -100,9 +100,11 @@ export function createSources({ settings, saveSettings, toUI = () => {}, log = (
       writable: r.installed && (r.id !== 'antigravity' || r.hasQuorum),
       note: !r.installed ? `${r.name} has ${src.name} configured but is not on PATH` : r.id === 'antigravity' && !r.hasQuorum ? 'Add the quorum MCP server to Antigravity first' : null,
     }));
-    return { runners: found, schedule: SCHEDULES.includes(s.agentSchedule) ? s.agentSchedule : 'off', runner: s.agentRunner ?? found.find((r) => r.writable)?.id ?? null, lastRunAt: s.agentLastRunAt ?? null, lastResult: s.agentLastResult ?? null };
+    return { runners: found, schedule: SCHEDULES.includes(s.agentSchedule) ? s.agentSchedule : 'off', runner: s.agentRunner ?? found.find((r) => r.writable)?.id ?? null, lastRunAt: s.agentLastRunAt ?? null, lastResult: s.agentLastResult ?? null, since: s.agentSince ?? null, afterCalls: !!src.calls };
   };
-  const runAgentImport = (id, runnerId) => {
+  // opts: { since, calls } from the call watcher; otherwise the listing starts where the last run caught up, or on a
+  // first run at the date the person picked (agentSince), so the gap from switching tools gets filled
+  const runAgentImport = (id, runnerId, opts = {}) => {
     const src = BY_ID[id];
     const info = agentInfo(src);
     const r = info?.runners.find((x) => x.id === (runnerId ?? info.runner));
@@ -114,7 +116,7 @@ export function createSources({ settings, saveSettings, toUI = () => {}, log = (
       const s = stateOf(id);
       progress({ message: `${r.name} is reading ${src.name}. This spends your ${r.name} tokens.`, total: null });
       // a project-scoped server is reachable only from its project folder; the listing narrows to new meetings only once a run has caught up
-      const result = await runImport({ runnerId: r.id, server: r.server, source: src, since: s.agentCaughtUp ? s.agentLastRunAt ?? null : null, quorum: agentRuntime, dir, cwd: r.project ?? null, transcripts: !!s.syncTranscripts });
+      const result = await importer({ runnerId: r.id, server: r.server, source: src, since: opts.since ?? (s.agentCaughtUp ? s.agentLastRunAt ?? null : s.agentSince ?? null), calls: opts.calls ?? [], quorum: agentRuntime, dir, cwd: r.project ?? null, transcripts: !!s.syncTranscripts });
       s.agentRunner = r.id; s.agentLastRunAt = new Date().toISOString(); s.agentCaughtUp = !!result.caughtUp;
       s.agentLastResult = `${result.imported} imported, ${result.skipped} skipped`;
       saveSettings();
@@ -188,7 +190,7 @@ export function createSources({ settings, saveSettings, toUI = () => {}, log = (
   const handlers = {
     'sources-list': () => list(),
     // Settings tab: sync on or off; off keeps the connection and the folder but imports nothing until it is on again
-    'source-set-option': (id, patch = {}) => { if (!BY_ID[id]) return { error: 'Unknown source.' }; const s = stateOf(id); if (SCHEDULES.includes(patch.agentSchedule)) s.agentSchedule = patch.agentSchedule; if (typeof patch.agentRunner === 'string') s.agentRunner = patch.agentRunner; if (typeof patch.syncNotes === 'boolean') s.syncNotes = patch.syncNotes; if (typeof patch.syncTranscripts === 'boolean') s.syncTranscripts = patch.syncTranscripts; saveSettings(); return { ok: true }; },
+    'source-set-option': (id, patch = {}) => { if (!BY_ID[id]) return { error: 'Unknown source.' }; const s = stateOf(id); if (SCHEDULES.includes(patch.agentSchedule)) s.agentSchedule = patch.agentSchedule; if (typeof patch.agentRunner === 'string') s.agentRunner = patch.agentRunner; if (typeof patch.syncNotes === 'boolean') s.syncNotes = patch.syncNotes; if (typeof patch.syncTranscripts === 'boolean') s.syncTranscripts = patch.syncTranscripts; if (patch.agentSince === null || (typeof patch.agentSince === 'string' && !Number.isNaN(Date.parse(patch.agentSince)))) s.agentSince = patch.agentSince; saveSettings(); return { ok: true }; },
     'source-set-method': (id, method) => { const src = BY_ID[id]; if (!src || !src.methods.includes(method)) return { error: 'Unknown method.' }; stateOf(id).method = method; saveSettings(); return { ok: true }; },
     // the browser flow; when it lands the first import starts on its own and the card shows progress
     // fresh: the default browser's session would be reused (that is how a wrong account gets connected twice), so the
@@ -196,6 +198,7 @@ export function createSources({ settings, saveSettings, toUI = () => {}, log = (
     'source-connect': async (id, opts = {}) => {
       const src = BY_ID[id];
       if (!src || src.kind !== 'mcp') return { error: 'Unknown source.' };
+      if (!src.methods.includes('connect')) return { error: `Quorum has no direct ${src.name} connection here. Import through your agent instead.` };
       const s = stateOf(id);
       const open = (opts.fresh || s.freshNext) && openFresh
         ? async (url) => { log('sources', id, 'sign-in in a fresh window'); toUI('source-auth-link', { id, url, opened: 'window' }); await openFresh(url, src.name); }
@@ -243,6 +246,37 @@ export function createSources({ settings, saveSettings, toUI = () => {}, log = (
   const timer = setInterval(tick, SYNC_EVERY); timer.unref?.();
   setTimeout(tick, 20000).unref?.();
 
+  // after-calls: a call on the calendar for a source that names its calls (Zoom) is imported soon after it ends. The
+  // source finishes its notes a few minutes after the call, so each call is tried at these minutes past its end, and
+  // no more once a note within 15 minutes of its start is in the meetings folder. Nothing runs, and no tokens are
+  // spent, while no call is waiting. recentCalls: [{ title, start, end, attendees, platform }] that ended lately
+  const AFTER_CALL_MIN = [5, 20, 45, 90];
+  const tried = new Map();
+  const callKey = (c) => `${c.start}|${c.title ?? ''}`;
+  const watchCalls = async () => {
+    const t = now();
+    for (const [k, v] of tried) if (t - v.end > 3 * 3600000) tried.delete(k);
+    for (const src of SOURCES) {
+      const s = stateOf(src.id);
+      if (!src.calls || s.connected || s.agentSchedule !== 'after-calls' || jobs.running(src.id)) continue;
+      const calls = (await recentCalls().catch(() => [])).filter((c) => c.platform === src.calls && !Number.isNaN(Date.parse(c.end)));
+      if (!calls.length) continue;
+      const filed = meetingIndex(meetingsDir());
+      const due = calls.filter((c) => {
+        const at = Date.parse(c.start);
+        if (filed.some((n) => Math.abs(n.date - at) <= 15 * 60000)) return false;
+        const n = tried.get(callKey(c))?.n ?? 0;
+        return n < AFTER_CALL_MIN.length && t - Date.parse(c.end) >= AFTER_CALL_MIN[n] * 60000;
+      });
+      if (!due.length) continue;
+      for (const c of due) tried.set(callKey(c), { n: (tried.get(callKey(c))?.n ?? 0) + 1, end: Date.parse(c.end) });
+      const since = new Date(Math.min(...due.map((c) => Date.parse(c.start)))).toISOString();
+      log('sources', src.id, `after ${due.length === 1 ? 'a call' : `${due.length} calls`}: importing through the agent`);
+      await Promise.resolve(runAgentImport(src.id, s.agentRunner, { since, calls })).catch(() => {});
+    }
+  };
+  const callTimer = setInterval(() => { watchCalls().catch(() => {}); }, 5 * 60000); callTimer.unref?.();
+
   // the quorum MCP server's granola_search, asked over the control socket; the token never leaves this process
   const searchGranola = async (input, { isExcluded }) => {
     if (!stateOf('granola').connected || !(await store.tokens.get('granola'))) throw new Error('Granola is not connected in Quorum. Connect it in Quorum under Connectors, or search with your own Granola MCP.');
@@ -255,7 +289,7 @@ export function createSources({ settings, saveSettings, toUI = () => {}, log = (
     }
   };
 
-  return { handlers, list, runSync, jobs, searchGranola, stop: () => clearInterval(timer) };
+  return { handlers, list, runSync, jobs, searchGranola, stop: () => { clearInterval(timer); clearInterval(callTimer); }, watchCalls };
 }
 
 export function registerSources({ ipcMain, ...deps }) {

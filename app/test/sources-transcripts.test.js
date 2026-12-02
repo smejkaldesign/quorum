@@ -85,7 +85,8 @@ describe('transcripts extra', () => {
 
 describe('adapter contract', () => {
   it('every source in the catalog has an adapter with sync(), and one for each extra it lists', () => {
-    for (const src of SOURCES) {
+    // a source with no direct connection (Zoom in the Local edition) is imported only through the agent, so it has no adapter
+    for (const src of SOURCES.filter((s) => s.methods.includes('connect'))) {
       const a = adapterFor(src);
       expect(typeof a.sync).toBe('function');
       for (const x of src.extras ?? []) expect(typeof a[EXTRAS[x].method], `${src.id} ${x}`).toBe('function');

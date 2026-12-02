@@ -214,7 +214,7 @@ export type DataResetInfo = { vault: string | null; keepsModels: boolean; hosted
 export type AccountDeleteStatus = { email: string | null; platformOwner: boolean; owned: { id: string; name: string }[] };
 
 // Settings › Sources (sources/catalog.js, sources/jobs.js)
-export type SourceMethod = 'connect' | 'folder';
+export type SourceMethod = 'connect' | 'folder' | 'agent';
 export type SourceJob = { id: string; label: string; status: 'running' | 'done' | 'failed'; phase?: 'list' | 'import'; phaseStartedAt?: number; done: number; total: number | null; message: string | null; error: string | null; failed: { id: string; title: string; error: string }[]; result: { listed: number; imported: number; skipped: number } | null; startedAt: number; finishedAt: number | null };
 // a platform account (Zoom first) connected through the relay for cloud recordings; hosted edition only
 // syncTranscripts: transcript filing, off by default; vaultRemote: the host the vault's git repository pushes to; missing:
@@ -222,9 +222,9 @@ export type SourceJob = { id: string; label: string; status: 'running' | 'done' 
 // transcriptNotice: a connection that filed transcripts before the setting existed has not seen the privacy text yet; trouble: Zoom refused three runs or more in a row
 export type PlatformInfo = { id: string; name: string; available: boolean; connected: boolean; account: string | null; accountName: string | null; lastSyncAt: string | null; imported: number; notes: number; folderPath: string | null; job: SourceJob | null; syncTranscripts?: boolean; vaultRemote?: string | null; missing?: string[]; myNotes?: { seenAt: string | null; confirmedAt: string | null }; transcriptNotice?: boolean; trouble?: { failures: number; status: number; at: string; until: string } | null };
 // the fallback import through the person's own agent: which runners on this Mac already have the source's MCP server
-export type AgentSchedule = 'off' | 'hourly' | 'daily';
+export type AgentSchedule = 'off' | 'after-calls' | 'hourly' | 'daily';
 export type AgentRunner = { id: string; name: string; server: string; installed: boolean; writable: boolean; note: string | null };
-export type AgentImportInfo = { runners: AgentRunner[]; schedule: AgentSchedule; runner: string | null; lastRunAt: string | null; lastResult: string | null };
+export type AgentImportInfo = { runners: AgentRunner[]; schedule: AgentSchedule; runner: string | null; lastRunAt: string | null; lastResult: string | null; since: string | null; afterCalls: boolean };
 export type MeetingSourceInfo = { id: string; name: string; kind: 'mcp'; url: string; folder: string; description: string; methods: SourceMethod[]; extras?: string[]; recommended: SourceMethod; why: string; method: SourceMethod; connected: boolean; syncNotes: boolean; syncTranscripts: boolean; transcripts: number; vaultRemote?: string | null; freshNext?: boolean; account?: string | null; lastSyncAt: string | null; imported: number; folderPath: string | null; notes: number; job: SourceJob | null; agent?: AgentImportInfo | null };
 // workspace connectors (Settings › Admin › Connectors): a provider key held in Supabase Vault for the whole workspace and
 // the roles it may serve. The key never comes back to the client; a draft carries it once, on the way in
@@ -690,7 +690,7 @@ declare global {
       sourceDisconnect(id: string): Promise<Result>;
       sourceSync(id: string): Promise<Result>;
       sourceSetMethod(id: string, method: SourceMethod): Promise<Result>;
-      sourceSetOption(id: string, patch: { syncNotes?: boolean; syncTranscripts?: boolean; agentSchedule?: AgentSchedule; agentRunner?: string }): Promise<Result>;
+      sourceSetOption(id: string, patch: { syncNotes?: boolean; syncTranscripts?: boolean; agentSchedule?: AgentSchedule; agentRunner?: string; agentSince?: string | null }): Promise<Result>;
       sourceAgentImport(id: string, runner?: string | null): Promise<Result>;
       platformsList(): Promise<PlatformInfo[]>;
       platformConnect(id: string): Promise<Result>;

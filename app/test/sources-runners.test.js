@@ -44,7 +44,7 @@ describe('runner configs', () => {
 
 describe('detectRunners and runnersWithSource', async () => {
   const files = { '/h/.claude.json': CLAUDE, '/h/.codex/config.toml': CODEX };
-  const runners = await detectRunners({ home: '/h', readFile: (f) => { if (!(f in files)) throw new Error('missing'); return files[f]; }, exists: (f) => f in files, which: async (bin) => bin === 'claude' || bin === 'agy' });
+  const runners = await detectRunners({ home: '/h', readFile: (f) => { if (!(f in files)) throw new Error('missing'); return files[f]; }, exists: (f) => f in files, which: async (bin) => bin === 'claude' || bin === 'agy', listed: async () => [] });
   it('lists a runner that is installed or configured, with what it knows', () => {
     expect(runners.map((r) => [r.id, r.installed, r.configured, r.servers.length])).toEqual([['claude-code', true, true, 3], ['codex', false, true, 2], ['antigravity', true, false, 0]]);
   });

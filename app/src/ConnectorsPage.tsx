@@ -691,7 +691,7 @@ function ConnectorDetail({ connector: x, icon, live, onChange, initialError = ''
       )}
       {overlap && !mcpIgnored && <McpCompareSection connector={x} overlap={overlap} appOn={on} />}
       {x.id === 'github' && <SyncedFolderConnections />}
-      {x.kind === 'mcp-source' && src?.agent && src.agent.runners.length > 0 && (!on || src.agent.schedule !== 'off') && <AgentImport source={src} busy={busy} act={act} />}
+      {x.source && src?.agent && src.agent.runners.length > 0 && (x.kind !== 'mcp-source' || !on || src.agent.schedule !== 'off') && <AgentImport source={src} busy={busy} act={act} />}
       {!on && withoutOf(x) && <>
         <h4>Without it</h4>
         <div className="set-card conn-features"><p>{withoutOf(x)}</p></div>
@@ -756,7 +756,7 @@ function AgentImport({ source: src, busy, act }: { source: MeetingSourceInfo; bu
       <h4>Import through your agent</h4>
       <div className="set-card conn-table agent-import">
         <p className="src-status">
-          {src.connected ? `${src.name} is connected directly, which is the better path. ` : `The fallback when you would rather not connect ${src.name} to Quorum directly. `}
+          {src.connected ? `${src.name} is connected directly, which is the better path. ` : !src.methods.includes('connect') ? `Quorum has no ${src.name} sign-in of its own here, so your agent brings the notes in. ` : `The fallback when you would rather not connect ${src.name} to Quorum directly. `}
           {runner.name} on this Mac already has {src.name}'s MCP server (as "{runner.server}"); it can read your meetings there and write each one into Quorum through the quorum MCP server.
         </p>
         <ul className="agent-tradeoffs">{TRADEOFFS(runner.name, src.name).map((t: string) => <li key={t}>{t}</li>)}</ul>
@@ -770,9 +770,15 @@ function AgentImport({ source: src, busy, act }: { source: MeetingSourceInfo; bu
           <button className="pill" disabled={busy || running || !runner.writable} onClick={() => act(() => window.quorum.sourceAgentImport(src.id, runner.id))}>{running ? 'Importing…' : `Import now through ${runner.name}`}</button>
           <label className="agent-schedule">Repeat
             <select className="set-select" value={agent.schedule} disabled={!runner.writable} onChange={(e) => act(() => window.quorum.sourceSetOption(src.id, { agentSchedule: e.target.value as AgentSchedule, agentRunner: runner.id }))}>
-              <option value="off">Only when I ask</option><option value="hourly">Every hour while Quorum runs</option><option value="daily">Once a day while Quorum runs</option>
+              <option value="off">Only when I ask</option>{agent.afterCalls && <option value="after-calls">After each {src.name} call on my calendar</option>}<option value="hourly">Every hour while Quorum runs</option><option value="daily">Once a day while Quorum runs</option>
             </select>
           </label>
+          {/* the first run reaches back to this date, to fill the gap from a tool used before; later runs start where the last one ended */}
+          {!agent.lastRunAt && (
+            <label className="agent-schedule">Import meetings since
+              <input type="date" className="set-select" value={agent.since?.slice(0, 10) ?? ''} max={new Date().toISOString().slice(0, 10)} onChange={(e) => act(() => window.quorum.sourceSetOption(src.id, { agentSince: e.target.value ? new Date(`${e.target.value}T00:00:00`).toISOString() : null }))} />
+            </label>
+          )}
         </div>
         {(agent.lastRunAt || running) && <p className="src-status">{running && src.job ? <JobLine job={src.job} oneLine /> : `Last run ${ago(agent.lastRunAt)}${agent.lastResult ? `: ${agent.lastResult}` : ''}`}</p>}
       </div>

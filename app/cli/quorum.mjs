@@ -223,7 +223,7 @@ function statusline() {
 // already filed for the same calendar event is skipped (sameMeeting.mjs)
 const yamlStr = (s) => JSON.stringify(String(s));
 const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'meeting';
-function importMeeting({ source, id, title, date, participants = [], url = null, body = '', transcript = '' }) {
+async function importMeeting({ source, id, title, date, participants = [], url = null, body = '', transcript = '' }) {
   const src = String(source ?? '').toLowerCase();
   if (!/^[a-z0-9][a-z0-9-]{0,40}$/.test(src) || src === 'quorum') throw new Error('source must be the id of a connector, for example granola');
   const sid = String(id ?? '').trim();
@@ -240,6 +240,12 @@ function importMeeting({ source, id, title, date, participants = [], url = null,
     if (new RegExp(`^(?:source_id|${src.replace(/-/g, '_')}_id):\\s*"?${sid.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"?\\s*$`, 'm').test(head)) return { skipped: true, file: path.relative(root, path.join(dir, f)) };
   }
   const when = date && !isNaN(Date.parse(date)) ? new Date(date).toISOString() : new Date().toISOString();
+  // a meeting that names an opted-out company is never filed; the running app also checks the calendar invite at that time
+  // for someone on the never-listen list. With the app closed the local check stands alone
+  const names = (Array.isArray(participants) ? participants : []).map((p) => String(p?.name ?? p)).join(' ');
+  if (isExcluded(`${title ?? ''} ${names}`)) return { skipped: true, withheld: 'opt-out' };
+  const withheld = await ask('meeting_withheld', { title: title ?? '', start: when }, 5000).then((r) => r?.reason ?? null, () => null);
+  if (withheld) return { skipped: true, withheld };
   // one calendar event, one note: a meeting another source already filed is skipped too (cli/sameMeeting.mjs)
   if (date && !isNaN(Date.parse(date))) { const other = sameMeeting(meetingIndex(root), { date: when, title, source: src }); if (other) return { skipped: true, elsewhere: other.source, file: path.relative(root, other.file) }; }
   const people = (Array.isArray(participants) ? participants : []).map((p) => String(p?.name ?? p).replace(/[\r\n]+/g, ' ').trim()).filter(Boolean).slice(0, 50);
