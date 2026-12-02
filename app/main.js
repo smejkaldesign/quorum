@@ -3535,9 +3535,10 @@ function startFixes(keys, { bulk = keys.length > 1 } = {}) {
     if (draftHolds.has(key)) { planned.push(id); continue; }
     const it0 = gatedItems({ ids: [id] })[0];
     if (it0 && (it0.agent || it0.fallback || it0.direct || it0.draft)) { planned.push(id); continue; }
+    // itemAt: the issue's time, so Memory health lists the run where the issue was (memoryHealth.js runAt)
     const run = {
       id: `fix:${key}:${Date.now()}`, key, target: i.target, title: i.title, rel: i.path, vault: brain()?.vault ?? '', status: 'queued', queuedAt: Date.now(), startedAt: null, endedAt: null,
-      steps: [], outcome: null, error: null, dismissedAt: null, batch,
+      steps: [], outcome: null, error: null, dismissedAt: null, batch, itemAt: i.lastAt ?? null,
       problem: i.problem, solution: i.solution, value: i.value, recommendation: i.recommend, meta: issueMeta(i),
       // each note the fix will touch, as it reads now: the fix refuses to write a note that changed after this
       hashes: hashNotes(brain()?.vault ?? '', [...i.sources, ...(i.candidate ? [i.candidate.rel] : [])]), ...byOf(currentActor()),
@@ -4424,7 +4425,7 @@ function startPlan(plan, items, { actor = currentActor(), batch = null } = {}) {
     id, key: id, batch: batch ?? id, kind: 'batch', auto: actor === 'auto', vault: b.vault, rel: '',
     target: actor === 'auto' ? `${n} memory ${n === 1 ? 'fix' : 'fixes'} Quorum applied on its own` : `${n} memory ${n === 1 ? 'fix' : 'fixes'}`,
     title: groups.map((g) => g.label).join(', '), status: 'queued', queuedAt: Date.now(), startedAt: null, endedAt: null, steps: [], outcome: null, error: null, dismissedAt: null,
-    items: go.map((i) => ({ id: i.id, kind: i.kind, key: i.key, link: i.link ?? null, title: i.title, line: i.agent?.line ?? itemLine(i), status: 'queued', finding: i.finding ?? null, ...(i.keep ? { keep: true } : {}) })),
+    items: go.map((i) => ({ id: i.id, kind: i.kind, key: i.key, link: i.link ?? null, title: i.title, line: i.agent?.line ?? itemLine(i), status: 'queued', finding: i.finding ?? null, itemAt: i.itemAt ?? null, ...(i.keep ? { keep: true } : {}) })),
     groups, problem: `${n} ${n === 1 ? 'item' : 'items'} from Needs review, planned as one batch.`, solution: groups.map((g) => g.label).join('. '),
     value: 'One batch, one undo: Undo puts every note back as it was before the batch.', meta: groups.map((g) => ['Change', g.label]),
     hashes: Object.assign({}, ...go.map((i) => i.hashes ?? {})), ...byOf(actor),
