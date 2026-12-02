@@ -9,7 +9,7 @@ import { SourceAsk, useMeetingSources } from './MeetingSources';
 import type { CalendarEvent, MeetingShare, NoteDoc, Visibility } from './quorum';
 import { Markdown } from './Markdown';
 import { Composer } from './Composer';
-import { IconBell, IconSound, IconChevron, IconGlobe, IconGraph, IconLock, IconLogs, IconMore, IconNotes, IconTrash } from './icons';
+import { IconHistory, IconSound, IconChevron, IconGlobe, IconGraph, IconLock, IconLogs, IconMore, IconNotes, IconTrash } from './icons';
 import { Avatar } from './Speaker';
 import { NoteEditor, type NoteEditorHandle } from './editor/NoteEditor';
 import { ChatExit, ChatStrip, useChats, useComposerFocus } from './ChatStack';
@@ -265,7 +265,7 @@ export function NoteReader({ note: initial, dayLabel, peopleLine, onBack, chat =
             {parts.summary && <button className={showing === 'summary' ? 'on' : ''} aria-pressed={showing === 'summary'} aria-label="Summary" data-tip="Summary" onClick={() => pick('summary')}><IconLogs width={16} height={16} /></button>}
             <button className={showing === 'note' ? 'on' : ''} aria-pressed={showing === 'note'} aria-label="Note" data-tip="Note" onClick={() => pick('note')}><IconNotes width={16} height={16} /></button>
             {<button className={showing === 'transcript' ? 'on' : ''} aria-pressed={showing === 'transcript'} aria-label="Transcript" data-tip="Transcript" onClick={() => pick('transcript')}><IconSound width={16} height={16} /></button>}
-            {<button className={`tab-bell${showing === 'activity' ? ' on' : ''}`} aria-pressed={showing === 'activity'} aria-label={unseen ? `Notifications, ${unseen} new` : 'Notifications'} data-tip="Notifications" onClick={() => pick('activity')}><IconBell width={16} height={16} />{unseen > 0 && <i className="tab-dot" aria-hidden="true" />}</button>}
+            {<button className={`tab-bell${showing === 'activity' ? ' on' : ''}`} aria-pressed={showing === 'activity'} aria-label={unseen ? `History, ${unseen} new` : 'History'} data-tip="History" onClick={() => pick('activity')}><IconHistory width={16} height={16} />{unseen > 0 && <i className="tab-dot" aria-hidden="true" />}</button>}
           </div>}
           {dirty && <>
             <button className="text-btn" onClick={undo}>Undo</button>
@@ -288,7 +288,7 @@ export function NoteReader({ note: initial, dayLabel, peopleLine, onBack, chat =
             {parts.summary && <button className={showing === 'summary' ? 'on' : ''} aria-pressed={showing === 'summary'} aria-label="Summary" data-tip="Summary" onClick={() => pick('summary')}><IconLogs width={16} height={16} /></button>}
             <button className={showing === 'note' ? 'on' : ''} aria-pressed={showing === 'note'} aria-label="Note" data-tip="Note" onClick={() => pick('note')}><IconNotes width={16} height={16} /></button>
             {<button className={showing === 'transcript' ? 'on' : ''} aria-pressed={showing === 'transcript'} aria-label="Transcript" data-tip="Transcript" onClick={() => pick('transcript')}><IconSound width={16} height={16} /></button>}
-            {<button className={`tab-bell${showing === 'activity' ? ' on' : ''}`} aria-pressed={showing === 'activity'} aria-label={unseen ? `Notifications, ${unseen} new` : 'Notifications'} data-tip="Notifications" onClick={() => pick('activity')}><IconBell width={16} height={16} />{unseen > 0 && <i className="tab-dot" aria-hidden="true" />}</button>}
+            {<button className={`tab-bell${showing === 'activity' ? ' on' : ''}`} aria-pressed={showing === 'activity'} aria-label={unseen ? `History, ${unseen} new` : 'History'} data-tip="History" onClick={() => pick('activity')}><IconHistory width={16} height={16} />{unseen > 0 && <i className="tab-dot" aria-hidden="true" />}</button>}
           </div>
         </NoteMeta>
         {share?.ask && <SourceAsk source={share.ask} data={sources} onDone={() => { loadSources(); setShareRead((n) => n + 1); }} />}
