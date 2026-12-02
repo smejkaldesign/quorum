@@ -22,7 +22,7 @@ export const readGraph = (db) => ({
 export const edgeWeight = (e) => (KIND_W[e.kind] ?? 0) * (PROV_W[e.provenance] ?? 0.5) * (e.confidence ?? 1);
 
 // one level of local moving over a weighted graph in CSR form; answers each node's community index
-function localMoving(n, adjStart, adjTo, adjW, k, m2) {
+function localMoving(n, adjStart, adjTo, adjW, k, m2, resolution = 1) {
   const comm = new Int32Array(n);
   const tot = new Float64Array(n);
   for (let i = 0; i < n; i++) { comm[i] = i; tot[i] = k[i]; }
@@ -41,12 +41,12 @@ function localMoving(n, adjStart, adjTo, adjW, k, m2) {
         wTo[c] += adjW[p];
       }
       tot[ci] -= k[i];
-      // the gain of joining c, less the constant part: w(i, c) - tot(c) k(i) / 2m
+      // the gain of joining c, less the constant part: w(i, c) - resolution tot(c) k(i) / 2m
       let best = ci;
-      let bestGain = wTo[ci] - (tot[ci] * k[i]) / m2;
+      let bestGain = wTo[ci] - (resolution * tot[ci] * k[i]) / m2;
       for (let t = 0; t < nt; t++) {
         const c = touched[t];
-        const gain = wTo[c] - (tot[c] * k[i]) / m2;
+        const gain = wTo[c] - (resolution * tot[c] * k[i]) / m2;
         if (gain > bestGain + 1e-12 || (Math.abs(gain - bestGain) <= 1e-12 && c < best)) { best = c; bestGain = gain; }
       }
       tot[best] += k[i];
@@ -96,8 +96,9 @@ function csr(n, pairs) {
   return { adjStart: deg, adjTo, adjW, k };
 }
 
-// Louvain over n nodes and weighted pairs; answers the community index of each node and the modularity
-export function louvain(n, pairs) {
+// Louvain over n nodes and weighted pairs; answers the community index of each node and the modularity. A resolution
+// below 1 favors fewer, larger communities
+export function louvain(n, pairs, resolution = 1) {
   let membership = new Int32Array(n);
   for (let i = 0; i < n; i++) membership[i] = i;
   const total = pairs.reduce((s, p) => s + p[2], 0);
@@ -106,7 +107,7 @@ export function louvain(n, pairs) {
   let cur = { n, pairs };
   for (let level = 0; level < MAX_LEVELS; level++) {
     const g = csr(cur.n, cur.pairs);
-    const lm = localMoving(cur.n, g.adjStart, g.adjTo, g.adjW, g.k, m2);
+    const lm = localMoving(cur.n, g.adjStart, g.adjTo, g.adjW, g.k, m2, resolution);
     const split = splitDisconnected(cur.n, g.adjStart, g.adjTo, lm.comm);
     // renumber by first appearance, so the order of nodes decides the order of communities
     const remap = new Int32Array(split.count).fill(-1);
