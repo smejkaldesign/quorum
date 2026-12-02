@@ -545,8 +545,8 @@ export function LinkHealth({ focus, isLive, onReview, onClose, onChanged }: {
 }
 
 // one Memory health row, the same for every kind: the checkbox, the Quorum mark, the title with its unread dot, and
-// under it the time and the kind; on the right View (a gap of its width when the item has no note to open), the status
-// with the actions that slide in over it on hover, and the chevron. Nothing on the row moves when the pointer is over it
+// under it the time and the kind; on the right the status, with View and the actions sliding in over it on hover, and
+// the chevron. Nothing on the row moves when the pointer is over it
 function HealthRow({ domId, cls = '', title, at, whenTip, label, extra, unread, picked, open, status, actions, onPick, onFold, onView, viewOff, banner, children }: {
   domId?: string; cls?: string; title: string; at: number; whenTip?: string; label: string; extra?: React.ReactNode; unread: boolean; picked: boolean; open: boolean;
   status: ItemStatus; actions?: React.ReactNode; onPick: () => void; onFold: () => void; onView?: () => void; viewOff?: boolean; banner?: React.ReactNode; children: React.ReactNode;
@@ -562,8 +562,7 @@ function HealthRow({ domId, cls = '', title, at, whenTip, label, extra, unread, 
           <span className="nf-sub"><span className="nf-when" title={whenTip ?? (at ? new Date(at).toLocaleString() : undefined)}>{at ? ago(at) : ''}</span>{label && <>{at ? ' · ' : ''}{label}</>}{extra}</span>
         </span>
         <span className="nf-side mh-side">
-          {onView ? <ViewButton disabled={viewOff} onView={onView} /> : <span className="mh-view-gap" aria-hidden="true" />}
-          <StatusSwap status={status}>{actions}</StatusSwap>
+          <StatusSwap status={status}>{onView || actions ? <>{onView && <ViewButton disabled={viewOff} onView={onView} />}{actions}</> : null}</StatusSwap>
           <span className="nf-tools" onClick={stop} onKeyDown={stop}>
             <button className={`icon-btn conn-fold${open ? ' open' : ''}`} aria-expanded={open} aria-label={open ? 'Hide details' : 'Show details'} onClick={onFold}><IconChevron width={14} height={14} /></button>
           </span>

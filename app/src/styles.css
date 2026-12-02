@@ -2599,8 +2599,6 @@ button.meta-pill:hover:not(:disabled), a.meta-pill:hover, .nf-toggle:hover, .nf-
 .mh-row .nf-line:hover .mh-hover, .mh-row .nf-line:focus-within .mh-hover { opacity: 1; visibility: visible; transform: translateY(-50%); transition: opacity 250ms ease 250ms, transform 250ms ease 250ms, visibility 0s linear 250ms; }
 @media (prefers-reduced-motion: reduce) { .mh-when, .mh-hover { transition: none; } }
 .mh-icon { width: 32px; height: 32px; }
-/* a row whose item has no note to open keeps View's place, so every row's status and chevron line up */
-.mh-view-gap { flex: none; width: 32px; height: 32px; }
 .mh-icon.mh-yes svg { color: var(--go); }
 .mh-icon.mh-no svg { color: var(--danger); }
 /* list rows: the checkbox lines up with the page's left edge, and the hover fill reaches 14px past both edges */
@@ -2681,9 +2679,9 @@ button.meta-pill:hover:not(:disabled), a.meta-pill:hover, .nf-toggle:hover, .nf-
 .nf-details > .run-banner { margin-bottom: 28px; }
 
 /* a fix that failed or was cancelled: on the item at once, with its reason, Try again, Fix by hand and Dismiss */
-.fix-error { margin: 0 12px 12px 56px; }
+.fix-error { margin: 14px 10px 14px 74px; }
 .fix-error .run-text { overflow-wrap: anywhere; }
-.fix-error-actions { display: flex; gap: 8px; padding: 0 12px 12px; }
+.fix-error-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 12px 12px; }
 /* a fix working on a row: the spinner turns into Stop on hover or focus */
 .mh-stop .mh-stop-icon { display: none; color: var(--danger); }
 .mh-stop:hover .run-spin, .mh-stop:focus-visible .run-spin { display: none; }

@@ -89,12 +89,10 @@ describe('the Needs review list layout (#220)', () => {
     expect(tsx).not.toMatch(/<MemoryFindings|<FeedItem|<RunRow|mh-findings/);
     expect(src('src/MemoryFindings.tsx')).not.toMatch(/<section|mh-group|<h3>|nf-list|nf-row/);
   });
-  it('keeps View, the status and the chevron in place on every row', () => {
+  it('shows View on hover, with the actions, left of them', () => {
     const tsx = src('src/LinkHealth.tsx');
-    // View sits outside the hover swap, so hovering a row never adds or removes it; a row with no note keeps its place
-    expect(tsx).toMatch(/onView \? <ViewButton[^\n]*: <span className="mh-view-gap"/);
-    expect(tsx).not.toMatch(/mh-hover[^\n]*<ViewButton/);
-    expect(src('src/styles.css')).toMatch(/\.mh-view-gap \{ flex: none; width: 32px; height: 32px; \}/);
+    expect(tsx).toMatch(/<StatusSwap status=\{status\}>\{onView \|\| actions \? <>\{onView && <ViewButton/);
+    expect(tsx).not.toMatch(/mh-view-gap/);
   });
   it('lets every row box shrink and ends long titles in an ellipsis', () => {
     const css = src('src/styles.css');
