@@ -22,7 +22,7 @@ import { addAlias, linkSources, relinkMoved, retargetLinks, rewriteLinks, unlink
 import store from './store/index.js';
 import { registerSources } from './sources/index.js';
 import { DATA_DIR, EDITION, ENV, loadEE, isDevelopment } from './edition.js';
-import { devBlocked, devBlockedText } from './cli/devGuard.mjs';
+import { devBlockedText, devGuard } from './cli/devGuard.mjs';
 import { createGoogleCalendar, mergeEvents, repoRoot } from './sources/gcal.js';
 import { createTokenStore } from './sources/tokens.js';
 import { connectAccount, createAccounts, oauthClients } from './sources/accounts.js';
@@ -989,7 +989,7 @@ async function runSummary() {
 // the development copy leaves the installed app's folders alone (cli/devGuard.mjs): a saved folder the installed app uses
 // reads as no folder, and the saved settings stay as they are
 let blockedNoted = null;
-const devTaken = (folder) => devBlocked(folder, { development: isDevelopment });
+const devTaken = devGuard({ development: isDevelopment });
 function brain() {
   // the saved folders as they are: every reader (Reveal, Set up again, agent runs, the instructions file) uses this root
   if (!settings.brainRoot || !existsSync(settings.brainRoot)) return null;

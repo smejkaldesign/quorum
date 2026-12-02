@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { codexServer, createAgentLink, withCodexServer, withoutCodexServer } from '../agentLink.js';
-import { devBlocked, installedFolders, overlaps } from '../cli/devGuard.mjs';
+import { devBlocked, devGuard, installedFolders, overlaps } from '../cli/devGuard.mjs';
 import { inspectBrain } from '../brainDetect.js';
 import { createVersionStore } from '../memoryVersions.js';
 import { buildDemo, demoPaths } from '../scripts/dev-demo.mjs';
@@ -60,6 +60,18 @@ describe('devGuard', () => {
     expect(devBlocked(vault, { development: false, home, env: {} })).toBeNull();
     expect(at(vault, { env: { QUORUM_DEV_REAL_VAULT: '1' } })).toBeNull();
     expect(overlaps('/a/b', '/a/bc')).toBe(false);
+  });
+  it('keeps each answer until the installed app settings change', () => {
+    const h = tmp();
+    const file = path.join(support(h, 'Quorum'), 'settings.json');
+    put(file, JSON.stringify({ brainRoot: path.join(h, 'a') }));
+    const taken = devGuard({ development: true, home: h, env: {} });
+    expect(taken(path.join(h, 'a'))).toBe(path.join(h, 'a'));
+    expect(taken(path.join(h, 'b'))).toBeNull();
+    put(file, JSON.stringify({ brainRoot: path.join(h, 'b'), vaultPath: path.join(h, 'b', 'vault') }));
+    expect(taken(path.join(h, 'a'))).toBeNull();
+    expect(taken(path.join(h, 'b'))).toBe(path.join(h, 'b'));
+    expect(devGuard({ development: false, home: h, env: {} })(path.join(h, 'b'))).toBeNull();
   });
 });
 
