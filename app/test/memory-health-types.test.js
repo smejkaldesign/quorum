@@ -82,10 +82,19 @@ describe('the Type filter after review fixes (#223)', () => {
 // the list itself: one flat list with no section per rule, and rows that may shrink so they never scroll sideways
 describe('the Needs review list layout (#220)', () => {
   const src = (rel) => readFileSync(path.join(import.meta.dirname, '..', rel), 'utf8');
-  it('renders findings as one flat list', () => {
-    const tsx = src('src/MemoryFindings.tsx');
-    expect(tsx).not.toMatch(/<section|mh-group|<h3>/);
-    expect(tsx).toContain('className="nf-list mh-findings"');
+  it('renders every kind in one flat list with one row', () => {
+    const tsx = src('src/LinkHealth.tsx');
+    // one list, and no second list for findings or for the past fixes below the Show more button
+    expect(tsx.match(/className="nf-list"/g)).toHaveLength(1);
+    expect(tsx).not.toMatch(/<MemoryFindings|<FeedItem|<RunRow|mh-findings/);
+    expect(src('src/MemoryFindings.tsx')).not.toMatch(/<section|mh-group|<h3>|nf-list|nf-row/);
+  });
+  it('keeps View, the status and the chevron in place on every row', () => {
+    const tsx = src('src/LinkHealth.tsx');
+    // View sits outside the hover swap, so hovering a row never adds or removes it; a row with no note keeps its place
+    expect(tsx).toMatch(/onView \? <ViewButton[^\n]*: <span className="mh-view-gap"/);
+    expect(tsx).not.toMatch(/mh-hover[^\n]*<ViewButton/);
+    expect(src('src/styles.css')).toMatch(/\.mh-view-gap \{ flex: none; width: 32px; height: 32px; \}/);
   });
   it('lets every row box shrink and ends long titles in an ellipsis', () => {
     const css = src('src/styles.css');

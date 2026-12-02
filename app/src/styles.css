@@ -2599,6 +2599,8 @@ button.meta-pill:hover:not(:disabled), a.meta-pill:hover, .nf-toggle:hover, .nf-
 .mh-row .nf-line:hover .mh-hover, .mh-row .nf-line:focus-within .mh-hover { opacity: 1; visibility: visible; transform: translateY(-50%); transition: opacity 250ms ease 250ms, transform 250ms ease 250ms, visibility 0s linear 250ms; }
 @media (prefers-reduced-motion: reduce) { .mh-when, .mh-hover { transition: none; } }
 .mh-icon { width: 32px; height: 32px; }
+/* a row whose item has no note to open keeps View's place, so every row's status and chevron line up */
+.mh-view-gap { flex: none; width: 32px; height: 32px; }
 .mh-icon.mh-yes svg { color: var(--go); }
 .mh-icon.mh-no svg { color: var(--danger); }
 /* list rows: the checkbox lines up with the page's left edge, and the hover fill reaches 14px past both edges */
