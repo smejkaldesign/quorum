@@ -6,7 +6,7 @@ import { type WhoAnswers } from './WhoSpoke';
 import { Avatar, SpeakerName, similarCounts, type SpeakerTurn } from './Speaker';
 import mark from '../assets/quorum-mark.png';
 import { Markdown } from './Markdown';
-import { IconBell, IconRecord, IconSound, IconStop, IconCalendar, IconClock, IconFolder, IconLogs, IconNotes, IconPeople } from './icons';
+import { IconHistory, IconRecord, IconSound, IconStop, IconCalendar, IconClock, IconFolder, IconLogs, IconNotes, IconPeople } from './icons';
 import { NoteEditor } from './editor/NoteEditor';
 import { TypedTitle, useStuck, useAtEnd } from './StickyBar';
 import { splitChoices } from './MeetingNote';
@@ -188,7 +188,7 @@ export function EndView({ notes, draft, meta, summarizing, transcript, participa
                 {hasSummary && <button className={showing === 'summary' ? 'on' : ''} aria-pressed={showing === 'summary'} aria-label="Summary" data-tip="Summary" onClick={() => setShowing('summary')}><IconLogs width={16} height={16} /></button>}
                 <button className={showing === 'note' ? 'on' : ''} aria-pressed={showing === 'note'} aria-label="Note" data-tip="Note" onClick={() => setShowing('note')}><IconNotes width={16} height={16} /></button>
                 <button className={showing === 'transcript' ? 'on' : ''} aria-pressed={showing === 'transcript'} aria-label="Transcript" data-tip="Transcript" onClick={() => setShowing('transcript')}><IconSound width={16} height={16} /></button>
-                {saved && <button className={`tab-bell${showing === 'activity' ? ' on' : ''}`} aria-pressed={showing === 'activity'} aria-label={unseen ? `Notifications, ${unseen} new` : 'Notifications'} data-tip="Notifications" onClick={() => setShowing('activity')}><IconBell width={16} height={16} />{unseen > 0 && <i className="tab-dot" aria-hidden="true" />}</button>}
+                {saved && <button className={`tab-bell${showing === 'activity' ? ' on' : ''}`} aria-pressed={showing === 'activity'} aria-label={unseen ? `History, ${unseen} new` : 'History'} data-tip="History" onClick={() => setShowing('activity')}><IconHistory width={16} height={16} />{unseen > 0 && <i className="tab-dot" aria-hidden="true" />}</button>}
               </div>
             </div>
 
