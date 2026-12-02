@@ -30,6 +30,23 @@ export function healthMarks(items: MissingLink[], left?: Set<string>): { files: 
 export type HealthSort = 'links' | 'recent' | 'az';
 export const HEALTH_SORTS: [HealthSort, string][];
 export function healthList(items: MissingLink[], opts?: { tab?: 'open' | 'left'; categories?: HealthCategory[]; q?: string; sort?: HealthSort; left?: Set<string> }): Issue[];
+export const ENTRY_ID: { issue: 'r:link:'; finding: 'r:find:'; run: 'f:' };
+type RunLike = { id: string; key: string; kind?: 'batch'; status: 'queued' | 'running' | 'success' | 'error'; items?: { id: string; itemAt?: number | null }[]; itemAt?: number | null; endedAt: number | null; queuedAt: number; undoneAt?: number | null; target?: string };
+type FindingLike = { key: string; at: number; title: string };
+type OtherLike = { id: string; at: number; summary?: { line: string }; review?: { kind: string } };
+export type HealthEntry<R, F, O> =
+  | { kind: 'issue'; id: string; at: number; name: string; links: number; issue: Issue }
+  | { kind: 'run'; id: string; at: number; name: string; links: number; run: R }
+  | { kind: 'finding'; id: string; at: number; name: string; links: number; finding: F }
+  | { kind: 'other'; id: string; at: number; name: string; links: number; row: O };
+export function runItemIds(r: RunLike): string[];
+export function runAt(r: RunLike): number;
+export function runsShown<R extends RunLike>(runs?: R[], present?: Set<string>): R[];
+export function healthEntries<R extends RunLike, F extends FindingLike, O extends OtherLike>(parts?: { issues?: Issue[]; runs?: R[]; findings?: F[]; others?: O[]; sort?: HealthSort }): HealthEntry<R, F, O>[];
+export function bulkParts<R extends RunLike, F extends FindingLike, O extends OtherLike>(entries?: HealthEntry<R, F, O>[], picked?: Set<string>, opts?: { live?: Set<string>; archived?: boolean }): {
+  picked: number; issues: Extract<HealthEntry<R, F, O>, { kind: 'issue' }>[]; runs: Extract<HealthEntry<R, F, O>, { kind: 'run' }>[]; findings: Extract<HealthEntry<R, F, O>, { kind: 'finding' }>[]; others: Extract<HealthEntry<R, F, O>, { kind: 'other' }>[];
+  archive: HealthEntry<R, F, O>[]; archiveSkipped: number; approve: HealthEntry<R, F, O>[]; approveSkipped: number; planned: HealthEntry<R, F, O>[]; back: HealthEntry<R, F, O>[];
+};
 export function optionsOf(m: MissingLink): HealthAction[];
 export function contextWords(m: MissingLink): number;
 export function issueMeta(issue: Issue, opts?: { date?: (t: number) => string }): [string, string][];
