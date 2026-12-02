@@ -3130,7 +3130,10 @@ function importWrite(file, prev, next) {
 }
 // a vault with no meetings folder yet gets 08-meetings, the same folder a first recording makes, so a first import
 // from Granola has somewhere to go
-const sourcesApi = registerSources({ ipcMain: connectIpc, settings, saveSettings, toUI, log, meetingsDir: () => meetingsDir() ?? (brain()?.vault ? path.join(brain().vault, '08-meetings') : null), keepKeys: (prev, next) => carryKeys(prev, next, keptKeys()), openExternal: (u) => shell.openExternal(u), openFresh: openFreshSignIn, afterWrite: (file) => { account.sync.pushMeetingNote(file); keeper.schedule('import'); }, onNoteWrite: importWrite, linkNote: linkPrepNote, version: app.getVersion(), agentRuntime: { runtime: RUNTIME, cli: CLI, env: RUNTIME_ENV } });
+const sourcesApi = registerSources({ ipcMain: connectIpc, settings, saveSettings, toUI, log, meetingsDir: () => meetingsDir() ?? (brain()?.vault ? path.join(brain().vault, '08-meetings') : null), keepKeys: (prev, next) => carryKeys(prev, next, keptKeys()), openExternal: (u) => shell.openExternal(u), openFresh: openFreshSignIn, afterWrite: (file) => { account.sync.pushMeetingNote(file); keeper.schedule('import'); }, onNoteWrite: importWrite, linkNote: linkPrepNote, version: app.getVersion(), agentRuntime: { runtime: RUNTIME, cli: CLI, env: RUNTIME_ENV },
+  // the calls that ended in the last two hours, for the after-calls import (sources/index.js watchCalls); a call whose title
+  // names an opted-out company or whose invite has someone on the never-listen list is not offered to the agent
+  recentCalls: async () => { const out = []; for (const e of await recentCalendarEvents(2)) { if (await withheldMeeting({ title: e.title, start: e.start })) continue; out.push({ title: e.title, start: e.start, end: e.end, attendees: (e.attendees ?? []).map((a) => ({ name: a.name ?? null, email: a.email ?? null })), platform: callLink(e).platform }); } return out; } });
 // platform accounts for cloud recordings (Zoom first) go through the relay, so they exist in the hosted edition only
 // pastZoomMeetings: Zoom calls on the calendar that ended in the last twelve hours, so My Notes from meetings the user
 // joined but did not host are found without a webhook. withheldMeeting: an imported meeting whose title names an
@@ -6117,6 +6120,9 @@ async function control({ cmd, args = {} }) {
     }
     // a live Granola search through the sign-in this app holds; opted-out customers are withheld before the answer leaves
     case 'granola_search': return sourcesApi.searchGranola(args, { isExcluded: suggester.isExcluded });
+    // import_meeting asks before it files: an opted-out company in the title, or someone on the never-listen list on the
+    // calendar invite at that time, keeps the meeting out of the vault
+    case 'meeting_withheld': return { reason: await withheldMeeting({ title: String(args.title ?? ''), start: args.start ?? null }) };
     // a read tool for a connected Slack, Notion or GitHub account, with the person's own token
     case 'connector_tool': return connectorTools.run(String(args.name ?? ''), args.args ?? {});
     // a Memory health or Knowledge tool, through the handlers the buttons use; appActions.js checks read only and the setting

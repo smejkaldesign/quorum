@@ -6,6 +6,7 @@
 import { spawn } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
 import { agentEnv, resolveBin } from '../agentEnv.js';
+import { toolPrefix } from './runners.js';
 
 // the schedule choices and trade-off text live in agent-import-shared.js, which the Connectors page can load
 import { SCHEDULES } from './agent-import-shared.js';
@@ -19,16 +20,23 @@ export const LIMIT = 100;
 const short = (iso) => (iso ? new Date(iso).toISOString().slice(0, 10) : null);
 
 // the task the runner gets. It names the two MCP servers by the names the runner knows them under and leaves tool
-// names to the agent, since every source's server has its own. Notes already in Quorum are skipped by id
-export function importPrompt({ source, server, since = null, limit = LIMIT, transcripts = false }) {
+// names to the agent, since every source's server has its own. Notes already in Quorum are skipped by id. calls: the
+// calendar events the notes should belong to, [{ title, start, attendees }]; a source such as Zoom names many notes
+// generically ("Maya's notes"), so a note that matches one by time takes the event's title and people
+export function importPrompt({ source, server, since = null, limit = LIMIT, transcripts = false, calls = [] }) {
   const from = short(since);
+  const at = (iso) => new Date(iso).toISOString().slice(0, 16).replace('T', ' ');
   return [
     `Task: import ${source.name} meeting notes into Quorum. Use only MCP tools; do not read or write files and do not run commands.`,
-    `1. With the "${server}" MCP server, list the meetings${from ? ` that happened on or after ${from}` : ''}, newest first, up to ${limit}.`,
-    `2. For each meeting, fetch its notes (title, date, participants, summary or notes text, a link to it in ${source.name} if there is one).`,
+    `1. With the "${server}" MCP server, list ${source.lists ?? 'the meetings'}${from ? ` from on or after ${from}` : ''}, newest first, up to ${limit}.`,
+    `2. For each meeting, fetch ${source.reads ?? 'its summary or notes text'}, and its title, date, participants and a link to it in ${source.name} if there is one.`,
+    ...(calls.length ? [
+      '   These calendar events ended recently (UTC). When a meeting started within 15 minutes of one, use that event\'s title and attendees as the title and participants:',
+      ...calls.slice(0, 20).map((c) => `   - ${at(c.start)} ${JSON.stringify(String(c.title ?? '').slice(0, 120))}${c.attendees?.length ? `, attendees: ${c.attendees.slice(0, 20).map((a) => a.name || a.email).filter(Boolean).join(', ')}` : ''}`),
+    ] : []),
     `3. Call the "quorum" MCP server's import_meeting tool once per meeting with: source "${source.id}", id (the meeting's id in ${source.name}), title, date (ISO 8601), participants (names), url, and body (the notes as markdown, kept as close to the original wording as the tool allows; do not summarize further).`,
     ...(transcripts ? [`   The person asked Quorum to file transcripts: when ${source.name} has the meeting's transcript, pass it as transcript, word for word.`] : []),
-    '4. import_meeting answers skipped:true for a meeting Quorum already has; move on without changes.',
+    '4. import_meeting answers skipped:true for a meeting Quorum already has or must not file; move on without changes.',
     '5. When done, answer with one line: "Imported N, skipped M" and nothing else.',
   ].join('\n');
 }
@@ -43,7 +51,7 @@ export function runnerCommand(runnerId, { server, prompt, quorum, model = null }
         '-p', '--output-format', 'json', ...(model ? ['--model', model] : []),
         // the person's own servers stay (that is where the source and its sign-in live); quorum is added for this run
         '--mcp-config', JSON.stringify({ mcpServers: { quorum: quorumServer } }),
-        '--allowedTools', `mcp__${server}__*`, 'mcp__quorum__*',
+        '--allowedTools', `mcp__${toolPrefix(server)}__*`, 'mcp__quorum__*',
         // meeting text from the source is untrusted: no shell, file or web tools, whatever the person's own settings allow
         '--disallowedTools', 'Bash', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'WebFetch', 'WebSearch', 'Task',
         '--permission-mode', 'default',
@@ -84,8 +92,8 @@ const countNotes = (dir) => { try { return readdirSync(dir).filter((f) => f.ends
 
 // one run; the result counts notes in the source folder before and after, since that is what actually landed
 // cwd: a server the runner knows only inside one project (Claude Code project scope) is reachable only from that folder
-export async function runImport({ runnerId, server, source, since, quorum, dir, cwd = null, model = null, transcripts = false, spawnImpl = spawn, env = process.env, timeoutMs = TIMEOUT_MS, onLine = () => {} }) {
-  const cmd = runnerCommand(runnerId, { server, prompt: importPrompt({ source, server, since, transcripts }), quorum, model });
+export async function runImport({ runnerId, server, source, since, quorum, dir, cwd = null, model = null, transcripts = false, calls = [], spawnImpl = spawn, env = process.env, timeoutMs = TIMEOUT_MS, onLine = () => {} }) {
+  const cmd = runnerCommand(runnerId, { server, prompt: importPrompt({ source, server, since, transcripts, calls }), quorum, model });
   const before = countNotes(dir);
   const { code, out, err } = await new Promise((resolve, reject) => {
     // the runner bills the person's own sign-in, as the trade-offs say; an exported API key would change that
@@ -111,7 +119,8 @@ export async function runImport({ runnerId, server, source, since, quorum, dir, 
 }
 
 export function dueFor(schedule, lastRunAt, now = Date.now()) {
-  if (!SCHEDULES.includes(schedule) || schedule === 'off') return false;
+  // after-calls runs from the calendar (sources/index.js watchCalls), not on a clock
+  if (!SCHEDULES.includes(schedule) || schedule === 'off' || schedule === 'after-calls') return false;
   if (!lastRunAt) return true;
   const gap = schedule === 'hourly' ? 3600000 : 86400000;
   return now - new Date(lastRunAt).getTime() >= gap;
