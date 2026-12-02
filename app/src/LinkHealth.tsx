@@ -3,15 +3,16 @@ import { batchSummary } from './batchSummary';
 import type { MissingLink } from './quorum';
 // every Quorum agent row shows the blue mark; review state shows through the badges and counts
 import markReview from '../assets/quorum-mark.png';
-import { HEALTH_SORTS, archiveAllPlan, categoryCounts, countsLine, healthList, issueMeta, keepPicked, pickedTypes, shownFindings, typeOptions, type HealthSort, type Issue } from '../memoryHealth.js';
+import { HEALTH_SORTS, archiveAllPlan, bulkParts, categoryCounts, countsLine, healthEntries, healthList, issueMeta, keepPicked, pickedTypes, runItemIds, runsShown, shownFindings, typeOptions, type HealthEntry, type HealthSort, type Issue } from '../memoryHealth.js';
 import { IconArchive, IconCheck, IconChevron, IconClose, IconReset, IconStop } from './icons';
 import { batchCancelled, lastFailures } from '../fixFailures.js';
 import { FixError } from './FixError';
 import { openReport } from './issueReport';
 import { PickMenu, SearchButton, SearchField } from './FilterBar';
-import { BulkPick, DismissButton, IssueParts, ReviewDetails, Row as FeedItem, RowMenu, RunBanner, StatusBadge, StatusSwap, UndoMenu, ViewButton, ago, runStatus } from './NotificationsView';
+import { BulkPick, DismissButton, IssueParts, ReviewDetails, RowMenu, RunBanner, StatusSwap, UndoMenu, ViewButton, ago, runStatus, type ItemStatus } from './NotificationsView';
 import type { FeedRow, FixRun, MemoryDraft, MemoryFinding } from './quorum';
-import { MemoryFindings } from './MemoryFindings';
+import { FindingDetails, findingId, findingSays, openNote } from './MemoryFindings';
+import { DraftEvidence } from './MemoryDraft';
 import { ConfirmModal } from './ConfirmModal';
 import { toast } from './Toasts';
 import { toastWhenFixed, waitFix } from './fixToast';
@@ -22,10 +23,12 @@ import { AgentActivityBanner, WorkBanner } from './WorkBanner';
 import { CatchupNudge, CatchupSummary } from './Catchup';
 import { NO_SELECTION, bulkView, dropAcross, selectedIds, toggleAcross, toggleOne, togglePage, type BulkSel } from './bulkSelect';
 
-// Memory health: links that point at a note that does not exist, one row per missing note, in the same list pattern
-// as Notifications. Each row states the issue, the problem it causes, what fixing it does and the recommended action,
-// with Approve (take the recommendation), Decline (leave the links as they are) and View (open the note with the issue
-// marked). The same issues wait in Notifications under Needs review. Nothing changes without a click.
+// Memory health: one list of everything that waits on the memory, in the same list pattern as Notifications: links
+// that point at a note that does not exist (one row per missing note), the review rules' findings, past fixes to check,
+// the ignore rules Quorum proposes, and the fixes Quorum ran. Every row has the same parts and the same bulk actions
+// (memoryHealth.js healthEntries). Each row states the issue, the problem it causes, what fixing it does and the
+// recommended action, with Approve (take the recommendation), Archive (leave it as it is) and View (open the note).
+// The same items wait in Notifications under Needs review. Nothing changes without a click.
 
 // declined links used to be kept in this window's storage; they move to Quorum's data folder once, so Notifications
 // and the Memory tree leave them out too
@@ -78,7 +81,8 @@ export function LinkHealth({ focus, isLive, onReview, onClose, onChanged }: {
   const [review, setReview] = useState(false);
   // the Type filter's picks: link categories and review rules (memoryHealth.js typeOptions)
   const [rawCats, setCats] = useState<string[]>([]);
-  const [sort, setSort] = useState<HealthSort>('links');
+  // newest first: every kind sorts by its own time, and a fixed item keeps its place (memoryHealth.js healthEntries)
+  const [sort, setSort] = useState<HealthSort>('recent');
   const [q, setQ] = useState('');
   const [searching, setSearching] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -87,14 +91,18 @@ export function LinkHealth({ focus, isLive, onReview, onClose, onChanged }: {
   const [done, setDone] = useState('');
   const [busy, setBusy] = useState(false);
   const [runs, setRuns] = useState<FixRun[]>([]);
-  // the review rules' findings (rules/index.js), listed under the link issues
+  // the review rules' findings (rules/index.js), listed with the link issues
   const [findings, setFindings] = useState<MemoryFinding[]>([]);
   const [drafts, setDrafts] = useState<Record<string, MemoryDraft>>({});
+  // the notes a person unticked in a grouped finding, by finding key; Approve runs on the ticked ones
+  const [unticked, setUnticked] = useState<Record<string, string[]>>({});
+  const ticked = (f: MemoryFinding) => f.notes.filter((r) => !(unticked[f.key] ?? []).includes(r));
+  const tick = (f: MemoryFinding, rel: string) => setUnticked((u) => { const cur = u[f.key] ?? []; return { ...u, [f.key]: cur.includes(rel) ? cur.filter((r) => r !== rel) : [...cur, rel] }; });
   // the quality gate: whether a vault's first check is still running, or stopped before it finished
   const [gate, setGate] = useState<{ checking: boolean; stopped: boolean }>({ checking: false, stopped: false });
   // the memory engine stopped several times and Quorum waits before it starts it again
   const [engineError, setEngineError] = useState<string | null>(null);
-  // the issues whose Approve was pressed: a spinner in place of the button until their run takes over
+  // the row ids whose Approve was pressed: a spinner in place of the button until their run takes over
   const [approving, setApproving] = useState<Set<string>>(new Set());
   // the runs that failed while this page was open: their error is announced once, the kept ones read as status
   const [endedHere, setEndedHere] = useState<Set<string>>(new Set());
@@ -111,17 +119,16 @@ export function LinkHealth({ focus, isLive, onReview, onClose, onChanged }: {
   useEffect(() => { if (cats !== rawCats) setCats(cats); }, [cats, rawCats]);
   // Archive all N shown: the confirm sheet is open
   const [confirmAll, setConfirmAll] = useState(false);
-  // a bulk Approve: the issues in it and when it began, for the progress row under the bulk bar
   // the read and archive marks Notifications keeps for these items
   const [marks, setMarks] = useState<{ unread: Set<string>; archived: Set<string> }>({ unread: new Set(), archived: new Set() });
   // the latest bulk Approve, read from the runs Quorum keeps, so its progress shows again after leaving and coming back.
   // Dismiss hides it on this Mac
   const [hiddenBatch, setHiddenBatch] = useState<string | null>(() => { try { return localStorage.getItem('quorum.hiddenBatch'); } catch { return null; } });
-  // the bulk plan sheet: Approve on several issues, by their row ids
+  // the bulk plan sheet: Approve on several items, by their row ids
   const [plan, setPlan] = useState<{ ids: string[] } | null>(null);
   // Needs review as main counts it (memory-review-count), the same number as the Memory health button and the tree
   const [reviewN, setReviewN] = useState(0);
-  // the past fixes and the rules Quorum proposes that wait in Needs review, shown with the Notifications row
+  // the past fixes and the rules Quorum proposes that wait in Needs review, from the activity feed
   const [others, setOthers] = useState<FeedRow[]>([]);
   // focus lands on the heading when the last-run card is dismissed
   const headRef = useRef<HTMLHeadingElement>(null);
@@ -140,7 +147,7 @@ export function LinkHealth({ focus, isLive, onReview, onClose, onChanged }: {
   // a run's progress, and the list again once it ends
   // the Approve mark of every item the run holds gives way to the run: a batch reports under its own key, so its items
   // are read from the run, or their spinner would stay after the run ended
-  useEffect(() => window.quorum.onFixRun((r) => { setRuns((xs) => [r, ...xs.filter((x) => x.id !== r.id)]); setApproving((ks) => { const held = runKeys(r).filter((k) => ks.has(k)); if (!held.length) return ks; const n = new Set(ks); for (const k of held) n.delete(k); return n; }); if (r.status === 'error') setEndedHere((s) => new Set([...s, r.id])); if (r.status === 'success' || r.status === 'error') { load(); window.setTimeout(() => load(), 8300); } }), [load]);
+  useEffect(() => window.quorum.onFixRun((r) => { setRuns((xs) => [r, ...xs.filter((x) => x.id !== r.id)]); setApproving((ks) => { const held = runItemIds(r).filter((k) => ks.has(k)); if (!held.length) return ks; const n = new Set(ks); for (const k of held) n.delete(k); return n; }); if (r.status === 'error') setEndedHere((s) => new Set([...s, r.id])); if (r.status === 'success' || r.status === 'error') { load(); window.setTimeout(() => load(), 8300); } }), [load]);
   // an issue answered in Notifications leaves this list too: both read the same issues
   useEffect(() => { const go = () => { load(); }; window.addEventListener(CHANGED, go); return () => window.removeEventListener(CHANGED, go); }, [load]);
   useEffect(() => { if (focus) document.getElementById(`lh-${focus.toLowerCase()}`)?.scrollIntoView({ block: 'center' }); }, [focus, items]);
@@ -150,28 +157,26 @@ export function LinkHealth({ focus, isLive, onReview, onClose, onChanged }: {
   const all = (items ?? []).filter((m) => !m.held);
   const left = leftOf(all);
   const counts = categoryCounts(all, left);
-  // an issue being fixed keeps its row and place, loading, until its run ends; then the run lists under Accepted
-  // a batch is live for each link issue in it
-  const liveRuns = new Map(runs.filter((r) => r.status === 'queued' || r.status === 'running').flatMap((r) => (r.kind === 'batch' ? (r.items ?? []).filter((i) => i.kind === 'link').map((i) => [i.key, r] as const) : [[r.key, r] as const])));
+  // the row ids each queued or running fix holds: an item being fixed keeps its row and place, working, until its run
+  // ends; then the run lists at the item's time (memoryHealth.js runAt)
+  const liveRuns = new Map(runs.filter((r) => r.status === 'queued' || r.status === 'running').flatMap((r) => runItemIds(r).map((id) => [id, r] as const)));
   const types = pickedTypes(cats);
-  const open = types.issues ? healthList(all, { tab: 'open', categories: types.links, q, sort, left }) : [];
-  const openKeys = new Set(all.map((i) => i.target.toLowerCase()));
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  // a fix that failed lists no row of its own while its issues are back in Needs review: they read as not yet approved
-  const backOpen = (r: FixRun) => r.status === 'error' && (r.kind === 'batch' ? !!r.items?.length && r.items.every((i) => i.kind === 'link' && openKeys.has(i.key)) : openKeys.has(r.key));
-  const ended = cats.length ? [] : runs
-    .filter((r) => !r.undoneAt && !backOpen(r) && (r.endedAt || !openKeys.has(r.key)) && words.every((w) => r.target.toLowerCase().includes(w)))
-    .sort((a, b) => (b.endedAt ?? b.queuedAt) - (a.endedAt ?? a.queuedAt));
-  const shelved = ended.filter((r) => marks.archived.has(runId(r)));
-  const showing = ended.filter((r) => !marks.archived.has(runId(r)));
-  const unreadOf = (e: Entry) => marks.unread.has('issue' in e ? issueId(e.issue.key) : runId(e.run));
-  type Entry = { issue: Issue } | { run: FixRun };
-  // All: the items to decide, then the fixes, newest first; a fixed item leaves its place without pushing the list.
-  // Needs review keeps only the items
-  const lively: Entry[] = [...open.map((issue) => ({ issue })), ...showing.map((run) => ({ run }))];
+  const has = (text: string) => words.every((w) => text.toLowerCase().includes(w));
+  const issuesOf = (side: 'open' | 'left') => (types.issues ? healthList(all, { tab: side, categories: types.links, q, sort, left }) : []);
+  // past fixes, proposed rules and fix runs list when no Type filter is on
+  const othersOpen = cats.length ? [] : others.filter((r) => has(r.summary.line));
+  // every item that lists, open or archived: a run that holds only these shows through their rows (runsShown)
+  const present = new Set([...all.map((m) => issueId(m.target.toLowerCase())), ...findings.map((f) => findingId(f.key)), ...others.map((r) => r.id)]);
+  const ran = cats.length ? [] : runsShown(runs, present).filter((r) => has(r.target));
+  type Entry = HealthEntry<FixRun, MemoryFinding, FeedRow>;
+  const unreadOf = (e: Entry) => marks.unread.has(e.id) || (e.kind === 'other' && e.row.unread);
+  // All: every kind in one list, newest first by default. Needs review keeps the items waiting for a decision; Archived
+  // lists the fixes set aside and the items archived without fixing them
+  const lively = healthEntries({ issues: issuesOf('open'), runs: ran.filter((r) => !marks.archived.has(runId(r))), findings: shownFindings(findings, { archived: false, q, picked: cats }), others: othersOpen, sort });
   const entries: Entry[] = gate.checking ? [] : tab === 'archived'
-    ? [...shelved.map((run) => ({ run })), ...(types.issues ? healthList(all, { tab: 'left', categories: types.links, q, sort, left }) : []).map((issue) => ({ issue }))]
-    : review ? open.map((issue) => ({ issue })).filter((e) => tab !== 'unread' || unreadOf(e))
+    ? healthEntries({ issues: issuesOf('left'), runs: ran.filter((r) => marks.archived.has(runId(r))), findings: shownFindings(findings, { archived: true, q, picked: cats }), sort })
+    : review ? lively.filter((e) => e.kind !== 'run' && (tab !== 'unread' || unreadOf(e)))
       : tab === 'unread' ? lively.filter(unreadOf) : lively;
   const unreadN = lively.filter(unreadOf).length;
   // the newest bulk Approve's banner: two or more items. One item approved on its own shows its progress in its row
@@ -188,32 +193,30 @@ export function LinkHealth({ focus, isLive, onReview, onClose, onChanged }: {
   const batchLive = !!planNow && ((bulkShown && planNow.batch === lastBatch) || (planNow.items?.length ?? 0) < 2);
   // the Fixing line under the heading: the fix working now, or the next one waiting, when the bulk banner does not show it
   const nowFixing = [...runs].filter((r) => (r.status === 'running' || r.status === 'queued') && !(bulkShown && r.batch === lastBatch)).sort((a, b) => (a.status === 'running' ? 0 : 1) - (b.status === 'running' ? 0 : 1) || a.queuedAt - b.queuedAt)[0] ?? null;
-  const fixingName = (r: FixRun) => { const ks = runKeys(r); return ks.length === 1 ? all.find((m) => m.target.toLowerCase() === ks[0])?.target ?? r.items?.[0]?.title ?? r.target : r.target; };
+  const fixingName = (r: FixRun) => { const ks = runKeys(r); return ks.length === 1 ? all.find((m) => m.target.toLowerCase() === ks[0])?.target ?? r.items?.[0]?.title ?? r.target : r.items?.length === 1 ? r.items[0].title : r.target; };
   // Stop: the run ends before its next step and puts back every note it changed; an item whose run already ended
   // (or never started) just leaves its working state
-  const stopFix = async (r: FixRun | null, keys: string[]) => {
-    setApproving((ks) => { const n = new Set(ks); for (const k of [...keys, ...(r ? runKeys(r) : [])]) n.delete(k); return n; });
+  const stopFix = async (r: FixRun | null, ids: string[]) => {
+    setApproving((ks) => { const n = new Set(ks); for (const k of [...ids, ...(r ? runItemIds(r) : [])]) n.delete(k); return n; });
     if (r) await window.quorum.fixCancel(r.id).catch(() => 0);
     load();
   };
-  const list = entries.flatMap((e) => ('issue' in e ? [e.issue] : []));
-  const idOf = (e: Entry) => ('issue' in e ? e.issue.key : e.run.id);
-  const openN = reviewN;
-  // past fixes and proposed rules list under All and Needs review when no link type filter is on
-  const othersShown = cats.length || tab === 'archived' || gate.checking ? [] : others.filter((r) => (tab !== 'unread' || r.unread) && words.every((w) => r.summary.line.toLowerCase().includes(w)));
+  // a press on Approve shows the spinner until the call answers; the item's run takes over from there
+  const pressing = async (id: string, go: () => Promise<void>) => {
+    setApproving((s) => new Set([...s, id]));
+    try { await go(); } finally { setApproving((s) => { const n = new Set(s); n.delete(id); return n; }); }
+  };
   const decideOther = async (r: FeedRow, v: 'approve' | 'dismiss') => {
     const { failed } = await window.quorum.activityReview([{ kind: r.review!.kind, abs: r.target.abs, key: r.review!.key }], v);
     await after(failed.length ? failed[0].error : r.review!.kind === 'past-fix' ? (v === 'approve' ? 'Approved the corrective fix' : 'Kept the fix') : v === 'approve' ? 'Stopped flagging them' : 'Archived it');
   };
   const archiveOther = async (r: FeedRow, on: boolean) => { await window.quorum.activityArchive([{ id: r.id }], on).catch(() => 0); await after(on ? 'Archived it' : 'Moved back to review'); };
-  // findings show under All, Needs review and Archived, narrowed by the rules picked in the Type filter
-  const findingsShown = tab !== 'unread' && !gate.checking && findings.some((f) => f.archived === (tab === 'archived') && types.finding(f));
   // Archive all N shown, in Needs review: every item the filters show, on every page (memoryHealth.js archiveAllPlan)
-  const allShown = archiveAllPlan({
-    issues: review && tab !== 'archived' && !gate.checking ? list : [],
-    findings: review && tab !== 'archived' && findingsShown ? shownFindings(findings, { archived: false, q, picked: cats }) : [],
-    others: review && tab !== 'archived' ? othersShown : [],
-  });
+  const allShown = archiveAllPlan(review && tab !== 'archived' && !gate.checking ? {
+    issues: entries.flatMap((e) => (e.kind === 'issue' ? [e.issue] : [])),
+    findings: entries.flatMap((e) => (e.kind === 'finding' ? [e.finding] : [])),
+    others: entries.flatMap((e) => (e.kind === 'other' ? [e.row] : [])),
+  } : {});
   const archiveAll = async () => {
     setConfirmAll(false);
     setBusy(true);
@@ -252,7 +255,7 @@ export function LinkHealth({ focus, isLive, onReview, onClose, onChanged }: {
   };
   // one or many issues decided; the list, the tree, the button count and Notifications all read again
   const decide = async (issues: Issue[], verdict: 'approve' | 'dismiss') => {
-    if (verdict === 'approve') setApproving((s) => new Set([...s, ...issues.map((i) => i.key)]));
+    if (verdict === 'approve') setApproving((s) => new Set([...s, ...issues.map((i) => issueId(i.key))]));
     setBusy(true);
     const lines: string[] = [];
     let firstError = '';
@@ -263,7 +266,7 @@ export function LinkHealth({ focus, isLive, onReview, onClose, onChanged }: {
       // a new Approve starts clean: the error of the fix before it goes
       if (verdict === 'approve') { const f = failures.get(issueId(i.key)); if (f) dismissError(f.run, i.key); }
       try { lines.push(verdict === 'approve' ? await acceptIssue(i) : (await window.quorum.activityArchive([{ id: issueId(i.key) }], true), 'Archived without fixing it')); heard.push(i); }
-      catch (e) { firstError ||= String(e).replace(/^.*Error:\s*/, ''); setApproving((ks) => { const n = new Set(ks); n.delete(i.key); return n; }); }
+      catch (e) { firstError ||= String(e).replace(/^.*Error:\s*/, ''); setApproving((ks) => { const n = new Set(ks); n.delete(issueId(i.key)); return n; }); }
     }
     setBusy(false);
     for (const [k, w] of waits) if (!heard.some((i) => i.key === k)) w.off();
@@ -275,92 +278,187 @@ export function LinkHealth({ focus, isLive, onReview, onClose, onChanged }: {
     // an Approve that started says nothing here: the Fixing line reads from the run while it works, and goes when it ends
     await after(issues.length === 1 ? (verdict === 'approve' && lines.length ? '' : lines[0] ?? firstError) : `${verdict === 'approve' ? 'Approved' : 'Archived'} ${lines.length} of ${issues.length}${failed ? `. ${firstError}` : ''}`);
   };
-  const back = async (issues: Issue[], fixes: FixRun[] = []) => {
-    await window.quorum.activityArchive([...issues.map((i) => ({ id: issueId(i.key) })), ...fixes.map((r) => ({ id: runId(r) }))], false);
-    toast(issues.length + fixes.length === 1 ? 'Moved back' : `Moved ${issues.length + fixes.length} back`);
-    await after(issues.length === 1 ? 'Moved back to review' : `Moved ${issues.length} back to review`);
+  // Move back to review, from Archived: issues and fixes through their marks, findings through their own archive
+  const moveBack = async (list: Entry[]) => {
+    const ids = list.flatMap((e) => (e.kind === 'finding' ? [] : [{ id: e.id }]));
+    const keys = list.flatMap((e) => (e.kind === 'finding' ? [e.finding.key] : []));
+    if (ids.length) await window.quorum.activityArchive(ids, false);
+    if (keys.length) await window.quorum.memoryFindingsArchive(keys, false);
+    toast(list.length === 1 ? 'Moved back' : `Moved ${list.length} back`);
+    await after(list.length === 1 ? 'Moved back to review' : `Moved ${list.length} back to review`);
   };
 
   // the first pages of the list, and far enough to show the issue a link opened here for
-  const focusAt = focus ? entries.findIndex((e) => 'issue' in e && e.issue.key === focus.toLowerCase()) : -1;
+  const focusAt = focus ? entries.findIndex((e) => e.kind === 'issue' && e.issue.key === focus.toLowerCase()) : -1;
   const pageEntries = entries.slice(0, Math.max(shownN, focusAt + 1));
-  const pageIds = pageEntries.map(idOf);
+  const pageIds = pageEntries.map((e) => e.id);
   const view = bulkView(pageIds, bulk, entries.length);
   // with Select all on, every entry that matches counts as picked, on this page or not
-  const picked = new Set(selectedIds(bulk, pageIds, entries.map(idOf)));
-  // the Approve mark stays until the issue's run reports in (see onFixRun), so the row never flickers between the two
-  const sel = list.filter((i) => picked.has(i.key) && !liveRuns.has(i.key));
-  const pickedRuns = entries.flatMap((e) => ('run' in e && picked.has(e.run.id) && e.run.endedAt ? [e.run] : []));
-  const pickedLeft = tab === 'archived' ? entries.flatMap((e) => ('issue' in e && picked.has(e.issue.key) ? [e.issue] : [])) : [];
-  const markRead = async (ids: string[]) => { await window.quorum.activityMark(ids.map((id) => ({ id, abs: "" })), false).catch(() => 0); load(); window.dispatchEvent(new Event(CHANGED)); };
+  const picked = new Set(selectedIds(bulk, pageIds, entries.map((e) => e.id)));
+  // what each bulk action takes from the picked entries, of every kind, and how many it leaves out (memoryHealth.js
+  // bulkParts): an item being fixed and a fix still running wait until the run ends
+  const parts = bulkParts(entries, picked, { live: new Set([...liveRuns.keys(), ...approving]), archived: tab === 'archived' });
+  const approveIssues = parts.approve.flatMap((e) => (e.kind === 'issue' ? [e.issue] : []));
+  const unreadPicked = entries.filter((e) => picked.has(e.id) && unreadOf(e));
+  const markRead = async (ids: string[]) => { await window.quorum.activityMark(ids.map((id) => ({ id, abs: '' })), false).catch(() => 0); load(); window.dispatchEvent(new Event(CHANGED)); };
   const toggle = (k: string) => setBulk((s) => toggleOne(k, s, pageIds));
   const clear = () => setBulk(NO_SELECTION);
   const catLabel: Record<string, string> = Object.fromEntries(typeList);
-
-  // View opens the note on its issue with the drawer open; a click on the row or the chevron folds the write-up open
-  const [unfolded, setUnfolded] = useState<Set<string>>(new Set());
-  // opening a row's details counts as reading it
-  const fold = (k: string) => {
-    if (!unfolded.has(k) && marks.unread.has(issueId(k))) markRead([issueId(k)]);
-    setUnfolded((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
+  const archivePicked = async () => {
+    const list = parts.archive;
+    setBusy(true);
+    let error = '';
+    try {
+      // issues, fixes, past fixes and proposed rules through their archive marks; a fix also leaves the banner; findings
+      // through their own archive, so they come back when their evidence changes
+      const ids = list.flatMap((e) => (e.kind === 'finding' ? [] : [{ id: e.id }]));
+      if (ids.length) await window.quorum.activityArchive(ids, true);
+      for (const e of list) if (e.kind === 'run') await window.quorum.fixDismiss([e.run.id]).catch(() => 0);
+      const keys = list.flatMap((e) => (e.kind === 'finding' ? [e.finding.key] : []));
+      if (keys.length) await window.quorum.memoryFindingsArchive(keys, true);
+    } catch (e) { error = String(e).replace(/^.*Error:\s*/, '') || 'That did not work'; }
+    setBusy(false);
+    const kept = parts.archiveSkipped ? ` ${parts.archiveSkipped} being fixed ${parts.archiveSkipped === 1 ? 'stays' : 'stay'} until ${parts.archiveSkipped === 1 ? 'its fix ends' : 'their fixes end'}.` : '';
+    toast(error || `Archived ${list.length}.${kept} They are under Archived when you want them again.`, error ? 'error' : 'ok');
+    await after(error || `Archived ${list.length}`);
   };
-  const stop = (e: React.SyntheticEvent) => e.stopPropagation();
-  const row = (i: Issue) => {
-    const fixRun = liveRuns.get(i.key);
-    const working = approving.has(i.key) || !!fixRun;
-    const waiting = fixRun ? fixRun.status === 'queued' : false;
-    const fail = working || tab === 'archived' ? null : failures.get(issueId(i.key)) ?? null;
-    const failShown = !!fail && !seen.has(seenKey(fail.run, i.key));
-    const stopWhat = fixRun?.kind === 'batch' && (fixRun.items?.length ?? 0) > 1 ? 'Stop the batch' : 'Stop the fix';
+  // Approve on the picked items: several that run through the planner open the bulk plan sheet as one batch; one runs
+  // on its own; a proposed ignore rule is approved on its own either way
+  const approvePicked = async () => {
+    const rest = parts.approve.filter((e) => !parts.planned.includes(e));
+    for (const e of rest) if (e.kind === 'other') await decideOther(e.row, 'approve');
+    if (parts.planned.length > 1) { setPlan({ ids: parts.planned.map((e) => e.id) }); return; }
+    const one = parts.planned[0];
+    if (!one) return;
+    if (one.kind === 'issue') await decide([one.issue], 'approve');
+    else if (one.kind === 'finding') await approveFinding(one.finding, one.finding.fix?.pick ? ticked(one.finding) : undefined);
+    else if (one.kind === 'other') await decideOther(one.row, 'approve');
+  };
+  // the tip on a bulk action that leaves picked items out: Archive waits on the items being fixed, and Approve also
+  // leaves out the fixes, which have nothing to approve
+  const leftOut = (n: number, verb: 'Archive' | 'Approve') => (n ? `${n} of the ${parts.picked} picked ${verb === 'Archive' ? (n === 1 ? 'is being fixed' : 'are being fixed') : n === 1 ? 'is a fix or is being fixed' : 'are fixes or are being fixed'}, so ${verb} leaves ${n === 1 ? 'it' : 'them'} out` : undefined);
+
+  // a click on the row or the chevron folds its details open; a fix that ran in the last day starts open, its banner in view
+  const [unfolded, setUnfolded] = useState<Set<string>>(new Set());
+  const isOpen = (e: Entry) => unfolded.has(e.id) !== (e.kind === 'run' && !!e.run.showBanner);
+  // opening a row's details counts as reading it
+  const fold = (e: Entry) => {
+    if (!isOpen(e) && tab !== 'archived' && unreadOf(e)) markRead([e.id]);
+    setUnfolded((s) => { const n = new Set(s); if (n.has(e.id)) n.delete(e.id); else n.add(e.id); return n; });
+  };
+  const viewed = (e: Entry) => { if (unreadOf(e)) markRead([e.id]); };
+  const stopButton = (r: FixRun | null, id: string) => {
+    const what = r?.kind === 'batch' && (r.items?.length ?? 0) > 1 ? 'Stop the batch' : 'Stop the fix';
+    return <button className="icon-btn mh-icon mh-busy mh-stop" aria-label={what} data-tip={`${what}. Quorum puts back any note it changed`} onClick={() => stopFix(r, [id])}><i className="run-spin" /><IconStop className="mh-stop-icon" width={14} height={14} /></button>;
+  };
+  // a failed or cancelled fix shows why on its item's row until it is dismissed; key: the issue's link key (how the
+  // dismissed errors are kept), or the item's row id
+  const failBanner = (id: string, key: string, title: string, recommend: string, retry: { off: boolean; tip: string; go: () => void }, byHand?: () => void) => {
+    const fail = tab === 'archived' ? null : failures.get(id) ?? null;
+    if (!fail || seen.has(seenKey(fail.run, key))) return null;
     return (
-    <div key={i.key} id={`lh-${i.key}`} className={`conn-row nf-row mh-row${focus?.toLowerCase() === i.key ? ' focus' : ''}${working ? (waiting ? ' working waiting' : ' running working') : ''}`}>
-      <div className="conn-line nf-line" role="button" tabIndex={0} aria-label={i.title} aria-expanded={unfolded.has(i.key)} onClick={() => fold(i.key)} onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); fold(i.key); } }}>
-        <label className="nf-check" onClick={stop}><input type="checkbox" checked={picked.has(i.key)} aria-label="Select" onChange={() => toggle(i.key)} /></label>
-        <span className="nf-who"><img src={markReview} alt="Quorum, needs review" width={32} height={32} /></span>
-        <span className="nf-main">
-          <span className="nf-head"><strong className="conn-title nf-title" data-tip={i.title}>{i.title}</strong>{tab !== 'archived' && marks.unread.has(issueId(i.key)) && <i className="nf-dot" role="img" aria-label="Unread" data-tip="Unread" />}</span>
-          <span className="nf-sub"><span className="nf-when" title={i.lastAt ? new Date(i.lastAt).toLocaleString() : undefined}>{i.lastAt ? ago(i.lastAt) : ''}</span></span>
-        </span>
-        <span className="nf-side mh-side">
-          {/* the date sits on the right; on hover it slides out and the actions slide in, the way Home's rows do */}
-          <span className="mh-swap" onClick={stop} onKeyDown={stop}>
-            <span className="mh-when"><StatusBadge status={tab === 'archived' ? 'dismissed' : waiting ? 'waiting' : 'review'} /></span>
-            <span className="mh-hover">
-              {/* View opens the note on its issue with the drawer open */}
-              <ViewButton onView={() => { if (marks.unread.has(issueId(i.key))) markRead([issueId(i.key)]); onReview(i); }} />
-              {tab === 'archived'
-                ? <RowMenu label="Move back to review" onPick={() => back([i])} />
-                : <>
-                    <DismissButton disabled={busy || working} onDismiss={() => decide([i], 'dismiss')} />
-                    {working
-                      ? <button className="icon-btn mh-icon mh-busy mh-stop" aria-label={stopWhat} data-tip={`${stopWhat}. Quorum puts back any note it changed`} onClick={() => stopFix(fixRun ?? null, [i.key])}><i className="run-spin" /><IconStop className="mh-stop-icon" width={14} height={14} /></button>
-                      : <button className="icon-btn mh-icon mh-yes" disabled={busy || locked(i)} aria-label="Approve" data-tip={locked(i) ? 'Waits until the run writing these notes finishes' : `Approve: ${i.recommend}`} onClick={() => decide([i], 'approve')}><IconCheck width={16} height={16} /></button>}
-                  </>}
-            </span>
-          </span>
-          <span className="nf-tools" onClick={stop} onKeyDown={stop}>
-            <button className={`icon-btn conn-fold${unfolded.has(i.key) ? ' open' : ''}`} aria-expanded={unfolded.has(i.key)} aria-label={unfolded.has(i.key) ? 'Hide details' : 'Show details'} onClick={() => fold(i.key)}><IconChevron width={14} height={14} /></button>
-          </span>
-        </span>
-      </div>
-      {failShown && fail && (
-        <FixError title={fail.cancelled ? 'Fix cancelled.' : 'Fix failed.'} reason={fail.error} fresh={endedHere.has(fail.run)} onDismiss={() => dismissError(fail.run, i.key)}
-          actions={[
-            { label: 'Try again', primary: true, disabled: busy || locked(i), tip: locked(i) ? 'Waits until the run writing these notes finishes' : 'Waits until Quorum finishes the change in progress', onClick: () => decide([i], 'approve') },
-            { label: 'Fix by hand', onClick: () => { dismissError(fail.run, i.key); onReview(i); } },
-            { label: 'Report as issue', onClick: () => openReport({ title: `Memory health fix ${fail.cancelled ? 'cancelled' : 'failed'}`, context: { view: 'settings/memory', doing: 'Running the fix on an item in Memory health', error: fail.error, screen: [{ label: 'Item', value: i.title }, { label: 'Recommendation', value: i.recommend ?? '' }, { label: 'Last fix', value: fail.error }], action: 'fix', runId: String(fail.run) } }) },
-          ]} />
-      )}
-      <div className={`fold-anim${unfolded.has(i.key) ? ' open' : ''}`} aria-hidden={!unfolded.has(i.key)}>
-        <div className="fold-inner">
-        <div className="conn-sub conn-fold-body nf-details mh-fold">
-          {tab === 'archived'
-            ? <><IssueParts parts={[['Dismissed', 'Archived without fixing it. The links stay as they are; move it back to review to fix it later.']]} /><ReviewDetails meta={issueMeta(i)} /></>
-            : <>{fixRun && <RunBanner run={{ ...fixRun, showBanner: true }} />}<ReviewDetails recommendation={fixRun ? undefined : i.recommend} problem={i.problem} solution={i.solution} value={i.value} meta={issueMeta(i)} /></>}
-        </div>
-        </div>
-      </div>
-    </div>
+      <FixError title={fail.cancelled ? 'Fix cancelled.' : 'Fix failed.'} reason={fail.error} fresh={endedHere.has(fail.run)} onDismiss={() => dismissError(fail.run, key)}
+        actions={[
+          { label: 'Try again', primary: true, disabled: busy || retry.off, tip: retry.tip, onClick: () => { dismissError(fail.run, key); retry.go(); } },
+          ...(byHand ? [{ label: 'Fix by hand', onClick: () => { dismissError(fail.run, key); byHand(); } }] : []),
+          { label: 'Report as issue', onClick: () => openReport({ title: `Memory health fix ${fail.cancelled ? 'cancelled' : 'failed'}`, context: { view: 'settings/memory', doing: 'Running the fix on an item in Memory health', error: fail.error, screen: [{ label: 'Item', value: title }, { label: 'Recommendation', value: recommend }, { label: 'Last fix', value: fail.error }], action: 'fix', runId: String(fail.run) } }) },
+        ]} />
+    );
+  };
+  const WAIT_TIP = 'Waits until Quorum finishes the change in progress';
+  // every row the same: the checkbox, the mark, the title with its unread dot, the time and the kind, then View, the
+  // status (its actions slide in over it on hover) and the chevron; the details fold open under it
+  const row = (e: Entry) => {
+    const archived = tab === 'archived';
+    const base = { picked: picked.has(e.id), onPick: () => toggle(e.id), unread: !archived && unreadOf(e), open: isOpen(e), onFold: () => fold(e), at: e.at };
+    if (e.kind === 'run') {
+      const run = e.run;
+      const live = run.status === 'queued' || run.status === 'running';
+      const n = run.items?.length ?? 0;
+      const what = `${n} memory ${n === 1 ? 'fix' : 'fixes'}`;
+      const line = run.kind === 'batch'
+        ? run.status === 'queued' ? `Waiting to apply ${what}` : live ? `Applying ${what}` : run.status === 'success' ? (run.auto ? `Quorum applied ${what} on its own` : `Applied ${what}`) : `Could not apply ${what}`
+        : run.status === 'queued' ? `Waiting to fix “${run.target}”` : live ? `Fixing “${run.target}”` : run.status === 'success' ? `Fixed “${run.target}”` : `Could not fix “${run.target}”`;
+      return (
+        <HealthRow key={e.id} {...base} cls={live ? ' running' : ''} title={line} whenTip={`${live ? 'Approved' : 'Ended'} ${new Date(run.endedAt ?? run.queuedAt).toLocaleString()}`}
+          label={run.kind === 'batch' ? run.title || 'Memory fixes' : 'Link fix'} extra={run.by ? <> · Approved by {run.by}</> : null}
+          status={runStatus(run)} actions={run.status === 'success' && <UndoMenu run={run} />}>
+          <RunBanner run={run} />
+          <ReviewDetails problem={run.problem} solution={run.solution} value={run.value} meta={run.meta} />
+        </HealthRow>
+      );
+    }
+    if (e.kind === 'finding') {
+      const f = e.finding;
+      const fixRun = liveRuns.get(e.id) ?? null;
+      const working = approving.has(e.id) || !!fixRun;
+      const waiting = fixRun?.status === 'queued';
+      const says = findingSays(f, drafts);
+      const tickedN = ticked(f).length;
+      const approve = () => pressing(e.id, () => approveFinding(f, f.fix?.pick ? ticked(f) : undefined));
+      const open = f.notes.length ? () => { viewed(e); openNote(f.abs); } : undefined;
+      return (
+        <HealthRow key={e.id} {...base} cls={working ? (waiting ? ' working waiting' : ' running working') : ''} title={f.title} label={f.rule}
+          onView={open} status={archived ? 'dismissed' : waiting ? 'waiting' : 'review'}
+          actions={archived
+            ? <RowMenu label="Move back to review" onPick={() => archiveFindings([f.key], false)} />
+            : <>
+                <DismissButton disabled={busy || working} onDismiss={() => archiveFindings([f.key], true)} />
+                {working ? stopButton(fixRun, e.id)
+                  : <button className="icon-btn mh-icon mh-yes" disabled={busy || (!!f.fix?.pick && !tickedN)} aria-label="Approve" data-tip={f.fix?.pick ? `Approve: ${says} (${tickedN} of ${f.notes.length} ticked)` : `Approve: ${says}`} onClick={approve}><IconCheck width={16} height={16} /></button>}
+              </>}
+          banner={working ? null : failBanner(e.id, e.id, f.title, says, { off: !!f.fix?.pick && !tickedN, tip: WAIT_TIP, go: approve }, open)}>
+          {fixRun && <RunBanner run={{ ...fixRun, showBanner: true }} />}
+          <FindingDetails finding={f} drafts={drafts} archived={archived} ticked={ticked(f)} onTick={(rel) => tick(f, rel)} />
+        </HealthRow>
+      );
+    }
+    if (e.kind === 'other') {
+      const r = e.row;
+      const fixRun = liveRuns.get(e.id) ?? null;
+      const working = approving.has(e.id) || !!fixRun;
+      const waiting = fixRun?.status === 'queued';
+      const approve = () => pressing(e.id, () => decideOther(r, 'approve'));
+      const open = r.target.abs ? () => { viewed(e); openNote(r.target.abs); } : undefined;
+      const recommend = r.summary.recommendation ?? '';
+      return (
+        <HealthRow key={e.id} {...base} cls={working ? (waiting ? ' working waiting' : ' running working') : ''} title={r.summary.line}
+          label={r.review?.kind === 'ignore' ? 'Proposed ignore rule' : r.details.find(([k]) => k === 'What')?.[1] ?? 'Past fix to check'}
+          onView={open} viewOff={!!r.target.gone} status={waiting ? 'waiting' : 'review'}
+          actions={<>
+            <DismissButton disabled={busy || working} onDismiss={() => archiveOther(r, true)} />
+            {working ? stopButton(fixRun, e.id)
+              : <button className="icon-btn mh-icon mh-yes" disabled={busy} aria-label="Approve" data-tip={`Approve: ${recommend}`} onClick={approve}><IconCheck width={16} height={16} /></button>}
+          </>}
+          banner={working ? null : failBanner(e.id, e.id, r.summary.line, recommend, { off: false, tip: WAIT_TIP, go: approve }, open)}>
+          {fixRun && <RunBanner run={{ ...fixRun, showBanner: true }} />}
+          <ReviewDetails recommendation={fixRun ? undefined : r.summary.recommendation} problem={r.summary.problem} solution={r.summary.solution} value={r.summary.value} meta={r.details.filter(([k]) => k !== 'History')} />
+          {r.draft && <DraftEvidence draft={r.draft} />}
+        </HealthRow>
+      );
+    }
+    const i = e.issue;
+    const fixRun = liveRuns.get(e.id) ?? null;
+    const working = approving.has(e.id) || !!fixRun;
+    const waiting = fixRun ? fixRun.status === 'queued' : false;
+    // View opens the note on its issue with the drawer open
+    const lockTip = locked(i) ? 'Waits until the run writing these notes finishes' : WAIT_TIP;
+    return (
+      <HealthRow key={e.id} {...base} domId={`lh-${i.key}`} cls={`${focus?.toLowerCase() === i.key ? ' focus' : ''}${working ? (waiting ? ' working waiting' : ' running working') : ''}`}
+        title={i.title} whenTip={i.lastAt ? new Date(i.lastAt).toLocaleString() : undefined} label={catLabel[i.category] ?? i.category}
+        onView={() => { viewed(e); onReview(i); }} status={archived ? 'dismissed' : waiting ? 'waiting' : 'review'}
+        actions={archived
+          ? <RowMenu label="Move back to review" onPick={() => moveBack([e])} />
+          : <>
+              <DismissButton disabled={busy || working} onDismiss={() => decide([i], 'dismiss')} />
+              {working ? stopButton(fixRun, e.id)
+                : <button className="icon-btn mh-icon mh-yes" disabled={busy || locked(i)} aria-label="Approve" data-tip={locked(i) ? 'Waits until the run writing these notes finishes' : `Approve: ${i.recommend}`} onClick={() => decide([i], 'approve')}><IconCheck width={16} height={16} /></button>}
+            </>}
+        banner={working ? null : failBanner(e.id, i.key, i.title, i.recommend ?? '', { off: locked(i), tip: lockTip, go: () => decide([i], 'approve') }, () => onReview(i))}>
+        {archived
+          ? <><IssueParts parts={[['Dismissed', 'Archived without fixing it. The links stay as they are; move it back to review to fix it later.']]} /><ReviewDetails meta={issueMeta(i)} /></>
+          : <>{fixRun && <RunBanner run={{ ...fixRun, showBanner: true }} />}<ReviewDetails recommendation={fixRun ? undefined : i.recommend} problem={i.problem} solution={i.solution} value={i.value} meta={issueMeta(i)} /></>}
+      </HealthRow>
     );
   };
 
@@ -393,7 +491,7 @@ export function LinkHealth({ focus, isLive, onReview, onClose, onChanged }: {
         <Segmented kind="tabs" label="Show" value={tab} onChange={(id) => { setTab(id); if (id === 'archived') setReview(false); }}
           options={([['all', 'All'], ['unread', 'Unread'], ['archived', 'Archived']] as [Tab, string][]).map(([id, label]) => ({ id, label: <>{label}{id === 'unread' && unreadN ? <span className="nf-count">{unreadN}</span> : null}</> }))} />
         <button className={`nf-toggle${review ? ' on' : ''}`} aria-pressed={review} onClick={() => { setReview((r) => !r); if (tab === 'archived') setTab('all'); }}>
-          Needs review{openN ? <span className="nf-count review">{openN}</span> : null}
+          Needs review{reviewN ? <span className="nf-count review">{reviewN}</span> : null}
         </button>
         <span className="nf-fill" />
         <SearchButton open={searching || !!q} label="Search Memory health" onToggle={() => { if (searching || q) { setQ(''); setSearching(false); } else { setSearching(true); window.setTimeout(() => searchRef.current?.focus(), 60); } }} />
@@ -420,12 +518,13 @@ export function LinkHealth({ focus, isLive, onReview, onClose, onChanged }: {
           <BulkPick view={view} across={bulk.across} onPage={() => setBulk((s) => togglePage(pageIds, s))} onAcross={() => setBulk((s) => toggleAcross(pageIds, s))} />
           <span className={`nf-bulk-actions${view.count ? '' : ' hidden'}`} aria-hidden={!view.count}>
             {tab === 'archived'
-              ? <button className="act-pill" disabled={busy} onClick={async () => { await back(pickedLeft, pickedRuns); clear(); await load(); window.dispatchEvent(new Event(CHANGED)); }}>Move back</button>
+              ? <button className="act-pill" disabled={busy || !parts.back.length} onClick={() => moveBack(parts.back)}>Move back</button>
               : <>
-                  {/* left to right: Archive, Mark read, and Approve as the primary action on the far right */}
-                  <button className="icon-btn mh-icon" disabled={busy} aria-label="Archive" data-tip="Archive: set them aside without fixing them" onClick={async () => { if (pickedRuns.length) { await window.quorum.activityArchive(pickedRuns.map((r) => ({ id: runId(r) })), true); for (const r of pickedRuns) await window.quorum.fixDismiss([r.id]).catch(() => 0); } if (sel.length) await decide(sel, 'dismiss'); else { clear(); load(); } }}><IconArchive width={16} height={16} /></button>
-                  <button className="act-pill" disabled={busy || !entries.some((e) => picked.has(idOf(e)) && unreadOf(e))} onClick={async () => { await markRead(entries.filter((e) => picked.has(idOf(e)) && unreadOf(e)).map((e) => ('issue' in e ? issueId(e.issue.key) : runId(e.run)))); clear(); }}>Mark read</button>
-                  <button className="act-pill primary" disabled={busy || !sel.length || sel.some(locked)} onClick={() => (sel.length > 1 ? setPlan({ ids: sel.map((i) => issueId(i.key)) }) : decide(sel, 'approve'))}>Approve</button>
+                  {/* left to right: Archive, Mark read, and Approve as the primary action on the far right. An action that
+                      leaves some picked items out says how many */}
+                  <button className="icon-btn mh-icon" disabled={busy || !parts.archive.length} aria-label={parts.archiveSkipped ? `Archive ${parts.archive.length} of ${parts.picked}` : 'Archive'} data-tip={leftOut(parts.archiveSkipped, 'Archive') ?? 'Archive: set them aside without fixing them'} onClick={archivePicked}><IconArchive width={16} height={16} /></button>
+                  <button className="act-pill" disabled={busy || !unreadPicked.length} onClick={async () => { await markRead(unreadPicked.map((e) => e.id)); clear(); }}>Mark read</button>
+                  <button className="act-pill primary" disabled={busy || !parts.approve.length || approveIssues.some(locked)} data-tip={approveIssues.some(locked) ? 'Waits until the run writing these notes finishes' : leftOut(parts.approveSkipped, 'Approve')} onClick={approvePicked}>{parts.approveSkipped && parts.approve.length ? `Approve ${parts.approve.length} of ${parts.picked}` : 'Approve'}</button>
                 </>}
           </span>
         </div>
@@ -437,16 +536,44 @@ export function LinkHealth({ focus, isLive, onReview, onClose, onChanged }: {
       {/* the last Check everything now pass: when it ran, what it checked and what it added to Needs review */}
       <CatchupSummary onDismissed={() => headRef.current?.focus()} />
       {bulkShown && <BatchBanner runs={bulkList} error={bulkOne?.status === 'error' ? bulkOne.error : null} onCancel={() => window.quorum.fixCancel(lastBatch!)} onDismiss={() => { setHiddenBatch(lastBatch!); try { localStorage.setItem('quorum.hiddenBatch', lastBatch!); } catch { /* the banner just shows again next time */ } }} />}
-      <div className="nf-list">{pageEntries.map((e) => ('issue' in e ? row(e.issue) : <RunRow key={e.run.id} run={e.run} unread={tab !== 'archived' && unreadOf(e)} picked={picked.has(e.run.id)} onPick={() => toggle(e.run.id)} />))}</div>
+      <div className="nf-list">{pageEntries.map(row)}</div>
       {entries.length > pageEntries.length && <button className="act-pill nf-more-btn" onClick={() => { setShownN(pageEntries.length + PAGE); setBulk(dropAcross); }}>Show more</button>}
-      {othersShown.length > 0 && <div className="nf-list">{othersShown.map((r) => (
-        <FeedItem key={r.id} row={r} me={{ name: '', photo: null }} picked={false} busy={busy} onPick={() => {}} onOpen={() => window.dispatchEvent(new CustomEvent('quorum:open-memory', { detail: r.target.abs }))}
-          onOpenFile={(abs) => window.dispatchEvent(new CustomEvent('quorum:open-memory', { detail: abs }))} onMark={(unread) => { window.quorum.activityMark([{ id: r.id, abs: r.target.abs }], unread).catch(() => 0).then(() => load()); }}
-          onDecide={(v) => decideOther(r, v)} onArchive={(on) => archiveOther(r, on)} />
-      ))}</div>}
-      {findingsShown && <MemoryFindings findings={findings.filter(types.finding)} drafts={drafts} archived={tab === 'archived'} q={q} unread={marks.unread} onArchive={archiveFindings} onApprove={approveFinding} onRead={markRead} />}
-      {!entries.length && !findingsShown && !othersShown.length && <div className="nf-empty"><p>{empty}</p></div>}
+      {!entries.length && <div className="nf-empty"><p>{empty}</p></div>}
       {plan && <BulkPlan ids={plan.ids} onClose={() => setPlan(null)} onApplied={() => { clear(); load(); onChanged(); window.dispatchEvent(new Event(CHANGED)); }} />}
+    </div>
+  );
+}
+
+// one Memory health row, the same for every kind: the checkbox, the Quorum mark, the title with its unread dot, and
+// under it the time and the kind; on the right the status, with View and the actions sliding in over it on hover, and
+// the chevron. Nothing on the row moves when the pointer is over it
+function HealthRow({ domId, cls = '', title, at, whenTip, label, extra, unread, picked, open, status, actions, onPick, onFold, onView, viewOff, banner, children }: {
+  domId?: string; cls?: string; title: string; at: number; whenTip?: string; label: string; extra?: React.ReactNode; unread: boolean; picked: boolean; open: boolean;
+  status: ItemStatus; actions?: React.ReactNode; onPick: () => void; onFold: () => void; onView?: () => void; viewOff?: boolean; banner?: React.ReactNode; children: React.ReactNode;
+}) {
+  const stop = (e: React.SyntheticEvent) => e.stopPropagation();
+  return (
+    <div id={domId} className={`conn-row nf-row mh-row${cls}`}>
+      <div className="conn-line nf-line" role="button" tabIndex={0} aria-label={title} aria-expanded={open} onClick={onFold} onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onFold(); } }}>
+        <label className="nf-check" onClick={stop}><input type="checkbox" checked={picked} aria-label="Select" onChange={onPick} /></label>
+        <span className="nf-who"><img src={markReview} alt="Quorum, needs review" width={32} height={32} /></span>
+        <span className="nf-main">
+          <span className="nf-head"><strong className="conn-title nf-title" data-tip={title}>{title}</strong>{unread && <i className="nf-dot" role="img" aria-label="Unread" data-tip="Unread" />}</span>
+          <span className="nf-sub"><span className="nf-when" title={whenTip ?? (at ? new Date(at).toLocaleString() : undefined)}>{at ? ago(at) : ''}</span>{label && <>{at ? ' · ' : ''}{label}</>}{extra}</span>
+        </span>
+        <span className="nf-side mh-side">
+          <StatusSwap status={status}>{onView || actions ? <>{onView && <ViewButton disabled={viewOff} onView={onView} />}{actions}</> : null}</StatusSwap>
+          <span className="nf-tools" onClick={stop} onKeyDown={stop}>
+            <button className={`icon-btn conn-fold${open ? ' open' : ''}`} aria-expanded={open} aria-label={open ? 'Hide details' : 'Show details'} onClick={onFold}><IconChevron width={14} height={14} /></button>
+          </span>
+        </span>
+      </div>
+      {banner}
+      <div className={`fold-anim${open ? ' open' : ''}`} aria-hidden={!open}>
+        <div className="fold-inner">
+          <div className="conn-sub conn-fold-body nf-details mh-fold">{children}</div>
+        </div>
+      </div>
     </div>
   );
 }
@@ -503,42 +630,6 @@ export function IssueDrawer({ issue, at, total, locked, busy, run, fixing, onOpe
             </>}
       </footer>
     </aside>
-  );
-}
-
-// a fix run in Memory health: the same row as an issue, shimmering while it works, with its banner and the issue's
-// details folded open below
-function RunRow({ run, unread, picked, onPick }: { run: FixRun; unread: boolean; picked: boolean; onPick: () => void }) {
-  const [open, setOpen] = useState(!!run.showBanner);
-  const live = run.status === 'queued' || run.status === 'running';
-  const n = run.items?.length ?? 0;
-  const what = `${n} memory ${n === 1 ? 'fix' : 'fixes'}`;
-  const line = run.kind === 'batch'
-    ? run.status === 'queued' ? `Waiting to apply ${what}` : live ? `Applying ${what}` : run.status === 'success' ? (run.auto ? `Quorum applied ${what} on its own` : `Applied ${what}`) : `Could not apply ${what}`
-    : run.status === 'queued' ? `Waiting to fix “${run.target}”` : live ? `Fixing “${run.target}”` : run.status === 'success' ? `Fixed “${run.target}”` : `Could not fix “${run.target}”`;
-  return (
-    <div className={`conn-row nf-row mh-row${live ? ' running' : ''}`}>
-      <div className="conn-line nf-line">
-        <label className="nf-check"><input type="checkbox" checked={picked} aria-label="Select" onChange={onPick} /></label>
-        <span className="nf-who"><img src={markReview} alt="" width={32} height={32} /></span>
-        <span className="nf-main">
-          <span className="nf-head"><strong className="conn-title nf-title" data-tip={line}>{line}</strong>{unread && <i className="nf-dot" role="img" aria-label="Unread" data-tip="Unread" />}</span>
-          <span className="nf-sub"><span className="nf-when" title={new Date(run.endedAt ?? run.queuedAt).toLocaleString()}>{ago(run.endedAt ?? run.queuedAt)}</span>{run.by && <> <span className="nf-sep" aria-hidden="true">•</span> Approved by {run.by}</>}</span>
-        </span>
-        <span className="nf-side mh-side">
-          <StatusSwap status={runStatus(run)}>{run.status === 'success' && <UndoMenu run={run} />}</StatusSwap>
-          <span className="nf-tools"><button className={`icon-btn conn-fold${open ? ' open' : ''}`} aria-expanded={open} aria-label={open ? 'Hide details' : 'Show details'} onClick={() => setOpen((o) => !o)}><IconChevron width={14} height={14} /></button></span>
-        </span>
-      </div>
-      <div className={`fold-anim${open ? ' open' : ''}`} aria-hidden={!open}>
-        <div className="fold-inner">
-          <div className="conn-sub conn-fold-body nf-details mh-fold">
-            <RunBanner run={run} />
-            <ReviewDetails problem={run.problem} solution={run.solution} value={run.value} meta={run.meta} />
-          </div>
-        </div>
-      </div>
-    </div>
   );
 }
 

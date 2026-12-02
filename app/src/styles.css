@@ -2679,9 +2679,9 @@ button.meta-pill:hover:not(:disabled), a.meta-pill:hover, .nf-toggle:hover, .nf-
 .nf-details > .run-banner { margin-bottom: 28px; }
 
 /* a fix that failed or was cancelled: on the item at once, with its reason, Try again, Fix by hand and Dismiss */
-.fix-error { margin: 0 12px 12px 56px; }
+.fix-error { margin: 14px 10px 14px 74px; }
 .fix-error .run-text { overflow-wrap: anywhere; }
-.fix-error-actions { display: flex; gap: 8px; padding: 0 12px 12px; }
+.fix-error-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 12px 12px; }
 /* a fix working on a row: the spinner turns into Stop on hover or focus */
 .mh-stop .mh-stop-icon { display: none; color: var(--danger); }
 .mh-stop:hover .run-spin, .mh-stop:focus-visible .run-spin { display: none; }

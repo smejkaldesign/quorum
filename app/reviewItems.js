@@ -1,6 +1,7 @@
 // The review items of Needs review as the batch planner reads them (batchPlan.js): a missing link's fix, a corrective
 // past fix, and a review rule's fix. Plain Node with no Electron, so main and the read-only plan script build the same
-// items. An item's id is its row id in Notifications.
+// items. An item's id is its row id in Notifications. itemAt is the item's own time (an issue's last change, a past
+// fix's run, a finding's detection); a run keeps it, so Memory health lists the run where its item was (memoryHealth.js runAt)
 import { meetingInstance } from './rules/common.js';
 
 export const ROW = { link: 'r:link:', pastfix: 'r:pastfix:', finding: 'r:find:' };
@@ -24,7 +25,7 @@ export function linkItem(issue, { noteOf = () => null } = {}) {
   const c = issue.candidate;
   // how well the name matched the note Quorum picked, for the quality gate (qualityGate.js weakLink)
   const match = c ? { exact: !!c.exact, score: Number(c.score ?? 0) } : null;
-  const base = { id: `${ROW.link}${issue.key}`, kind: 'link', key: issue.key, target: issue.target, title: issue.group ? `${issue.group.rel}, line ${issue.group.line + 1}` : issue.target, ...(issue.group ? { line: issue.group } : {}), sources: issue.sources ?? [], autoFix: !issue.reviewOnly && issue.action !== 'leave', reviewOnly: !!issue.reviewOnly, match };
+  const base = { id: `${ROW.link}${issue.key}`, kind: 'link', key: issue.key, target: issue.target, title: issue.group ? `${issue.group.rel}, line ${issue.group.line + 1}` : issue.target, ...(issue.group ? { line: issue.group } : {}), sources: issue.sources ?? [], autoFix: !issue.reviewOnly && issue.action !== 'leave', reviewOnly: !!issue.reviewOnly, match, itemAt: issue.lastAt ?? null };
   const lines = () => linkLines(noteOf, issue.sources, issue.target);
   if (issue.action === 'alias' && c) return { ...base, ops: [{ op: 'alias', rel: c.rel, alias: issue.target }] };
   if (issue.action === 'relink' && c) return { ...base, ops: [{ op: 'relink', target: issue.target, to: c.rel, sources: issue.sources, lines: lines(), links: issue.links }] };
@@ -42,7 +43,7 @@ export function linkItem(issue, { noteOf = () => null } = {}) {
 // goes back to review, where the current rules give it a fix. plan: undoPlan(), with plan.approve (reviewApprove.js
 // approvePastFix) when the undo refused; res: recheckRun()
 export function pastFixItem({ run, res, plan }) {
-  const base = { id: `${ROW.pastfix}${run.id}`, kind: 'pastfix', key: run.id, target: `pastfix:${run.id}`, title: run.target, link: run.key, autoFix: false, reviewOnly: false };
+  const base = { id: `${ROW.pastfix}${run.id}`, kind: 'pastfix', key: run.id, target: `pastfix:${run.id}`, title: run.target, link: run.key, autoFix: false, reviewOnly: false, itemAt: run.endedAt ?? run.queuedAt ?? null };
   if (!plan?.ok) {
     const a = plan?.approve;
     if (!a?.ops?.length) return { ...base, hold: plan?.why ?? 'Quorum cannot undo this fix.', ops: [] };
@@ -64,7 +65,7 @@ export function pastFixItem({ run, res, plan }) {
 // propsOf(rel): a note's frontmatter, so a merge that would drop a meeting note is held by its type and attendees too
 export function findingItem(f, { propsOf = () => ({}) } = {}) {
   // a finding on the vault as a whole (rules/hygiene.js litter and uncommitted notes) has no note and goes by its title
-  const base = { id: `${ROW.finding}${f.key}`, kind: 'finding', key: f.key, target: f.key, title: f.rel ?? f.title, ruleId: f.ruleId, notes: f.notes, autoFix: !!f.autoFix, reviewOnly: false };
+  const base = { id: `${ROW.finding}${f.key}`, kind: 'finding', key: f.key, target: f.key, title: f.rel ?? f.title, ruleId: f.ruleId, notes: f.notes, autoFix: !!f.autoFix, reviewOnly: false, itemAt: f.at ?? null };
   const x = f.fix;
   if (!x) {
     const a = f.approve ?? { kind: 'keep', ops: [{ op: 'keep' }] };

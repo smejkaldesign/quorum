@@ -352,6 +352,72 @@ export function healthList(items, { tab = 'open', categories = [], q = '', sort 
     .sort(BY[sort] ?? BY.links);
 }
 
+// Memory health as one list: the link issues, the fix runs, the review rules' findings and the feed rows that wait in
+// Needs review (past fixes and proposed ignore rules), each as an entry with one row id, one time and one name, so one
+// sort, one page, one selection and one unread count cover every kind. The row ids are the ones Notifications keeps
+// its read and archive marks under
+export const ENTRY_ID = { issue: 'r:link:', finding: 'r:find:', run: 'f:' };
+const isLive = (r) => r.status === 'queued' || r.status === 'running';
+// the row ids a fix run holds: a batch holds each of its items, a fix holds its one link
+export const runItemIds = (r) => (r.kind === 'batch' ? (r.items ?? []).map((i) => i.id) : [`${ENTRY_ID.issue}${r.key}`]);
+// the time a run sorts by: the time of the item it fixed (itemAt, kept on the run when it was queued), so the run lists
+// where its item did and a fixed item changes state in place. A batch of several items takes its newest item's time.
+// A run queued before runs kept that time sorts by when it ended, or when it was queued
+export function runAt(r) {
+  const own = (r.kind === 'batch' ? (r.items ?? []).map((i) => i.itemAt) : [r.itemAt]).filter((t) => Number.isFinite(t) && t > 0);
+  return own.length ? Math.max(...own) : r.endedAt ?? r.queuedAt ?? 0;
+}
+// the runs that list as rows of their own. An undone run lists nothing: its items are back in review. A run whose items
+// all still list (present: their row ids) shows through them: working while it runs, and with its error after it failed.
+// A fix that worked lists as its own row, at its item's time (runAt)
+export function runsShown(runs = [], present = new Set()) {
+  return runs.filter((r) => {
+    if (r.undoneAt) return false;
+    const ids = runItemIds(r);
+    const held = ids.length > 0 && ids.every((id) => present.has(id));
+    if (isLive(r)) return !held;
+    return !(r.status === 'error' && held);
+  });
+}
+const ENTRY_BY = {
+  recent: (a, b) => b.at - a.at || b.links - a.links || a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }),
+  links: (a, b) => b.links - a.links || b.at - a.at || a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }),
+  az: (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) || b.at - a.at,
+};
+// the entries of one list, sorted. Every kind sorts by its own time: an issue by its last change, a run by its item's
+// time, a finding by when it was found, a feed row by its time. Most links puts the link issues first by their links
+// and the rest after them, newest first; A to Z goes by the name the row shows
+export function healthEntries({ issues = [], runs = [], findings = [], others = [], sort = 'recent' } = {}) {
+  const n = (t) => (Number.isFinite(t) ? t : 0);
+  return [
+    ...issues.map((issue) => ({ kind: 'issue', id: `${ENTRY_ID.issue}${issue.key}`, at: n(issue.lastAt), name: issue.target, links: issue.links ?? 0, issue })),
+    ...runs.map((run) => ({ kind: 'run', id: `${ENTRY_ID.run}${run.id}`, at: n(runAt(run)), name: run.target ?? '', links: 0, run })),
+    ...findings.map((finding) => ({ kind: 'finding', id: `${ENTRY_ID.finding}${finding.key}`, at: n(finding.at), name: finding.title ?? '', links: 0, finding })),
+    ...others.map((row) => ({ kind: 'other', id: row.id, at: n(row.at), name: row.summary?.line ?? '', links: 0, row })),
+  ].sort(ENTRY_BY[sort] ?? ENTRY_BY.recent);
+}
+// the picked entries by kind, for the bulk actions. live: the row ids a queued or running fix holds (runItemIds); an
+// item in it is being fixed and a running fix is not finished, so neither can be archived or approved until it ends.
+// archived: the Archived tab, where only Move back applies. Each action answers what it acts on and how many picked
+// entries it leaves out, so the bar can say so
+export function bulkParts(entries = [], picked = new Set(), { live = new Set(), archived = false } = {}) {
+  const on = entries.filter((e) => picked.has(e.id));
+  const of = (k) => on.filter((e) => e.kind === k);
+  const busy = (e) => (e.kind === 'run' ? isLive(e.run) : live.has(e.id));
+  const archive = archived ? [] : on.filter((e) => !busy(e));
+  const approve = archived ? [] : on.filter((e) => e.kind !== 'run' && !busy(e));
+  const back = archived ? on : [];
+  return {
+    picked: on.length, issues: of('issue'), runs: of('run'), findings: of('finding'), others: of('other'),
+    archive, archiveSkipped: archived ? 0 : on.length - archive.length,
+    approve, approveSkipped: archived ? 0 : on.length - approve.length,
+    // several items that run through the batch planner open the bulk plan sheet; a proposed ignore rule is approved
+    // on its own
+    planned: approve.filter((e) => e.kind === 'issue' || e.kind === 'finding' || e.row?.review?.kind === 'past-fix'),
+    back,
+  };
+}
+
 // the facts of an issue, the same list in Memory health, the note's drawer and Notifications
 export function issueMeta(issue, { date = (t) => new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) } = {}) {
   const out = [['Missing note', issue.target], ['First linked from', issue.path], ['Links', String(issue.links)]];
