@@ -97,7 +97,7 @@ export function UpNext({ hidden = false, inline = false, floating = false, chats
     return () => { clearInterval(t); clearTimeout(retry.current); off(); offSync(); };
   }, [loadCal, inline]);
 
-  // Up next: every call in the chosen days, the first one until Show more
+  // Up next: every call in the chosen days, three until Show all
   const dayEvents = cal.events;
   const showCal = cal.connected && (cal.events.length > 0 || cal.hidden > 0);
   const empty = hidden || (inline ? !cal.connected : !showCal);
@@ -115,17 +115,16 @@ export function UpNext({ hidden = false, inline = false, floating = false, chats
   }, [inline, empty, cal.events.length]);
   if (empty) return null;
 
-  // the strip: three calls until Show all; the Home list: the first call until Show all
-  const stripRows = upNextRows(cal.events, open);
-  const rows: CalendarEvent[] = inline ? (dayOpen ? dayEvents : dayEvents.slice(0, 1)) : stripRows.rows;
-  const more = inline ? true : stripRows.more;
+  // the strip and the Home list both show three calls until Show all, which names how many there are, so one row under
+  // "Next 2 days" never reads as the whole two days
   const moreOpen = inline ? dayOpen : open;
+  const { rows, more } = upNextRows<CalendarEvent>(dayEvents, moreOpen);
   const toggle = inline ? () => setDayOpen((o) => !o) : () => setOpen((o) => !o);
   const label = 'Up next';
   // Show all, an outlined pill in the header that stays selected while open. The strip shows three calls until it is
   // opened and reads Show less while open; opened, its list stops at the window's height and scrolls.
   const moreButton = more && (
-    <button className={`up-all ${moreOpen ? 'on' : ''}`} aria-pressed={moreOpen} aria-controls={listId} onClick={toggle}>{!inline && moreOpen ? 'Show less' : 'Show all'}</button>
+    <button className={`up-all ${moreOpen ? 'on' : ''}`} aria-pressed={moreOpen} aria-controls={listId} onClick={toggle}>{moreOpen ? (inline ? 'Show all' : 'Show less') : `Show all (${dayEvents.length})`}</button>
   );
   const strip = (
     <section ref={section} className={inline ? 'up-inline' : 'up-strip'} aria-label={label}>
