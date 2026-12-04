@@ -69,12 +69,12 @@ describe('Zoom through the agent: the task', () => {
 });
 
 describe('Zoom through the agent: after each call', () => {
-  const setup = ({ schedule = 'after-calls', calls = [] } = {}) => {
+  const ZOOM_RUNNERS = [{ id: 'claude-code', name: 'Claude Code', installed: true, servers: [{ name: 'claude.ai Zoom', url: 'https://mcp.zoom.us/mcp', args: [] }, { name: 'quorum', command: 'node', args: [] }] }];
+  const setup = ({ schedule = 'after-calls', calls = [], runners = ZOOM_RUNNERS, zoom = {} } = {}) => {
     const root = mkdtempSync(path.join(tmpdir(), 'zoom-calls-'));
     let t = Date.parse('2026-12-02T19:00:00Z');
     const runs = [];
-    const settings = { sources: { zoom: { agentSchedule: schedule, agentRunner: 'claude-code' } } };
-    const runners = [{ id: 'claude-code', name: 'Claude Code', installed: true, servers: [{ name: 'claude.ai Zoom', url: 'https://mcp.zoom.us/mcp', args: [] }, { name: 'quorum', command: 'node', args: [] }] }];
+    const settings = { sources: { zoom: { agentSchedule: schedule, agentRunner: 'claude-code', ...zoom } } };
     const s = createSources({
       settings, saveSettings: () => {}, meetingsDir: () => root, openExternal: () => {}, agentRuntime: { runtime: 'node', cli: 'q.mjs', env: {} },
       detect: async () => runners, recentCalls: async () => calls, now: () => t,
@@ -135,9 +135,73 @@ describe('Zoom through the agent: after each call', () => {
     expect(runs[0].since).toBe('2026-10-01T00:00:00.000Z');
   });
 
-  it('offers no direct Zoom connection', async () => {
-    const { s } = setup();
-    expect((await s.handlers['source-connect']('zoom')).error).toMatch(/no direct Zoom connection/);
+  it('Connect turns on the import after each call and starts a first run from the since date', async () => {
+    const { s, runs, settings } = setup({ schedule: 'off', zoom: { agentSince: '2026-11-01T00:00:00.000Z' } });
+    await settle();
+    expect(await s.handlers['source-connect']('zoom')).toEqual({ ok: true });
+    expect(settings.sources.zoom).toMatchObject({ connected: true, method: 'agent', agentSchedule: 'after-calls', agentRunner: 'claude-code' });
+    await settle();
+    expect(runs).toHaveLength(1);
+    expect(runs[0].since).toBe('2026-11-01T00:00:00.000Z');
+  });
+
+  it('keeps importing after each call once connected', async () => {
+    const { s, runs } = setup({ calls: [call], zoom: { connected: true } });
+    await settle();
+    await s.watchCalls();
+    expect(runs).toHaveLength(1);
+  });
+
+  it('Sync on a connected Zoom row runs the agent import, never the direct sync', async () => {
+    const { s, runs } = setup({ schedule: 'off', zoom: { connected: true } });
+    await settle();
+    expect(await s.handlers['source-sync']('zoom')).toEqual({ ok: true });
+    await settle();
+    expect(runs).toHaveLength(1);
+    expect(runs[0].source.id).toBe('zoom');
+  });
+
+  it('Connect keeps a schedule and an agent the person picked earlier', async () => {
+    const codex = { id: 'codex', name: 'Codex', installed: true, servers: [{ name: 'zoom', url: 'https://mcp-eu.zoom.us/mcp', args: [] }] };
+    const { s, settings } = setup({ schedule: 'daily', runners: [...ZOOM_RUNNERS, codex], zoom: { agentRunner: 'codex' } });
+    await settle();
+    expect(await s.handlers['source-connect']('zoom')).toEqual({ ok: true });
+    expect(settings.sources.zoom).toMatchObject({ connected: true, agentSchedule: 'daily', agentRunner: 'codex' });
+  });
+
+  it('reads a Zoom import 0.4.9 kept on a schedule as connected', () => {
+    for (const [schedule, connected] of [['after-calls', true], ['hourly', true], ['off', false]]) {
+      const { settings } = setup({ schedule });
+      expect(!!settings.sources.zoom.connected, schedule).toBe(connected);
+    }
+  });
+
+  it('says what is missing when no agent has Zoom, and turns the import off on Disconnect', async () => {
+    const none = setup({ runners: [], schedule: 'off' });
+    await settle();
+    expect((await none.s.handlers['source-connect']('zoom')).error).toMatch(/No agent on this Mac has Zoom connected/);
+    expect(none.settings.sources.zoom.connected).toBeFalsy();
+    const { s, settings } = setup({ zoom: { connected: true } });
+    await s.handlers['source-disconnect']('zoom');
+    expect(settings.sources.zoom).toMatchObject({ connected: false, agentSchedule: 'off' });
+  });
+});
+
+describe('Zoom My Notes on the Connectors page', () => {
+  it('has a Meeting notes row that reads the zoom source, with capture on or off', async () => {
+    const { connectorsFor, isConnected } = await import('../connectors/library.js');
+    for (const meetingCapture of [false, true]) {
+      const row = connectorsFor({ meetingCapture }).find((x) => x.id === 'zoom-notes');
+      expect(row).toMatchObject({ kind: 'mcp-source', source: 'zoom', category: 'meeting-notes', status: 'available' });
+      expect(isConnected(row, { sources: [{ id: 'zoom', connected: true }] })).toBe(true);
+      expect(isConnected(row, { sources: [{ id: 'zoom', connected: false }] })).toBe(false);
+    }
+    expect(connectorsFor().find((x) => x.id === 'zoom').source).toBeUndefined();
+  });
+  it('keeps a Zoom note\'s chip on Zoom', async () => {
+    const { sourceApp } = await import('../src/AppChip.tsx');
+    expect(sourceApp('zoom')).toEqual({ id: 'zoom', name: 'Zoom' });
+    expect(sourceApp('granola')).toEqual({ id: 'granola', name: 'Granola' });
   });
 });
 

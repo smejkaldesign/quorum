@@ -2,7 +2,7 @@ export type ConnectorStatus = 'available' | 'soon';
 export type ConnectorKind = 'mcp-source' | 'macos' | 'quorum-mcp' | 'oauth' | 'meeting-app' | 'ai-tool';
 export type ConnectorCategory = { id: string; name: string; blurb: string };
 // listen: false on a meeting app means the copy runs with meeting capture off, so only its cloud import is offered
-export type LibraryConnector = { id: string; name: string; category: string; domain: string; description: string; status: ConnectorStatus; kind: ConnectorKind; source?: string; app?: string; listen?: boolean; account?: boolean };
+export type LibraryConnector = { id: string; name: string; category: string; domain: string; description: string; status: ConnectorStatus; kind: ConnectorKind; source?: string; app?: string; listen?: boolean; account?: boolean; via?: 'agent'; logo?: string };
 export const CATEGORIES: readonly ConnectorCategory[];
 export type ConnectorArea = { id: 'meeting-notes' | 'calendar' | 'files' | 'work' | 'ai'; name: string; blurb: string };
 export const AREAS: readonly ConnectorArea[];

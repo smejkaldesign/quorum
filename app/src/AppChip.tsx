@@ -29,7 +29,8 @@ export function useAppIcons() {
 
 // a notes source (granola, fireflies, ...) as the connector that brings it in
 export function sourceApp(source: string) {
-  const c = CONNECTORS.find((x) => x.source === source || x.id === source);
+  // the connector named like the source wins: a Zoom note is Zoom's, though Zoom My Notes imports the same source
+  const c = CONNECTORS.find((x) => x.id === source) ?? CONNECTORS.find((x) => x.source === source);
   return c ? { id: c.id, name: c.name } : { id: source, name: source[0].toUpperCase() + source.slice(1) };
 }
 

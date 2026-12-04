@@ -46,6 +46,9 @@ export function scanExisting(root) {
 export function createSources({ settings, saveSettings, toUI = () => {}, log = () => {}, meetingsDir, openExternal, openFresh = null, afterWrite = () => {}, onNoteWrite = () => {}, linkNote = (text) => text, keepKeys = (_prev, next) => next, store = createTokenStore(), version = '0', agentRuntime = null, detect = detectRunners, recentCalls = async () => [], now = () => Date.now(), importer = runImport }) {
   const conf = () => (settings.sources ??= {});
   const stateOf = (id) => (conf()[id] ??= { method: BY_ID[id]?.recommended ?? 'connect', connected: false, syncNotes: true, syncTranscripts: false, lastSyncAt: null, imported: 0 });
+  // 0.4.9 kept a Zoom import on a schedule without marking it connected; such a source now reads as connected, since that
+  // schedule is its connection
+  for (const src of SOURCES) { const s = conf()[src.id]; if (s && !src.methods.includes('connect') && !s.connected && SCHEDULES.includes(s.agentSchedule) && s.agentSchedule !== 'off') { s.connected = true; s.method = 'agent'; saveSettings(); } }
   const jobs = createJobs({ emit: (job) => toUI('source-job', job) });
   const clients = {};
   const metaCache = {};
@@ -198,7 +201,22 @@ export function createSources({ settings, saveSettings, toUI = () => {}, log = (
     'source-connect': async (id, opts = {}) => {
       const src = BY_ID[id];
       if (!src || src.kind !== 'mcp') return { error: 'Unknown source.' };
-      if (!src.methods.includes('connect')) return { error: `Quorum has no direct ${src.name} connection here. Import through your agent instead.` };
+      // a source with no direct connection (Zoom): Connect turns on the import through the person's agent, after each call
+      // where the source names its calls, and starts a first run that reaches back to the "since" date
+      if (!src.methods.includes('connect')) {
+        if (!runners().length) await refreshRunners();
+        const info = agentInfo(src);
+        // the agent the person picked earlier stays, while it can still write; otherwise the first one that can
+        const r = info?.runners.find((x) => x.writable && x.id === stateOf(id).agentRunner) ?? info?.runners.find((x) => x.writable);
+        if (!r) return { error: info?.runners[0]?.note ?? `No agent on this Mac has ${src.name} connected. Add the ${src.name} connector in Claude Code or on claude.ai, then connect again.` };
+        if (!folderFor(id)) return { error: 'Pick a meeting notes folder in Settings › Memory first.' };
+        const st = stateOf(id);
+        st.connected = true; st.method = 'agent'; st.agentRunner = r.id;
+        if (!SCHEDULES.includes(st.agentSchedule) || st.agentSchedule === 'off') st.agentSchedule = src.calls ? 'after-calls' : 'daily';
+        saveSettings();
+        if (!jobs.running(id)) Promise.resolve(runAgentImport(id, r.id)).catch(() => {});
+        return { ok: true };
+      }
       const s = stateOf(id);
       const open = (opts.fresh || s.freshNext) && openFresh
         ? async (url) => { log('sources', id, 'sign-in in a fresh window'); toUI('source-auth-link', { id, url, opened: 'window' }); await openFresh(url, src.name); }
@@ -219,12 +237,14 @@ export function createSources({ settings, saveSettings, toUI = () => {}, log = (
       if (!BY_ID[id]) return { error: 'Unknown source.' };
       await store.tokens.set(id, null);
       delete clients[id];
-      const s = stateOf(id); s.connected = false; saveSettings();
+      const s = stateOf(id); s.connected = false; if (!BY_ID[id].methods.includes('connect')) s.agentSchedule = 'off'; saveSettings();
       return { ok: true };
     },
     'source-sync': async (id) => {
       if (!BY_ID[id]) return { error: 'Unknown source.' };
       if (!stateOf(id).connected) return { error: 'Connect first.' };
+      // a source with no direct connection syncs by running its agent import now
+      if (!BY_ID[id].methods.includes('connect')) { if (jobs.running(id)) return { error: 'An import is already running.' }; const r = runAgentImport(id, stateOf(id).agentRunner); const first = await Promise.race([r, new Promise((res) => setTimeout(() => res(null), 50))]); if (first?.error) return first; r.catch?.(() => {}); return { ok: true }; }
       if (stateOf(id).syncNotes === false) return { error: 'Sync is off for this connector. Turn it on under Settings.' };
       runSync(id, 'Syncing').catch(() => {});
       return { ok: true };
@@ -238,9 +258,11 @@ export function createSources({ settings, saveSettings, toUI = () => {}, log = (
   const tick = () => {
     for (const src of SOURCES) {
       const s = stateOf(src.id);
-      if (s.connected && s.syncNotes !== false && !jobs.running(src.id)) runSync(src.id, 'Syncing').catch(() => {});
+      // a source with no direct connection (Zoom) never syncs on its own; connected means its agent import is on
+      const direct = src.methods.includes('connect');
+      if (direct && s.connected && s.syncNotes !== false && !jobs.running(src.id)) runSync(src.id, 'Syncing').catch(() => {});
       // a scheduled agent import runs on the person's tokens, so only on the schedule they picked, only while Quorum is open
-      else if (!s.connected && dueFor(s.agentSchedule, s.agentLastRunAt) && !jobs.running(src.id)) Promise.resolve(runAgentImport(src.id, s.agentRunner)).catch(() => {});
+      else if (!(direct && s.connected) && dueFor(s.agentSchedule, s.agentLastRunAt) && !jobs.running(src.id)) Promise.resolve(runAgentImport(src.id, s.agentRunner)).catch(() => {});
     }
   };
   const timer = setInterval(tick, SYNC_EVERY); timer.unref?.();
@@ -258,7 +280,7 @@ export function createSources({ settings, saveSettings, toUI = () => {}, log = (
     for (const [k, v] of tried) if (t - v.end > 3 * 3600000) tried.delete(k);
     for (const src of SOURCES) {
       const s = stateOf(src.id);
-      if (!src.calls || s.connected || s.agentSchedule !== 'after-calls' || jobs.running(src.id)) continue;
+      if (!src.calls || (src.methods.includes('connect') && s.connected) || s.agentSchedule !== 'after-calls' || jobs.running(src.id)) continue;
       const calls = (await recentCalls().catch(() => [])).filter((c) => c.platform === src.calls && !Number.isNaN(Date.parse(c.end)));
       if (!calls.length) continue;
       const filed = meetingIndex(meetingsDir());
