@@ -345,9 +345,13 @@ function useAct(onChange: () => void): [boolean, string, Act] {
 }
 
 // the one line of metadata that matters for this kind of connector, shown on the row's right side
+// a source Quorum cannot connect to directly (Zoom My Notes): its agent import is the connection
+const agentOnly = (src: MeetingSourceInfo | null) => !!src && !src.methods.includes('connect');
+// whether an agent on this Mac has the source's MCP server, for a source the agent imports
+const agentHas = (src: MeetingSourceInfo | null) => (src?.agent?.runners.length ?? 0) > 0;
 const metaLine = (x: LibraryConnector, live: Live) => {
   const src = sourceFor(x, live);
-  if (x.kind === 'mcp-source' && src) return src.job?.status === 'running' ? null : `${plural(src.notes, 'note')} · synced ${ago(src.lastSyncAt)}`;
+  if (x.kind === 'mcp-source' && src) return src.job?.status === 'running' ? null : `${plural(src.notes, 'note')} · ${agentOnly(src) ? `imported ${ago(src.agent?.lastRunAt ?? null)}` : `synced ${ago(src.lastSyncAt)}`}`;
   if (x.id === 'apple-calendar') return 'Upcoming meetings on Home';
   if (x.id === 'google-calendar') { const g = googleFor(x, live); return g?.connected ? `${g.account ?? 'Google account'} · ${plural(g.calendars, 'calendar')}` : null; }
   if (x.id === 'claude-code' || x.id === 'codex') return 'quorum MCP server added';
@@ -361,10 +365,12 @@ const metaLine = (x: LibraryConnector, live: Live) => {
 };
 
 const APP_ICON_FIRST = new Set(['zoom']);
+// a row that shows another connector's mark: Zoom My Notes is Zoom's
+const LOGO_OF: Record<string, string> = { 'zoom-notes': 'zoom' };
 // a connector's mark: its brand logo, drawn for a dark background, else the installed app's icon or the site icon
 function Logo({ id, icon, size = 28 }: { id?: string; icon: string | null; size?: number }) {
   // Zoom's mark is a wordmark, too small at this size: its installed app icon reads better
-  const brand = id && !(APP_ICON_FIRST.has(id) && icon) ? BRAND_LOGOS[id] : undefined;
+  const brand = id && !(APP_ICON_FIRST.has(id) && icon) ? BRAND_LOGOS[LOGO_OF[id] ?? id] : undefined;
   if (brand) icon = brandSrc(brand);
   return icon ? <img className="conn-logo" src={icon} alt="" style={{ width: size, height: size }} /> : <span className="conn-logo blank" style={{ width: size, height: size }}><IconGrid width={14} height={14} /></span>;
 }
@@ -459,7 +465,9 @@ function ConnectorRow({ connector: x, icon, live, approval, mcp, onChange, onOpe
   const meta = approval === 'unapproved' ? UNAPPROVED_LABEL : on ? metaLine(x, live) : off ? 'Not available yet' : null;
   // the chevron folds the row open to its details; a click anywhere else on the row opens the connector's page
   const [open, setOpen] = useState(false);
-  const mcpOn = !!mcp?.length;
+  // a source the agent imports counts the agent's server (claude.ai connectors included) as its MCP
+  const mcpOn = !!mcp?.length || (agentOnly(src) && agentHas(src));
+  const missing = agentOnly(src) && !agentHas(src) && !on;
   return (
     <div className="conn-row">
       <div className="conn-line" role="button" tabIndex={0} onClick={onOpen} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(); } }}>
@@ -470,6 +478,7 @@ function ConnectorRow({ connector: x, icon, live, approval, mcp, onChange, onOpe
         {approval === 'approved' && <em className="soon grey">Workspace</em>}
         <span className="conn-fill" />
         {mcpOn && <em className="soon green" data-tip={`Your agent's ${x.name} MCP is connected`}>Agent has MCP</em>}
+        {missing && <em className="soon grey" data-tip={`Add the ${src!.name} connector in Claude Code or on claude.ai, then connect here`}>No agent has {src!.name}</em>}
         {on ? <Actions connector={x} live={live} busy={busy} act={act}/>
           : <span className="conn-actions" onClick={(e) => e.stopPropagation()}>{cloud ? <button className="pill" onClick={() => window.quorum.openExternal(PRICING)}>See Cloud</button> : off || !personal ? null : <ConnectButton connector={x} live={live} busy={busy} act={act} onWrongAccount={onWrongAccount} />}</span>}
         <button className={`icon-btn conn-fold${open ? ' open' : ''}`} aria-expanded={open} aria-label={open ? `Hide ${x.name} details` : `Show ${x.name} details`} onClick={(e) => { e.stopPropagation(); setOpen((o) => !o); }}><IconChevron width={14} height={14} /></button>
@@ -479,7 +488,8 @@ function ConnectorRow({ connector: x, icon, live, approval, mcp, onChange, onOpe
         <div className="conn-sub conn-fold-body">
           <span>{meta ?? (on ? 'Connected' : 'Not connected')}</span>
           {!running && src?.job && <JobLine job={src.job} oneLine />}
-          {mcpOn && <span>Your agent also has {x.name}'s MCP: {mcp!.map((m) => m.name).join(', ')}</span>}
+          {!!mcp?.length && <span>Your agent also has {x.name}'s MCP: {mcp.map((m) => m.name).join(', ')}</span>}
+          {agentOnly(src) && (agentHas(src) ? <span>Imports through {src!.agent!.runners.map((r) => `${r.name} ("${r.server}")`).join(', ')}</span> : <span>No agent on this Mac has {src!.name} connected. Add the {src!.name} connector in Claude Code or on claude.ai.</span>)}
         </div>
       )}
       {error && <p className="set-error conn-sub one-line" title={error}>{error}</p>}
@@ -647,7 +657,7 @@ function ConnectorDetail({ connector: x, icon, live, onChange, initialError = ''
           ? <DifferentAccount connector={x} busy={busy} act={act} />
           : src?.job && src.job.status !== 'failed'
             ? <JobLine job={src.job} />
-            : <p className="src-status" role="status">{on ? (src ? `Last sync ${ago(src.lastSyncAt)}. Next automatic sync within 30 minutes while Quorum runs.` : google ? `Connected as ${google.account ?? 'your Google account'}. Home reads upcoming events every few minutes while Quorum runs.` : acct && check.checked?.ok ? `Connected as ${check.checked.account ?? acct.account ?? `your ${x.name} account`}, checked ${ago(check.checked.checkedAt)}.` : acct && checkFailed ? `Last check failed ${ago(checkFailed.checkedAt)}.` : acct ? `Connected as ${acct.account ?? `your ${x.name} account`}. The ${x.name} features in the list below use this account as they ship.` : 'Connected on this Mac.') : soon || off ? 'Not available yet.' : 'Not connected yet.'}</p>}
+            : <p className="src-status" role="status">{on ? (src && agentOnly(src) ? `Imports through your agent${src.agent?.schedule === 'after-calls' ? ` soon after each ${src.name} call on your calendar` : ''}. Last run ${ago(src.agent?.lastRunAt ?? null)}${src.agent?.lastResult ? `: ${src.agent.lastResult}` : ''}.` : src ? `Last sync ${ago(src.lastSyncAt)}. Next automatic sync within 30 minutes while Quorum runs.` : google ? `Connected as ${google.account ?? 'your Google account'}. Home reads upcoming events every few minutes while Quorum runs.` : acct && check.checked?.ok ? `Connected as ${check.checked.account ?? acct.account ?? `your ${x.name} account`}, checked ${ago(check.checked.checkedAt)}.` : acct && checkFailed ? `Last check failed ${ago(checkFailed.checkedAt)}.` : acct ? `Connected as ${acct.account ?? `your ${x.name} account`}. The ${x.name} features in the list below use this account as they ship.` : 'Connected on this Mac.') : soon || off ? 'Not available yet.' : 'Not connected yet.'}</p>}
       </div>
       </>}
       {on ? (
@@ -658,7 +668,7 @@ function ConnectorDetail({ connector: x, icon, live, onChange, initialError = ''
       ) : <h4>Details</h4>}
       {tab === 'settings' && on ? (
         <div className="set-card conn-table">
-          {x.kind === 'mcp-source' && src && (
+          {x.kind === 'mcp-source' && src && !agentOnly(src) && (
             <label className="conn-check">
               <input type="checkbox" checked={src.syncNotes} onChange={(e) => act(() => window.quorum.sourceSetOption(src.id, { syncNotes: e.target.checked }))} />
               <span><strong>Sync meeting notes folder into Quorum</strong><span>New {x.name} meetings are written into your meeting notes folder every 30 minutes while Quorum runs. Off keeps the connection and the folder; nothing new is imported until it is on again.</span></span>

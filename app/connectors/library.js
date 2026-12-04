@@ -41,6 +41,9 @@ const c = (id, name, category, domain, description, status = 'soon', kind = 'oau
 export const CONNECTORS = [
   // meeting notes
   c('granola', 'Granola', 'meeting-notes', 'granola.ai', 'Notes and summaries from your Granola meetings, kept in sync while Quorum runs.', 'available', 'mcp-source', { source: 'granola', app: 'granola' }),
+  // Zoom's My Notes through the person's own agent: the Local edition has no Zoom sign-in, so the agent's Zoom connector reads
+  // them (sources/catalog.js, zoom). Connect turns the import on
+  c('zoom-notes', 'Zoom My Notes', 'meeting-notes', 'zoom.us', 'Your Zoom My Notes and AI Companion summaries, filed soon after each Zoom call through your agent\'s Zoom connector.', 'available', 'mcp-source', { source: 'zoom' }),
   c('wispr', 'Wispr Notetaker', 'meeting-notes', 'wisprflow.ai', 'Notes, summaries and transcripts from Wispr Notetaker meetings.', 'soon', 'mcp-source'),
   c('fireflies', 'Fireflies', 'meeting-notes', 'fireflies.ai', 'Notes and transcripts from Fireflies meetings.', 'soon', 'mcp-source'),
   c('read-ai', 'Read AI', 'meeting-notes', 'read.ai', 'Notes and transcripts from Read AI meetings.', 'soon', 'mcp-source'),
@@ -52,7 +55,7 @@ export const CONNECTORS = [
   c('google-calendar', 'Google Calendar', 'calendar', 'calendar.google.com', 'Reads the calendars you have selected in Google Calendar, with your own Google account. Upcoming meetings show on Home.', 'available', 'oauth', { account: true }),
   c('outlook', 'Outlook', 'calendar', 'outlook.com', 'See your upcoming meetings, get a reminder before each one, and give every note the right context.'),
   // meeting apps
-  c('zoom', 'Zoom', 'meetings', 'zoom.us', 'Quorum listens to your Zoom calls on this Mac and writes the note live. Cloud recordings come next.', 'available', 'meeting-app', { app: 'zoom', source: 'zoom' }),
+  c('zoom', 'Zoom', 'meetings', 'zoom.us', 'Quorum listens to your Zoom calls on this Mac and writes the note live. Cloud recordings come next.', 'available', 'meeting-app', { app: 'zoom' }),
   c('google-meet', 'Google Meet', 'meetings', 'meet.google.com', 'Quorum listens to your Meet calls in the browser on this Mac and writes the note live. Cloud recordings come next.', 'available', 'meeting-app', { app: 'meet' }),
   c('teams', 'Microsoft Teams', 'meetings', 'teams.microsoft.com', 'Quorum listens to your Teams calls on this Mac and writes the note live. Cloud transcripts come next.', 'available', 'meeting-app', { app: 'teams' }),
   // communication
@@ -110,6 +113,7 @@ const BY_CATEGORY = {
   ai: (n) => [`Lets ${n} search your meeting notes and answer from them`, `Pulls action items and decisions into ${n}`],
 };
 const OVERRIDES = {
+  'zoom-notes': () => ['Files your Zoom My Notes and AI Companion summaries as meeting notes', 'Runs soon after each Zoom call on your calendar ends', 'Uses the Zoom connector your agent already has, on your agent\'s tokens', 'Keeps opted-out companies and your never-listen list out'],
   zoom: () => ['Listens to Zoom calls on this Mac and writes the meeting note live', 'Posts Quorum\'s notice in the Zoom chat when it starts listening', 'Transcribes on this Mac, or with the transcription you chose', 'Imports your Zoom AI Companion summaries and My Notes, covering calls Quorum did not hear (Quorum Cloud, or through your agent\'s Zoom connector)'],
   'apple-calendar': () => ['Shows upcoming meetings from the Calendar app on Home', 'Gives each note the meeting title and the people in it', 'Reads on this Mac; nothing leaves it'],
   slack: () => ['Connects your Slack account; the token stays in this Mac\'s Keychain', 'Soon: shares a meeting note to any Slack channel', 'Soon: posts notes from a folder on their own'],
@@ -128,6 +132,7 @@ const OVERRIDES = {
 };
 // the lede on a connector's page: what it is and what Quorum does with it, in two short sentences
 const ABOUT = {
+  'zoom-notes': 'Zoom My Notes holds the notes you and AI Companion take in each meeting. Your agent reads them through its own Zoom connector, and Quorum files each one in your notes folder.',
   granola: 'Granola records and summarizes your meetings. Quorum reads those notes over Granola\'s MCP server and keeps your notes folder in sync every 30 minutes.',
   'apple-calendar': 'Reads the calendars already in the Calendar app. Upcoming meetings show on Home and every note gets its title and people; nothing leaves this Mac.',
   'claude-code': 'Claude Code reads your notes through the quorum MCP server. Ask about meetings and write specs and bug reports from what was said, all on this Mac.',
@@ -148,6 +153,7 @@ export const featuresOf = (x) => (OVERRIDES[x.id] ?? BY_CATEGORY[x.category] ?? 
 
 // what a person loses while a connector is not connected, shown on its page so leaving one off is an informed choice
 const WITHOUT = {
+  'zoom-notes': 'Zoom calls Quorum did not hear are not filed. Your agent can still read My Notes through its Zoom connector, but Quorum does not file, link or tidy them, and meeting prep, search and memory in Quorum do not see them.',
   granola: 'New Granola meetings stop reaching your vault. Your agent can still read Granola through its own MCP server, but Quorum does not file, link or tidy those notes, and meeting prep, search and memory in Quorum do not see them.',
   zoom: 'Zoom meetings Quorum did not hear on this Mac are not filed: no AI Companion summaries, no My Notes and no cloud recording transcripts. Quorum also cannot check that My Notes is on before you join a Zoom call.',
   'apple-calendar': 'Home shows no upcoming meetings, notes get no title or attendee list from the invite, meeting prep has nothing to prepare, and the never-listen list cannot match people by the email on the invite.',

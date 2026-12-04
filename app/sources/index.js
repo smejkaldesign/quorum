@@ -198,7 +198,21 @@ export function createSources({ settings, saveSettings, toUI = () => {}, log = (
     'source-connect': async (id, opts = {}) => {
       const src = BY_ID[id];
       if (!src || src.kind !== 'mcp') return { error: 'Unknown source.' };
-      if (!src.methods.includes('connect')) return { error: `Quorum has no direct ${src.name} connection here. Import through your agent instead.` };
+      // a source with no direct connection (Zoom): Connect turns on the import through the person's agent, after each call
+      // where the source names its calls, and starts a first run that reaches back to the "since" date
+      if (!src.methods.includes('connect')) {
+        if (!runners().length) await refreshRunners();
+        const info = agentInfo(src);
+        const r = info?.runners.find((x) => x.writable);
+        if (!r) return { error: info?.runners[0]?.note ?? `No agent on this Mac has ${src.name} connected. Add the ${src.name} connector in Claude Code or on claude.ai, then connect again.` };
+        if (!folderFor(id)) return { error: 'Pick a meeting notes folder in Settings › Memory first.' };
+        const st = stateOf(id);
+        st.connected = true; st.method = 'agent'; st.agentRunner = r.id;
+        if (!SCHEDULES.includes(st.agentSchedule) || st.agentSchedule === 'off') st.agentSchedule = src.calls ? 'after-calls' : 'daily';
+        saveSettings();
+        if (!jobs.running(id)) Promise.resolve(runAgentImport(id, r.id)).catch(() => {});
+        return { ok: true };
+      }
       const s = stateOf(id);
       const open = (opts.fresh || s.freshNext) && openFresh
         ? async (url) => { log('sources', id, 'sign-in in a fresh window'); toUI('source-auth-link', { id, url, opened: 'window' }); await openFresh(url, src.name); }
@@ -219,7 +233,7 @@ export function createSources({ settings, saveSettings, toUI = () => {}, log = (
       if (!BY_ID[id]) return { error: 'Unknown source.' };
       await store.tokens.set(id, null);
       delete clients[id];
-      const s = stateOf(id); s.connected = false; saveSettings();
+      const s = stateOf(id); s.connected = false; if (!BY_ID[id].methods.includes('connect')) s.agentSchedule = 'off'; saveSettings();
       return { ok: true };
     },
     'source-sync': async (id) => {
@@ -238,9 +252,11 @@ export function createSources({ settings, saveSettings, toUI = () => {}, log = (
   const tick = () => {
     for (const src of SOURCES) {
       const s = stateOf(src.id);
-      if (s.connected && s.syncNotes !== false && !jobs.running(src.id)) runSync(src.id, 'Syncing').catch(() => {});
+      // a source with no direct connection (Zoom) never syncs on its own; connected means its agent import is on
+      const direct = src.methods.includes('connect');
+      if (direct && s.connected && s.syncNotes !== false && !jobs.running(src.id)) runSync(src.id, 'Syncing').catch(() => {});
       // a scheduled agent import runs on the person's tokens, so only on the schedule they picked, only while Quorum is open
-      else if (!s.connected && dueFor(s.agentSchedule, s.agentLastRunAt) && !jobs.running(src.id)) Promise.resolve(runAgentImport(src.id, s.agentRunner)).catch(() => {});
+      else if (!(direct && s.connected) && dueFor(s.agentSchedule, s.agentLastRunAt) && !jobs.running(src.id)) Promise.resolve(runAgentImport(src.id, s.agentRunner)).catch(() => {});
     }
   };
   const timer = setInterval(tick, SYNC_EVERY); timer.unref?.();
@@ -258,7 +274,7 @@ export function createSources({ settings, saveSettings, toUI = () => {}, log = (
     for (const [k, v] of tried) if (t - v.end > 3 * 3600000) tried.delete(k);
     for (const src of SOURCES) {
       const s = stateOf(src.id);
-      if (!src.calls || s.connected || s.agentSchedule !== 'after-calls' || jobs.running(src.id)) continue;
+      if (!src.calls || (src.methods.includes('connect') && s.connected) || s.agentSchedule !== 'after-calls' || jobs.running(src.id)) continue;
       const calls = (await recentCalls().catch(() => [])).filter((c) => c.platform === src.calls && !Number.isNaN(Date.parse(c.end)));
       if (!calls.length) continue;
       const filed = meetingIndex(meetingsDir());
