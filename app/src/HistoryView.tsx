@@ -1,7 +1,8 @@
 import { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AgentActivityBanner } from './WorkBanner';
 import { SourceAskBanner } from './MeetingSources';
-import type { Brain, CalendarEvent, ChatRow, MeetingRow, NoteDoc } from './quorum';
+import type { Brain, CalendarEvent, ChatRow, MeetingRow, NoteDoc, TodayCall } from './quorum';
+import { waitingLine } from '../todayCalls.js';
 import { NoteMenu, VisibilityPill } from './NoteControls';
 // the note page and the meeting page carry the editor; they load the first time one opens
 const NoteReader = lazy(() => import('./MeetingNote').then((m) => ({ default: m.NoteReader })));
@@ -16,7 +17,7 @@ import { OPEN_EVENT, UpNext, takeEvent, useCalendarView } from './UpNext';
 import { HOME_PAGE_EVENT, reportHomePage, takeHomePage } from './navHistory';
 import { AppLogo, CALENDAR_APP, RowDetails, peopleText } from './AppChip';
 import { DayOff } from './DayOff';
-import { IconCalendar, IconClose, IconPlus, IconExternal, IconListCheck, IconMic, IconNewNote, IconQuill, IconNotes, IconPerson, IconQuorum, IconSearch, IconTarget } from './icons';
+import { IconCalendar, IconClose, IconHistory, IconPlus, IconExternal, IconListCheck, IconMic, IconNewNote, IconQuill, IconNotes, IconPerson, IconQuorum, IconSearch, IconTarget } from './icons';
 
 type Filter = 'all' | 'meetings' | 'notes';
 type Row = { key: string; kind: 'meeting' | 'note' | 'chat'; title: string; sub: string; date: Date | null; avatar: string; open: () => void; meeting?: MeetingRow; children?: Row[] };
@@ -137,11 +138,17 @@ export function HistoryView({ brain, focusAsk, onAsk, onOpenChat, onFiltered, on
 
   useEffect(() => { window.quorum.history().then(setData); }, [brain]);
   // a finished import or a newly matched meeting app changes the list
+  // the calls that ended today with no note yet: read with the list, and every five minutes so a call that just ended
+  // shows up; a note that lands takes its call's place
+  const [waiting, setWaiting] = useState<TodayCall[]>([]);
   useEffect(() => {
-    const load = () => { window.quorum.history().then(setData); };
+    const calls = () => { window.quorum.calendarTodayCalls().then(setWaiting).catch(() => {}); };
+    const load = () => { window.quorum.history().then(setData); calls(); };
+    calls();
     const offHistory = window.quorum.onHistoryChanged(load);
     const offSource = window.quorum.onSourceJob((j) => { if (j.status !== 'running') load(); });
-    return () => { offHistory(); offSource(); };
+    const t = window.setInterval(calls, 5 * 60000);
+    return () => { offHistory(); offSource(); window.clearInterval(t); };
   }, []);
 
   const people = useMemo(() => {
@@ -243,6 +250,11 @@ export function HistoryView({ brain, focusAsk, onAsk, onOpenChat, onFiltered, on
   const todayGroup = !filtered && groups[0]?.label === 'Today' ? groups[0] : null;
   const restGroups = todayGroup ? groups.slice(1) : groups;
   const todayCalls = calView.events.filter((e) => new Date(e.start).toDateString() === new Date().toDateString() && new Date(e.start) > new Date());
+  // Today's notes and the calls still waiting for theirs, newest first
+  const todayItems = [
+    ...(todayGroup?.rows ?? []).map((r) => ({ at: r.date?.getTime() ?? 0, node: renderRow(r) })),
+    ...waiting.map((c) => ({ at: Date.parse(c.start), node: <WaitingCall key={`wait-${c.id}`} call={c} /> })),
+  ].sort((a, b) => b.at - a.at);
 
   return (
     <div className="history">
@@ -290,7 +302,7 @@ export function HistoryView({ brain, focusAsk, onAsk, onOpenChat, onFiltered, on
       {!filtered && (
         <div className="hist-group">
           <h4>Today</h4>
-          {todayGroup ? todayGroup.rows.map(renderRow)
+          {todayItems.length ? todayItems.map((x) => x.node)
             : todayCalls.length ? <p className="hist-empty">Nothing yet today. Your next call is at {new Date(todayCalls[0].start).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.</p>
             : <DayOff title="Nothing today" />}
         </div>
@@ -490,3 +502,23 @@ function KeywordFilter({ value, onChange }: { value: string; onChange: (k: strin
   );
 }
 
+
+const PLATFORM_APP = { zoom: { id: 'zoom', name: 'Zoom' }, meet: { id: 'google-meet', name: 'Google Meet' }, teams: { id: 'teams', name: 'Microsoft Teams' } } as const;
+
+// a call from today's calendar that ended with no note yet: its time, title and what Home is waiting on. It has no note
+// to open; the note that lands for it takes its place in the list
+function WaitingCall({ call }: { call: TodayCall }) {
+  const at = new Date(call.start);
+  const app = call.platform ? PLATFORM_APP[call.platform] : null;
+  return (
+    <div className="hist-item">
+      <div className={`hist-row hist-waiting ${call.state}`}>
+        {app ? <span className="avatar-sq app"><AppLogo {...app} /></span> : <span className="avatar-sq note" aria-hidden="true"><IconHistory width={20} height={20} /></span>}
+        <span className="hist-text"><strong>{call.title}</strong>
+          <span className="hist-sub"><span className="hist-sub-text" role="status">{waitingLine(call)}</span></span>
+        </span>
+        <span className="hist-time">{at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(/\s?(AM|PM)/i, '')}<small>{at.getHours() < 12 ? 'AM' : 'PM'}</small></span>
+      </div>
+    </div>
+  );
+}

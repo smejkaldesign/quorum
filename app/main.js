@@ -2,6 +2,7 @@ import './startup-flags.js';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, net, powerMonitor, screen, session, shell, systemPreferences, Tray, utilityProcess } from 'electron';
 import { NEEDS_SOURCE, NEEDS_TOOLS, SOURCES, claudeText, modelLabel, runModel, sourceStatus, stopClaudeText } from './models.js';
 import { BY_ID, cleanConnectors, cleanProviders, needsKey, providerFor, providersFromSource, sourceFromProviders } from './connectors/catalog.js';
+import { waitingCalls } from './todayCalls.js';
 import { connectorKey, removeConnectorKey, setConnectorKey, testSavedConnector } from './connectors/keys.js';
 import { createConnectGuard, guardIpc } from './connectors/connectGuard.js';
 import { createOverlap } from './connectors/mcpOverlap.js';
@@ -5256,6 +5257,14 @@ ipcMain.handle('report-issue-prepare', (e, ctx) => issueReports.prepare(ctx ?? {
 ipcMain.handle('report-issue-send', (_e, draft) => issueReports.send(draft ?? {}));
 // Reload Quorum on a crash page: the window's page loads again; recording, sync and the tray keep running
 ipcMain.handle('reload-window', (e) => { e.sender.reloadIgnoringCache(); });
+// Home's Today: the calls that ended today with no note yet, and which connected tool should file each (todayCalls.js).
+// A call is matched to a filed note by start time, so a note that lands takes its place
+ipcMain.handle('calendar-today-calls', async () => {
+  const midnight = new Date(); midnight.setHours(0, 0, 0, 0);
+  const hours = Math.ceil((Date.now() - midnight.getTime()) / 3600000) + 1;
+  const events = await recentCalendarEvents(hours).catch(() => []);
+  return waitingCalls({ events, filed: meetingIndex(), sources: settings.sources ?? {}, platformOf: (e) => callLink(e).platform });
+});
 ipcMain.handle('calendar', async () => {
   const c = calSettings();
   const win = calendarWindow(c.days);
