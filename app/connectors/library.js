@@ -43,7 +43,7 @@ export const CONNECTORS = [
   c('granola', 'Granola', 'meeting-notes', 'granola.ai', 'Notes and summaries from your Granola meetings, kept in sync while Quorum runs.', 'available', 'mcp-source', { source: 'granola', app: 'granola' }),
   // Zoom's My Notes through the person's own agent: the Local edition has no Zoom sign-in, so the agent's Zoom connector reads
   // them (sources/catalog.js, zoom). Connect turns the import on
-  c('zoom-notes', 'Zoom My Notes', 'meeting-notes', 'zoom.us', 'Your Zoom My Notes and AI Companion summaries, filed soon after each Zoom call through your agent\'s Zoom connector.', 'available', 'mcp-source', { source: 'zoom' }),
+  c('zoom-notes', 'Zoom My Notes', 'meeting-notes', 'zoom.us', 'Your Zoom My Notes and AI Companion summaries, filed soon after each Zoom call through your agent\'s Zoom connector.', 'available', 'mcp-source', { source: 'zoom', via: 'agent', logo: 'zoom' }),
   c('wispr', 'Wispr Notetaker', 'meeting-notes', 'wisprflow.ai', 'Notes, summaries and transcripts from Wispr Notetaker meetings.', 'soon', 'mcp-source'),
   c('fireflies', 'Fireflies', 'meeting-notes', 'fireflies.ai', 'Notes and transcripts from Fireflies meetings.', 'soon', 'mcp-source'),
   c('read-ai', 'Read AI', 'meeting-notes', 'read.ai', 'Notes and transcripts from Read AI meetings.', 'soon', 'mcp-source'),
@@ -113,8 +113,8 @@ const BY_CATEGORY = {
   ai: (n) => [`Lets ${n} search your meeting notes and answer from them`, `Pulls action items and decisions into ${n}`],
 };
 const OVERRIDES = {
-  'zoom-notes': () => ['Files your Zoom My Notes and AI Companion summaries as meeting notes', 'Runs soon after each Zoom call on your calendar ends', 'Uses the Zoom connector your agent already has, on your agent\'s tokens', 'Keeps opted-out companies and your never-listen list out'],
-  zoom: () => ['Listens to Zoom calls on this Mac and writes the meeting note live', 'Posts Quorum\'s notice in the Zoom chat when it starts listening', 'Transcribes on this Mac, or with the transcription you chose', 'Imports your Zoom AI Companion summaries and My Notes, covering calls Quorum did not hear (Quorum Cloud, or through your agent\'s Zoom connector)'],
+  'zoom-notes': () => ['Files your Zoom My Notes and AI Companion summaries as meeting notes', 'Runs soon after each Zoom call on your calendar ends', 'Uses the Zoom connector your agent already has; imports count toward your agent\'s usage', 'Keeps opted-out companies and your never-listen list out'],
+  zoom: () => ['Listens to Zoom calls on this Mac and writes the meeting note live', 'Posts Quorum\'s notice in the Zoom chat when it starts listening', 'Transcribes on this Mac, or with the transcription you chose', 'Imports your Zoom AI Companion summaries and My Notes, covering calls Quorum did not hear (Quorum Cloud; the Local edition imports them under Zoom My Notes)'],
   'apple-calendar': () => ['Shows upcoming meetings from the Calendar app on Home', 'Gives each note the meeting title and the people in it', 'Reads on this Mac; nothing leaves it'],
   slack: () => ['Connects your Slack account; the token stays in this Mac\'s Keychain', 'Soon: shares a meeting note to any Slack channel', 'Soon: posts notes from a folder on their own'],
   gmail: () => ['Drafts a follow-up email after each meeting, ready to review and send'],

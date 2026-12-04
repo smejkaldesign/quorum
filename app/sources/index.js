@@ -46,6 +46,9 @@ export function scanExisting(root) {
 export function createSources({ settings, saveSettings, toUI = () => {}, log = () => {}, meetingsDir, openExternal, openFresh = null, afterWrite = () => {}, onNoteWrite = () => {}, linkNote = (text) => text, keepKeys = (_prev, next) => next, store = createTokenStore(), version = '0', agentRuntime = null, detect = detectRunners, recentCalls = async () => [], now = () => Date.now(), importer = runImport }) {
   const conf = () => (settings.sources ??= {});
   const stateOf = (id) => (conf()[id] ??= { method: BY_ID[id]?.recommended ?? 'connect', connected: false, syncNotes: true, syncTranscripts: false, lastSyncAt: null, imported: 0 });
+  // 0.4.9 kept a Zoom import on a schedule without marking it connected; such a source now reads as connected, since that
+  // schedule is its connection
+  for (const src of SOURCES) { const s = conf()[src.id]; if (s && !src.methods.includes('connect') && !s.connected && SCHEDULES.includes(s.agentSchedule) && s.agentSchedule !== 'off') { s.connected = true; s.method = 'agent'; saveSettings(); } }
   const jobs = createJobs({ emit: (job) => toUI('source-job', job) });
   const clients = {};
   const metaCache = {};
@@ -203,7 +206,8 @@ export function createSources({ settings, saveSettings, toUI = () => {}, log = (
       if (!src.methods.includes('connect')) {
         if (!runners().length) await refreshRunners();
         const info = agentInfo(src);
-        const r = info?.runners.find((x) => x.writable);
+        // the agent the person picked earlier stays, while it can still write; otherwise the first one that can
+        const r = info?.runners.find((x) => x.writable && x.id === stateOf(id).agentRunner) ?? info?.runners.find((x) => x.writable);
         if (!r) return { error: info?.runners[0]?.note ?? `No agent on this Mac has ${src.name} connected. Add the ${src.name} connector in Claude Code or on claude.ai, then connect again.` };
         if (!folderFor(id)) return { error: 'Pick a meeting notes folder in Settings › Memory first.' };
         const st = stateOf(id);
@@ -239,6 +243,8 @@ export function createSources({ settings, saveSettings, toUI = () => {}, log = (
     'source-sync': async (id) => {
       if (!BY_ID[id]) return { error: 'Unknown source.' };
       if (!stateOf(id).connected) return { error: 'Connect first.' };
+      // a source with no direct connection syncs by running its agent import now
+      if (!BY_ID[id].methods.includes('connect')) { if (jobs.running(id)) return { error: 'An import is already running.' }; const r = runAgentImport(id, stateOf(id).agentRunner); const first = await Promise.race([r, new Promise((res) => setTimeout(() => res(null), 50))]); if (first?.error) return first; r.catch?.(() => {}); return { ok: true }; }
       if (stateOf(id).syncNotes === false) return { error: 'Sync is off for this connector. Turn it on under Settings.' };
       runSync(id, 'Syncing').catch(() => {});
       return { ok: true };

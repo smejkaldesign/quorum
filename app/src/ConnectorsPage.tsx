@@ -52,7 +52,7 @@ const accountConnected = (x: LibraryConnector, live: Live) => (x.kind === 'meeti
 const unavailable = (x: LibraryConnector, live: Live) => !!x.account && accountFor(x, live)?.configured !== true;
 const googleFor = (x: LibraryConnector, live: Live) => (x.id === 'google-calendar' ? live.cal?.google ?? null : null);
 const connectionType = (x: LibraryConnector) =>
-  x.kind === 'mcp-source' ? `${x.name} account, over its MCP server (OAuth)` : x.kind === 'ai-tool' ? 'Your Antigravity sign-in or a Google API key, set up in Settings, AI tools' : x.kind === 'macos' ? 'Permission on this Mac' : cloudOnly(x) ? `${x.name} account, through Quorum Cloud` : x.kind === 'meeting-app' ? `Reads ${appWhere(x)} on this Mac; no account` : x.kind === 'quorum-mcp' ? `The quorum MCP server, registered in ${x.name}` : x.account ? `${x.name} account (OAuth through Quorum's registered app)` : `${x.name} account (OAuth)`;
+  x.via === 'agent' ? 'Your agent\'s Zoom connector; no sign-in in Quorum' : x.kind === 'mcp-source' ? `${x.name} account, over its MCP server (OAuth)` : x.kind === 'ai-tool' ? 'Your Antigravity sign-in or a Google API key, set up in Settings, AI tools' : x.kind === 'macos' ? 'Permission on this Mac' : cloudOnly(x) ? `${x.name} account, through Quorum Cloud` : x.kind === 'meeting-app' ? `Reads ${appWhere(x)} on this Mac; no account` : x.kind === 'quorum-mcp' ? `The quorum MCP server, registered in ${x.name}` : x.account ? `${x.name} account (OAuth through Quorum's registered app)` : `${x.name} account (OAuth)`;
 
 const ago = (iso: string | null) => {
   if (!iso) return 'never';
@@ -126,7 +126,8 @@ export function ConnectorsPage({ detail, onDetail, library, onLibrary, brain, fo
   };
   useEffect(() => {
     load();
-    window.quorum.libraryIcons().then(setIcons);
+    // a row that shows another connector's mark (Zoom My Notes) takes that connector's icon too
+    window.quorum.libraryIcons().then((i) => setIcons({ ...i, ...Object.fromEntries(Object.entries(LOGO_OF).map(([id, of]) => [id, i?.[of] ?? null])) }));
     const offSource = window.quorum.onSourceJob((job) => setLive((l) => ({ ...l, sources: l.sources.map((s) => (s.id === job.id ? { ...s, job } : s)) })));
     const offPlatform = window.quorum.onPlatformJob((job) => setLive((l) => ({ ...l, platforms: l.platforms.map((p) => (p.id === job.id ? { ...p, job } : p)) })));
     return () => { offSource(); offPlatform(); };
@@ -351,7 +352,7 @@ const agentOnly = (src: MeetingSourceInfo | null) => !!src && !src.methods.inclu
 const agentHas = (src: MeetingSourceInfo | null) => (src?.agent?.runners.length ?? 0) > 0;
 const metaLine = (x: LibraryConnector, live: Live) => {
   const src = sourceFor(x, live);
-  if (x.kind === 'mcp-source' && src) return src.job?.status === 'running' ? null : `${plural(src.notes, 'note')} · ${agentOnly(src) ? `imported ${ago(src.agent?.lastRunAt ?? null)}` : `synced ${ago(src.lastSyncAt)}`}`;
+  if (x.kind === 'mcp-source' && src) return src.job?.status === 'running' ? null : `${plural(src.notes, 'note')} · ${agentOnly(src) ? (src.agent?.lastRunAt ? `imported ${ago(src.agent.lastRunAt)}` : 'not imported yet') : `synced ${ago(src.lastSyncAt)}`}`;
   if (x.id === 'apple-calendar') return 'Upcoming meetings on Home';
   if (x.id === 'google-calendar') { const g = googleFor(x, live); return g?.connected ? `${g.account ?? 'Google account'} · ${plural(g.calendars, 'calendar')}` : null; }
   if (x.id === 'claude-code' || x.id === 'codex') return 'quorum MCP server added';
@@ -370,7 +371,8 @@ const LOGO_OF: Record<string, string> = { 'zoom-notes': 'zoom' };
 // a connector's mark: its brand logo, drawn for a dark background, else the installed app's icon or the site icon
 function Logo({ id, icon, size = 28 }: { id?: string; icon: string | null; size?: number }) {
   // Zoom's mark is a wordmark, too small at this size: its installed app icon reads better
-  const brand = id && !(APP_ICON_FIRST.has(id) && icon) ? BRAND_LOGOS[LOGO_OF[id] ?? id] : undefined;
+  const key = id ? LOGO_OF[id] ?? id : undefined;
+  const brand = key && !(APP_ICON_FIRST.has(key) && icon) ? BRAND_LOGOS[key] : undefined;
   if (brand) icon = brandSrc(brand);
   return icon ? <img className="conn-logo" src={icon} alt="" style={{ width: size, height: size }} /> : <span className="conn-logo blank" style={{ width: size, height: size }}><IconGrid width={14} height={14} /></span>;
 }
@@ -378,6 +380,7 @@ function Logo({ id, icon, size = 28 }: { id?: string; icon: string | null; size?
 // What Disconnect means for each kind of connector, said in the confirm before it runs
 function disconnectOf(x: LibraryConnector, live: Live): { text: string; run: () => Promise<unknown> } | null {
   const src = sourceFor(x, live);
+  if (x.kind === 'mcp-source' && src && agentOnly(src)) return { text: `Quorum stops importing ${x.name} through your agent. Your agent keeps its ${src.name} connector, and notes already imported stay in your vault.`, run: () => window.quorum.sourceDisconnect(src.id) };
   if (x.kind === 'mcp-source' && src) return { text: `Quorum stops importing ${x.name} notes and signs out of ${x.name}. Notes already imported stay in your vault.`, run: () => window.quorum.sourceDisconnect(src.id) };
   if (x.id === 'apple-calendar') return { text: 'Quorum stops reading the Calendar app. Upcoming meetings leave Home and new notes lose their meeting title and people.', run: () => window.quorum.calendarSet({ enabled: false }) };
   if (x.account) return { text: `Quorum removes its ${x.name} sign-in from this Mac and revokes it with ${x.name}. The ${x.name} features stop until you connect again.`, run: () => window.quorum.oauthDisconnect(x.id) };
@@ -467,7 +470,10 @@ function ConnectorRow({ connector: x, icon, live, approval, mcp, onChange, onOpe
   const [open, setOpen] = useState(false);
   // a source the agent imports counts the agent's server (claude.ai connectors included) as its MCP
   const mcpOn = !!mcp?.length || (agentOnly(src) && agentHas(src));
-  const missing = agentOnly(src) && !agentHas(src) && !on;
+  // no agent has the source: before connecting, what to add; once connected, the imports wait for it
+  const missing = agentOnly(src) && !agentHas(src);
+  const missingTip = on ? `Imports are paused until an agent on this Mac has ${src?.name} again` : `Add the ${src?.name} connector in Claude Code or on claude.ai, then connect here`;
+  const mcpTip = agentOnly(src) ? `Your agent's ${src!.name} connector is connected` : `Your agent's ${x.name} MCP is connected`;
   return (
     <div className="conn-row">
       <div className="conn-line" role="button" tabIndex={0} onClick={onOpen} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(); } }}>
@@ -477,8 +483,8 @@ function ConnectorRow({ connector: x, icon, live, approval, mcp, onChange, onOpe
         {cloud && <em className="soon grey">Cloud</em>}
         {approval === 'approved' && <em className="soon grey">Workspace</em>}
         <span className="conn-fill" />
-        {mcpOn && <em className="soon green" data-tip={`Your agent's ${x.name} MCP is connected`}>Agent has MCP</em>}
-        {missing && <em className="soon grey" data-tip={`Add the ${src!.name} connector in Claude Code or on claude.ai, then connect here`}>No agent has {src!.name}</em>}
+        {mcpOn && <em className="soon green" data-tip={mcpTip} aria-label={`Agent has MCP. ${mcpTip}`}>Agent has MCP</em>}
+        {missing && <em className="soon grey" data-tip={missingTip} aria-label={`No agent has ${src!.name}. ${missingTip}`}>No agent has {src!.name}</em>}
         {on ? <Actions connector={x} live={live} busy={busy} act={act}/>
           : <span className="conn-actions" onClick={(e) => e.stopPropagation()}>{cloud ? <button className="pill" onClick={() => window.quorum.openExternal(PRICING)}>See Cloud</button> : off || !personal ? null : <ConnectButton connector={x} live={live} busy={busy} act={act} onWrongAccount={onWrongAccount} />}</span>}
         <button className={`icon-btn conn-fold${open ? ' open' : ''}`} aria-expanded={open} aria-label={open ? `Hide ${x.name} details` : `Show ${x.name} details`} onClick={(e) => { e.stopPropagation(); setOpen((o) => !o); }}><IconChevron width={14} height={14} /></button>
@@ -657,7 +663,7 @@ function ConnectorDetail({ connector: x, icon, live, onChange, initialError = ''
           ? <DifferentAccount connector={x} busy={busy} act={act} />
           : src?.job && src.job.status !== 'failed'
             ? <JobLine job={src.job} />
-            : <p className="src-status" role="status">{on ? (src && agentOnly(src) ? `Imports through your agent${src.agent?.schedule === 'after-calls' ? ` soon after each ${src.name} call on your calendar` : ''}. Last run ${ago(src.agent?.lastRunAt ?? null)}${src.agent?.lastResult ? `: ${src.agent.lastResult}` : ''}.` : src ? `Last sync ${ago(src.lastSyncAt)}. Next automatic sync within 30 minutes while Quorum runs.` : google ? `Connected as ${google.account ?? 'your Google account'}. Home reads upcoming events every few minutes while Quorum runs.` : acct && check.checked?.ok ? `Connected as ${check.checked.account ?? acct.account ?? `your ${x.name} account`}, checked ${ago(check.checked.checkedAt)}.` : acct && checkFailed ? `Last check failed ${ago(checkFailed.checkedAt)}.` : acct ? `Connected as ${acct.account ?? `your ${x.name} account`}. The ${x.name} features in the list below use this account as they ship.` : 'Connected on this Mac.') : soon || off ? 'Not available yet.' : 'Not connected yet.'}</p>}
+            : <p className="src-status" role="status">{on ? (src && agentOnly(src) ? (!agentHas(src) ? `Paused: no agent on this Mac has ${src.name}.` : src.agent?.schedule === 'after-calls' ? `Imports through your agent soon after each ${src.name} call on your calendar.` : src.agent?.schedule === 'off' ? 'Imports through your agent when you ask.' : `Imports through your agent ${src.agent?.schedule === 'hourly' ? 'every hour' : 'once a day'} while Quorum runs.`) : src ? `Last sync ${ago(src.lastSyncAt)}. Next automatic sync within 30 minutes while Quorum runs.` : google ? `Connected as ${google.account ?? 'your Google account'}. Home reads upcoming events every few minutes while Quorum runs.` : acct && check.checked?.ok ? `Connected as ${check.checked.account ?? acct.account ?? `your ${x.name} account`}, checked ${ago(check.checked.checkedAt)}.` : acct && checkFailed ? `Last check failed ${ago(checkFailed.checkedAt)}.` : acct ? `Connected as ${acct.account ?? `your ${x.name} account`}. The ${x.name} features in the list below use this account as they ship.` : 'Connected on this Mac.') : soon || off ? 'Not available yet.' : 'Not connected yet.'}</p>}
       </div>
       </>}
       {on ? (
@@ -701,7 +707,7 @@ function ConnectorDetail({ connector: x, icon, live, onChange, initialError = ''
       )}
       {overlap && !mcpIgnored && <McpCompareSection connector={x} overlap={overlap} appOn={on} />}
       {x.id === 'github' && <SyncedFolderConnections />}
-      {x.source && src?.agent && src.agent.runners.length > 0 && (x.kind !== 'mcp-source' || !on || src.agent.schedule !== 'off') && <AgentImport source={src} busy={busy} act={act} />}
+      {x.source && src?.agent && src.agent.runners.length > 0 && (x.kind !== 'mcp-source' || !on || agentOnly(src) || src.agent.schedule !== 'off') && <AgentImport source={src} busy={busy} act={act} />}
       {!on && withoutOf(x) && <>
         <h4>Without it</h4>
         <div className="set-card conn-features"><p>{withoutOf(x)}</p></div>
