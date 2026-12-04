@@ -217,7 +217,7 @@ export function JoinButton({ id, label, url, name }: { id: string; label: string
 }
 
 // a row's More menu, drawn on the body at the button's position so the list's scroll area cannot clip it
-function EventMenu({ event: e, open, onOpen, onChanged }: { event: CalendarEvent; open: boolean; onOpen: (open: boolean) => void; onChanged: () => void }) {
+export function EventMenu({ event: e, open, onOpen, onChanged }: { event: CalendarEvent; open: boolean; onOpen: (open: boolean) => void; onChanged: () => void }) {
   const button = useRef<HTMLButtonElement>(null);
   const [at, setAt] = useState<{ top: number; right: number } | null>(null);
   const [confirm, setConfirm] = useState(false);
