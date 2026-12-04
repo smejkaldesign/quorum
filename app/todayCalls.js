@@ -12,22 +12,27 @@ export const WAIT_MS = 2 * 3600000;
 // 'teams' | null. Returns the ended, unfiled calls, earliest first: { id, title, start, end, platform, waitingOn,
 // state }. state: 'waiting' (a tool should file it soon), 'late' (past WAIT_MS with nothing from it) or 'none' (no
 // connected tool files this call)
-export function waitingCalls({ events = [], filed = [], sources = {}, platformOf = () => null, now = Date.now() }) {
+export function waitingCalls({ events = [], filed = [], sources = {}, platformOf = () => null, joinOf = () => null, isSelf = (a) => !!a.self, now = Date.now() }) {
   const midnight = new Date(now); midnight.setHours(0, 0, 0, 0);
   const notes = filed.map((n) => Date.parse(n.date ?? '')).filter((t) => !Number.isNaN(t));
   const out = [];
   for (const e of events) {
     const start = Date.parse(e.start), end = Date.parse(e.end);
     if (Number.isNaN(start) || Number.isNaN(end) || start < midnight.getTime() || end > now) continue;
-    if (notes.some((t) => Math.abs(t - start) <= SAME_CALL_MS)) continue;
+    // a note from 15 minutes before the call to its end is the call's: a recording started late still counts
+    if (notes.some((t) => t >= start - SAME_CALL_MS && t <= end)) continue;
     const platform = platformOf(e) ?? null;
     // a meeting has a call link or someone else invited; a block such as Lunch or Focus time has neither and gets no notes
-    if (!platform && !(e.attendees ?? []).some((a) => !a.self)) continue;
+    if (!platform && !(e.attendees ?? []).some((a) => !isSelf(a))) continue;
     const waitingOn = [];
     if (sources.granola?.connected) waitingOn.push('Granola');
-    if (platform === 'zoom' && sources.zoom?.connected) waitingOn.push('Zoom');
+    if (platform === 'zoom' && sources.zoom?.connected) waitingOn.push('Zoom My Notes');
     const state = !waitingOn.length ? 'none' : now - end < WAIT_MS ? 'waiting' : 'late';
-    out.push({ id: e.id ?? `${e.start}|${e.title ?? ''}`, title: e.title || 'Untitled meeting', start: e.start, end: e.end, platform, waitingOn, state });
+    const id = e.id ?? `${e.start}|${e.title ?? ''}`;
+    const title = e.title || 'Untitled meeting';
+    // the calendar event as Home opens one: its meeting page, the same as an upcoming call's
+    const event = { id, title, start: e.start, end: e.end, item: e.item ?? null, link: e.link ?? null, recurring: !!e.recurring, platform, join: joinOf(e) ?? null, calendar: e.source ?? e.calendar ?? null };
+    out.push({ id, title, start: e.start, end: e.end, platform, waitingOn, state, event });
   }
   return out.sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
 }
@@ -37,5 +42,8 @@ export function waitingLine({ state, waitingOn }) {
   const names = waitingOn.length > 1 ? `${waitingOn.slice(0, -1).join(', ')} or ${waitingOn.at(-1)}` : waitingOn[0];
   if (state === 'waiting') return `Waiting for your notes. They show up here once ${names} finishes them.`;
   if (state === 'late') return `No notes from ${names} yet. If ${names} did not record this call, none will come.`;
-  return 'No notes for this call. Quorum files notes from its own recording, Granola or Zoom My Notes.';
+  return 'No notes for this call.';
 }
+
+// the tip on a call no connected tool files: where notes can come from
+export const NONE_TIP = 'Quorum files notes from its own recording, Granola or Zoom My Notes.';

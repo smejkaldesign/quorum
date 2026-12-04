@@ -2908,9 +2908,5 @@ button.meta-pill:hover:not(:disabled), a.meta-pill:hover, .nf-toggle:hover, .nf-
 .acct-first .acct-title-back:hover:not(:disabled) { background: var(--hover); color: var(--text); }
 .acct-first .set-error { margin: 12px 0 0; }
 
-/* Home's Today: a call that ended with no note yet. It opens nothing, so it keeps its time on hover and takes no hover
-   fill; a call whose notes are late or not coming reads in the muted color */
-.hist-row.hist-waiting { cursor: default; }
-.hist-row.hist-waiting:hover { background: none; }
-.hist-row.hist-waiting:hover .hist-time { opacity: 1; }
+/* Home's Today: a call that ended with no note yet; a call whose notes are late or not coming reads in the muted color */
 .hist-waiting.late .hist-sub-text, .hist-waiting.none .hist-sub-text { color: var(--muted); }

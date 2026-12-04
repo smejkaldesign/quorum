@@ -115,7 +115,8 @@ export function mergeEvents(...lists) {
   const seen = new Set();
   const out = [];
   for (const list of lists) for (const e of list ?? []) {
-    const key = `${(e.title ?? '').trim().toLowerCase()}|${e.start}`;
+    // the same moment, however each source writes it: the Calendar app leaves out milliseconds, Google writes .000Z
+    const key = `${(e.title ?? '').trim().toLowerCase()}|${Date.parse(e.start) || e.start}`;
     if (seen.has(key)) continue;
     seen.add(key);
     out.push(e);

@@ -923,4 +923,4 @@ declare global {
 
 // a call that ended today with no note yet (todayCalls.js): which connected tools should file it, and whether the
 // notes are still expected (waiting), overdue (late) or not coming from any connected tool (none)
-export type TodayCall = { id: string; title: string; start: string; end: string; platform: 'zoom' | 'meet' | 'teams' | null; waitingOn: string[]; state: 'waiting' | 'late' | 'none' };
+export type TodayCall = { id: string; title: string; start: string; end: string; platform: 'zoom' | 'meet' | 'teams' | null; waitingOn: string[]; state: 'waiting' | 'late' | 'none'; event: CalendarEvent };

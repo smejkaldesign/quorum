@@ -5258,12 +5258,19 @@ ipcMain.handle('report-issue-send', (_e, draft) => issueReports.send(draft ?? {}
 // Reload Quorum on a crash page: the window's page loads again; recording, sync and the tray keep running
 ipcMain.handle('reload-window', (e) => { e.sender.reloadIgnoringCache(); });
 // Home's Today: the calls that ended today with no note yet, and which connected tool should file each (todayCalls.js).
-// A call is matched to a filed note by start time, so a note that lands takes its place
+// Opted-out titles, invites with someone on the never-listen list and events the person hid never show, the same as
+// the calendar Home reads. One calendar read serves a minute of asks, since every finished import asks again
+let todayEvents = { at: 0, list: [] };
 ipcMain.handle('calendar-today-calls', async () => {
   const midnight = new Date(); midnight.setHours(0, 0, 0, 0);
   const hours = Math.ceil((Date.now() - midnight.getTime()) / 3600000) + 1;
-  const events = await recentCalendarEvents(hours).catch(() => []);
-  return waitingCalls({ events, filed: meetingIndex(), sources: settings.sources ?? {}, platformOf: (e) => callLink(e).platform });
+  if (Date.now() - todayEvents.at > 60000) todayEvents = { at: Date.now(), list: await recentCalendarEvents(hours).catch(() => []) };
+  const hiddenIds = new Set(calSettings().hidden ?? []);
+  const events = [];
+  for (const e of todayEvents.list) if (!hiddenIds.has(e.id) && !suggester.isExcluded(e.title) && !(await withheldMeeting({ title: e.title, start: e.start }))) events.push(e);
+  // the person's own address on an invite: Google marks it, the Calendar app does not
+  const mine = [userCache?.email, gcal.status?.().account].map((x) => String(x ?? '').toLowerCase()).filter(Boolean);
+  return waitingCalls({ events, filed: meetingIndex(), sources: settings.sources ?? {}, platformOf: (e) => callLink(e).platform, joinOf: (e) => callLink(e).join, isSelf: (a) => !!a.self || mine.includes(String(a.email ?? '').toLowerCase()) });
 });
 ipcMain.handle('calendar', async () => {
   const c = calSettings();

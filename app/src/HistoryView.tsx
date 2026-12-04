@@ -2,7 +2,7 @@ import { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState, 
 import { AgentActivityBanner } from './WorkBanner';
 import { SourceAskBanner } from './MeetingSources';
 import type { Brain, CalendarEvent, ChatRow, MeetingRow, NoteDoc, TodayCall } from './quorum';
-import { waitingLine } from '../todayCalls.js';
+import { NONE_TIP, waitingLine } from '../todayCalls.js';
 import { NoteMenu, VisibilityPill } from './NoteControls';
 // the note page and the meeting page carry the editor; they load the first time one opens
 const NoteReader = lazy(() => import('./MeetingNote').then((m) => ({ default: m.NoteReader })));
@@ -253,7 +253,8 @@ export function HistoryView({ brain, focusAsk, onAsk, onOpenChat, onFiltered, on
   // Today's notes and the calls still waiting for theirs, newest first
   const todayItems = [
     ...(todayGroup?.rows ?? []).map((r) => ({ at: r.date?.getTime() ?? 0, node: renderRow(r) })),
-    ...waiting.map((c) => ({ at: Date.parse(c.start), node: <WaitingCall key={`wait-${c.id}`} call={c} /> })),
+    // waiting calls are meetings, so the Notes filter leaves them out
+    ...(filter === 'notes' ? [] : waiting).map((c) => ({ at: Date.parse(c.start), node: <WaitingCall key={`wait-${c.id}`} call={c} onOpen={() => setEvent(c.event)} /> })),
   ].sort((a, b) => b.at - a.at);
 
   return (
@@ -503,19 +504,17 @@ function KeywordFilter({ value, onChange }: { value: string; onChange: (k: strin
 }
 
 
-const PLATFORM_APP = { zoom: { id: 'zoom', name: 'Zoom' }, meet: { id: 'google-meet', name: 'Google Meet' }, teams: { id: 'teams', name: 'Microsoft Teams' } } as const;
-
-// a call from today's calendar that ended with no note yet: its time, title and what Home is waiting on. It has no note
-// to open; the note that lands for it takes its place in the list
-function WaitingCall({ call }: { call: TodayCall }) {
+// a call from today's calendar that ended with no note yet: its calendar, title, what Home is waiting on and its time.
+// It opens the call's meeting page, the same as an upcoming call; the note that lands for it takes its place in the list
+function WaitingCall({ call, onOpen }: { call: TodayCall; onOpen: () => void }) {
   const at = new Date(call.start);
-  const app = call.platform ? PLATFORM_APP[call.platform] : null;
+  const cal = call.event.calendar ? CALENDAR_APP[call.event.calendar] : null;
   return (
     <div className="hist-item">
-      <div className={`hist-row hist-waiting ${call.state}`}>
-        {app ? <span className="avatar-sq app"><AppLogo {...app} /></span> : <span className="avatar-sq note" aria-hidden="true"><IconHistory width={20} height={20} /></span>}
+      <div className={`hist-row hist-waiting ${call.state}`} role="button" tabIndex={0} onClick={onOpen} onKeyDown={(e) => { if (e.key === 'Enter') onOpen(); }}>
+        {cal ? <span className="avatar-sq app"><AppLogo {...cal} /></span> : <span className="avatar-sq app" aria-hidden="true"><IconHistory width={20} height={20} /></span>}
         <span className="hist-text"><strong>{call.title}</strong>
-          <span className="hist-sub"><span className="hist-sub-text" role="status">{waitingLine(call)}</span></span>
+          <span className="hist-sub"><span className="hist-sub-text" data-tip={call.state === 'none' ? NONE_TIP : undefined}>{waitingLine(call)}</span></span>
         </span>
         <span className="hist-time">{at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(/\s?(AM|PM)/i, '')}<small>{at.getHours() < 12 ? 'AM' : 'PM'}</small></span>
       </div>

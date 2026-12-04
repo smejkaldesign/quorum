@@ -175,3 +175,11 @@ describe('createGoogleCalendar', () => {
     expect(await tokens.get('google-calendar')).toBeNull();
   });
 });
+
+describe('mergeEvents across calendars', () => {
+  it('keeps one copy of a meeting both calendars list, whether or not its time carries milliseconds', () => {
+    const apple = { title: 'Design review', start: '2026-12-04T15:00:00Z' };
+    const google = { title: 'Design review', start: '2026-12-04T15:00:00.000Z' };
+    expect(mergeEvents([apple], [google])).toHaveLength(1);
+  });
+});

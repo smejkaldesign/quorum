@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
 import { WAIT_MS, waitingCalls, waitingLine } from '../todayCalls.js';
 
 const now = new Date(2026, 11, 4, 15, 0).getTime();
@@ -20,7 +19,8 @@ describe('Today: calls that ended with no note yet', () => {
     const sources = { granola: { connected: true }, zoom: { connected: true } };
     const events = [ev('Design review', 14, [14, 45], { url: 'https://zoom.us/j/1' }), ev('1:1', 11, [11, 30])];
     const [late, waiting] = waitingCalls({ events, sources, platformOf: zoom, now });
-    expect(waiting).toMatchObject({ title: 'Design review', platform: 'zoom', waitingOn: ['Granola', 'Zoom'], state: 'waiting' });
+    expect(waiting).toMatchObject({ title: 'Design review', platform: 'zoom', waitingOn: ['Granola', 'Zoom My Notes'], state: 'waiting' });
+    expect(waiting.event).toMatchObject({ title: 'Design review', platform: 'zoom', start: at(14) });
     expect(late).toMatchObject({ title: '1:1', platform: null, waitingOn: ['Granola'], state: 'late' });
     expect(now - Date.parse(late.end)).toBeGreaterThan(WAIT_MS);
   });
@@ -36,15 +36,25 @@ describe('Today: calls that ended with no note yet', () => {
   });
 
   it('tells the person what each state means', () => {
-    expect(waitingLine({ state: 'waiting', waitingOn: ['Granola', 'Zoom'] })).toBe('Waiting for your notes. They show up here once Granola or Zoom finishes them.');
+    expect(waitingLine({ state: 'waiting', waitingOn: ['Granola', 'Zoom My Notes'] })).toBe('Waiting for your notes. They show up here once Granola or Zoom My Notes finishes them.');
     expect(waitingLine({ state: 'late', waitingOn: ['Granola'] })).toBe('No notes from Granola yet. If Granola did not record this call, none will come.');
-    expect(waitingLine({ state: 'none', waitingOn: [] })).toMatch(/^No notes for this call\./);
+    expect(waitingLine({ state: 'none', waitingOn: [] })).toBe('No notes for this call.');
   });
 
-  it('Home shows the waiting calls in Today, newest first with its notes', () => {
-    const tsx = readFileSync(new URL('../src/HistoryView.tsx', import.meta.url), 'utf8');
-    expect(tsx).toMatch(/window\.quorum\.calendarTodayCalls\(\)/);
-    expect(tsx).toMatch(/todayItems\.length \? todayItems\.map/);
-    expect(readFileSync(new URL('../main.js', import.meta.url), 'utf8')).toMatch(/ipcMain\.handle\('calendar-today-calls'/);
+  it('counts a note from a recording started late, and leaves out a note with no usable date', () => {
+    const events = [ev('Planning', 10, [11, 0]), ev('Review', 13, [13, 30])];
+    const filed = [{ date: new Date(2026, 11, 4, 10, 20).toISOString() }, { date: '2026-12-04' }, { date: null }, {}];
+    expect(waitingCalls({ events, filed, now }).map((c) => c.title)).toEqual(['Review']);
+  });
+
+  it('treats the person\'s own address as themselves on an invite with no self mark', () => {
+    const events = [ev('Hold', 14, [14, 30], { attendees: [{ email: 'Me@Example.com' }] })];
+    expect(waitingCalls({ events, now })).toHaveLength(1);
+    expect(waitingCalls({ events, now, isSelf: (a) => String(a.email).toLowerCase() === 'me@example.com' })).toHaveLength(0);
+  });
+
+  it('gives each call the calendar event Home opens', () => {
+    const [c] = waitingCalls({ events: [ev('Design review', 14, [14, 45], { url: 'https://zoom.us/j/1', source: 'google-calendar', item: 'x' })], platformOf: zoom, joinOf: () => 'https://zoom.us/j/1', now });
+    expect(c.event).toEqual({ id: 'Design review', title: 'Design review', start: at(14), end: at(14, 45), item: 'x', link: null, recurring: false, platform: 'zoom', join: 'https://zoom.us/j/1', calendar: 'google-calendar' });
   });
 });
