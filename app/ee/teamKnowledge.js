@@ -88,19 +88,12 @@ export function createTeamKnowledge({ account, settings = {}, saveSettings = () 
 
   let source = { kind: 'sync', url: null, path: null, setAt: null };
   let sourceFor = null;
-  // the 0020 column, for a workspace with no default KB on a database before migration 0037; once 0037 drops it
-  // (42703, no such column) the workspace reads Quorum sync
-  const columnSource = async () => {
-    const { data, error } = await account.client().from('workspaces').select('team_source').eq('id', ws()).maybeSingle();
-    if (error?.code === '42703') return null;
-    if (error) throw error;
-    return data?.team_source ?? null;
-  };
-  // the default KB's row as row level security lets this person read it; no row means no default KB they can read
+  // the default KB's row as row level security lets this person read it; no row means no default KB they can read, and
+  // the workspace reads Quorum sync (the 0020 column is gone since migration 0052)
   const readSource = async () => {
     const { data, error } = await account.client().from('knowledge_bases').select('source').eq('workspace_id', ws()).eq('is_default', true).maybeSingle();
     if (error) throw error;
-    source = shapeSource(data ? data.source : await columnSource());
+    source = shapeSource(data ? data.source : null);
     sourceFor = ws();
     const l = local();
     if (l.setAt !== source.setAt) { l.path = undefined; l.lastError = null; l.lastPullAt = null; l.setAt = source.setAt; saveSettings(); }
@@ -181,13 +174,7 @@ export function createTeamKnowledge({ account, settings = {}, saveSettings = () 
       const v = validateSource(draft);
       if (v.error) return { error: v.error };
       try {
-        // a database before migration 0036 has only the 0020 RPC (PGRST202, no such function), which returns the source
-        let saved;
-        try { saved = (await rpc('kb_default_source_set', { workspace_id: ws(), source: v.source }))?.source; }
-        catch (err) {
-          if (err.code !== 'PGRST202') throw err;
-          saved = await rpc('workspace_team_source_set', { workspace_id: ws(), source: v.source });
-        }
+        const saved = (await rpc('kb_default_source_set', { workspace_id: ws(), source: v.source }))?.source;
         source = shapeSource(saved); sourceFor = ws();
         dropIndex();
         const l = local(); l.path = undefined; l.lastError = null; l.lastPullAt = null; l.setAt = source.setAt; saveSettings();
