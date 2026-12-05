@@ -14,7 +14,7 @@ describe('the Admin button', () => {
 describe('which nav shows', () => {
   it('follows from the page: workspace pages open the Admin nav, the rest the account nav', () => {
     for (const p of WORKSPACE_PAGES) expect(modeOf(p)).toBe('admin');
-    for (const p of ['memory', 'calendar', 'meetings', 'voice']) expect(modeOf(p)).toBe('account');
+    for (const p of ['memory', 'meetings', 'voice']) expect(modeOf(p)).toBe('account');
     for (const p of ['developers', 'guardrails']) expect(modeOf(p)).toBe('admin');
     expect(modeOf('connectors')).toBe('account');
   });
@@ -75,7 +75,7 @@ describe('resolving a remembered page', () => {
 
   it('keeps a page the current nav may show', () => {
     expect(resolvePage('org-voice', true)).toBe('org-voice');
-    expect(resolvePage('calendar', false)).toBe('calendar');
+    expect(resolvePage('meetings', false)).toBe('meetings');
     expect(resolvePage('billing', true, ['general', 'teams', 'billing'])).toBe('billing');
   });
 
@@ -88,13 +88,14 @@ describe('resolving a remembered page', () => {
     expect(resolvePage('members', true, ['general', 'teams', 'billing'])).toBe('general');
     expect(resolvePage('org-guardrails', true, ['general'])).toBe('general');
     expect(resolvePage('members', true, ['general', 'teams', 'billing', 'knowledge', 'members'])).toBe('members');
-    expect(resolvePage('calendar', true, ['general'])).toBe('calendar');
+    expect(resolvePage('meetings', true, ['general'])).toBe('meetings');
     expect(resolvePage('connectors', true, ['general', 'notifications', 'developers', 'guardrails'])).toBe('connectors');
   });
 
   it('maps the retired Profile and Platform pages and anything unknown to Memory or Account', () => {
     expect(resolvePage('profile', true)).toBe('general');
     expect(resolvePage('preferences', true)).toBe('general');
+    expect(resolvePage('calendar', true)).toBe('meetings');
     expect(resolvePage('platform', true)).toBe('memory');
     expect(resolvePage('nope', true)).toBe('memory');
     expect(WORKSPACE_PAGES).not.toContain('platform');

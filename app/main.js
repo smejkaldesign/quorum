@@ -38,6 +38,7 @@ import { createIssueReports, createLogTail, encodeCapture } from './issueReports
 import { createViews } from './views.js';
 import { defaultVaultDir, registerOnboarding } from './onboarding.js';
 import { createAgentOs } from './agentOs.js';
+import { TITLE_FROM, attendeeNames, eventForCall, noteTitle } from './callEvent.js';
 import { frequentPeople } from './seed.js';
 import { KEPT_BY_DEFAULT, checkReset, deleteMyData, forgetKeychain, protectedPaths, resetData } from './dataReset.js';
 import { gateOn, registerBeta } from './beta.js';
@@ -1099,6 +1100,7 @@ async function startListening(by, { intoNote = false, screen = false, still = ()
   meeting.participants = solo ? 0 : lastInfo.participants || 0;
   meeting.people = new Set(solo ? [] : (lastInfo.names ?? []).filter((n) => n && n !== USER_NAME && !/^you$/i.test(n)));
   meeting.startedAt = new Date();
+  meeting.event = null;
   meeting.notes = null;
   meeting.id = new Date().toISOString().replace(/[:.]/g, '-');
   meeting.notice = notice;
@@ -1130,6 +1132,17 @@ function meetingMeta(title) {
   return { title, startedAt: meeting.startedAt?.toISOString(), minutes: mins, participants: meeting.participants, model: modelLabel(roleProvider('notes'), settings.model, settings.localModel, connectorsConf()) };
 }
 
+// the calendar event the call that just ended ran in, from both calendars: the ones in progress and the ones that
+// ended since it began. Null for a note, with no calendar, or when the calendars take longer than four seconds
+async function callEventNow() {
+  if (meeting.solo) return null;
+  const start = (meeting.startedAt ?? new Date()).getTime();
+  const hours = Math.ceil((Date.now() - start) / 3600000) + 1;
+  const read = Promise.all([calendarEvents(1).then((r) => r.events).catch(() => []), recentCalendarEvents(hours).catch(() => [])]).then(([a, b]) => [...a, ...b]);
+  const list = await Promise.race([read, new Promise((r) => setTimeout(() => r(null), 4000))]);
+  return list ? eventForCall(list, { startedAt: start, platform: meetingProvider, platformOf: (e) => callLink(e).platform }) : null;
+}
+
 async function endMeeting() {
   if (!meeting.armed) return null;
   // a recording into a note just stops; the note is already in the window
@@ -1149,7 +1162,13 @@ async function endMeeting() {
   hidePopup();
   updateTray();
   ensureLarge();
-  const fallbackTitle = genericTitle(meeting.title) ? (meeting.solo ? 'Untitled note' : 'Untitled meeting') : meeting.title;
+  // the calendar event the call ran in: the note takes its invitees and, by the naming setting, its title
+  meeting.event = await callEventNow().catch(() => null);
+  if (meeting.event && settings.notes?.attendees !== false) {
+    const mine = [userCache?.email, gcal.status?.().account].map((x) => String(x ?? '').toLowerCase()).filter(Boolean);
+    for (const n of attendeeNames(meeting.event, { known: [...meeting.people, USER_NAME], isSelf: (a) => mine.includes(String(a.email ?? '').toLowerCase()) })) meeting.people.add(n);
+  }
+  const fallbackTitle = noteTitle({ from: settings.notes?.titleFrom, event: meeting.event, topic: meeting.title, generic: genericTitle, fallback: meeting.solo ? 'Untitled note' : 'Untitled meeting' });
   if (!meeting.transcript.length) {
     meeting.notes = { ...notesFromState(emptyState(), fallbackTitle), summary: '', empty: true };
     toUI('state', { phase: 'review', notes: meeting.notes, meta: meetingMeta(meeting.notes.title) });
@@ -1196,7 +1215,7 @@ async function summarizeSessionRun(fallbackTitle) {
   try {
     const raw = await runNotesModel('notes', { turns, state: meeting.summary, label, outline: meeting.privateNotes, onDelta: (text) => toUI('notes-delta', { text, partial: partialNotes(text, turns, fallbackTitle) }) });
     notes = finalNotes(extractJson(raw), turns, fallbackTitle);
-    if (!genericTitle(meeting.title)) notes.title = meeting.title;
+    notes.title = noteTitle({ from: settings.notes?.titleFrom, event: meeting.event, topic: meeting.title, generated: notes.title, generic: genericTitle, fallback: fallbackTitle });
   } catch (err) {
     log('final notes failed, saving the running summary:', err.message.split('\n')[0]);
     notes = notesFromState(meeting.summary, fallbackTitle, err.message);
@@ -1576,6 +1595,9 @@ ipcMain.handle('set-settings', (_e, next) => {
   }
   // Settings > Notes: whether Record from the header transcribes (Screen is screenContext, set on its own)
   if (next.notes && typeof next.notes === 'object' && typeof next.notes.transcription === 'boolean') settings.notes = { ...settings.notes, transcription: next.notes.transcription };
+  // how a recorded note is named (callEvent.js noteTitle) and whether the invitees join its participants
+  if (next.notes && typeof next.notes === 'object' && TITLE_FROM.includes(next.notes.titleFrom)) settings.notes = { ...settings.notes, titleFrom: next.notes.titleFrom };
+  if (next.notes && typeof next.notes === 'object' && typeof next.notes.attendees === 'boolean') settings.notes = { ...settings.notes, attendees: next.notes.attendees };
   if (typeof next.suggestions === 'boolean') {
     settings.suggestions = next.suggestions;
     store.settings.save();

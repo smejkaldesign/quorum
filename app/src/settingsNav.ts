@@ -6,11 +6,11 @@ import type { Role } from './quorum';
 // the team and workspace pages. Which nav
 // shows follows from the current page, so the one remembered page (useSession) also remembers the nav.
 export type NavMode = 'account' | 'admin';
-export type AccountPage = 'memory' | 'calendar' | 'meetings' | 'connectors' | 'voice';
+export type AccountPage = 'memory' | 'meetings' | 'connectors' | 'voice';
 export type WorkspacePage = 'general' | 'notifications' | 'developers' | 'guardrails' | 'organization' | 'teams' | 'billing' | 'knowledge' | 'members' | 'org-connectors' | 'org-voice' | 'org-guardrails';
 export type Page = AccountPage | WorkspacePage;
 
-export const ACCOUNT_PAGES: readonly AccountPage[] = ['memory', 'calendar', 'meetings', 'connectors', 'voice'];
+export const ACCOUNT_PAGES: readonly AccountPage[] = ['memory', 'meetings', 'connectors', 'voice'];
 export const WORKSPACE_PAGES: readonly WorkspacePage[] = ['general', 'notifications', 'developers', 'guardrails', 'organization', 'teams', 'billing', 'knowledge', 'members', 'org-connectors', 'org-voice', 'org-guardrails'];
 // the admin pages every build lists for everyone, above the Workspace heading: General (sign-in and the workspace
 // basics), Notifications, AI tools and Guardrails
@@ -52,6 +52,8 @@ export function resolvePage(page: string, admin: boolean, listed?: readonly Work
   if ((hidden as readonly string[]).includes(page)) return admin && modeOf(page) === 'admin' ? 'general' : 'memory';
   // Preferences (and Profile before it) folded into Admin, Account, which keeps the page id general
   if (page === 'profile' || page === 'preferences') return 'general';
+  // Calendar folded into Meetings, which has a Calendars section
+  if (page === 'calendar') return 'meetings';
   if (page === 'sources') return 'connectors';
   if (!(ACCOUNT_PAGES as readonly string[]).includes(page) && !(WORKSPACE_PAGES as readonly string[]).includes(page)) return 'memory';
   if (!admin && modeOf(page) === 'admin') return 'memory';

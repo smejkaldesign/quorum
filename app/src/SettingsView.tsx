@@ -34,7 +34,6 @@ type Nav = { id: Page; label: string; icon: (p: { width?: number; height?: numbe
 
 const ACCOUNT: Nav[] = [
   { id: 'memory', label: 'Memory', icon: IconBrain },
-  { id: 'calendar', label: 'Calendar', icon: IconCalendar },
   { id: 'meetings', label: 'Meetings', icon: IconMic },
   { id: 'connectors', label: 'Connectors', icon: IconGrid },
   { id: 'voice', label: 'Voice typing', icon: IconKeyboard },
@@ -219,7 +218,6 @@ export function SettingsView({ open, brain, settings, onSettings, onConnect, onD
             : page === 'org-voice' ? <WorkspaceVoiceArea local={<OrgVoiceLocal onGo={go} />} />
             : page === 'org-guardrails' ? <WorkspaceGuardrailsArea local={<p className="set-lede">Workspace guardrails come with Quorum Cloud: rules an admin sets once that every member's Quorum applies and cannot turn off. Your own rules live under Settings, Guardrails.</p>} />
             : page === 'guardrails' ? <GuardrailsPage />
-            : page === 'calendar' ? <CalendarPage onConnector={goConnector} />
             : page === 'meetings' ? <MeetingsPage settings={settings} onSettings={onSettings} onConnector={goConnector} teamMeetings={EDITION === 'cloud' && account?.workspace?.teamEnabled === true}
                 folders={(extra) => <SecondBrain part="meetings" brain={brain} onConnect={onConnect} onDisconnect={onDisconnect} onBrain={onBrain} onViewConnector={goConnector} extra={<>{extra}{brain && <KeeperRows brain={brain} />}</>} />} />
             : page === 'developers' ? <DevelopersPage settings={settings} onSettings={onSettings} />
@@ -753,7 +751,7 @@ function KnowledgePage() {
       <KnowledgeBasesArea local={(
         <>
           <h3>Company knowledge</h3>
-          <EmptyState icon={<IconBuilding width={22} height={22} />} title={<>No company knowledge source<Soon /></>}>
+          <EmptyState icon={<IconBuilding width={22} height={22} />} title="No company knowledge source">
             <p>Admins will connect a repo, wiki or knowledge base, and Quorum will read it for everyone in the workspace.</p>
             <button className="pill" disabled>Connect to company knowledge source</button>
           </EmptyState>
@@ -857,7 +855,33 @@ function CalLogo({ id }: { id: string }) {
   return icons[id] ? <img className="set-app-icon" src={icons[id]!} alt="" /> : <IconCalendar width={18} height={18} className="ok" />;
 }
 
-function CalendarPage({ onConnector }: { onConnector: (id: string) => void }) {
+// Settings, Meetings, Meetings: how a recorded note is named (always after something: the invite, the call's topic, or a
+// title written from what was said), whether everyone invited joins its participants, and the meeting prep rows
+const TITLE_LABEL = { calendar: 'Calendar invite', topic: 'Meeting topic', generated: 'Generated title' } as const;
+function MeetingSettings({ settings, onSettings }: { settings: Settings; onSettings: (s: Settings) => void }) {
+  const from = settings.notes?.titleFrom ?? 'calendar';
+  const save = async (notes: NonNullable<Settings['notes']>) => onSettings(await window.quorum.setSettings({ notes }));
+  return (
+    <>
+      <h3>Meetings</h3>
+      <div className="set-card">
+        <Row icon={<IconNotes width={18} height={18} />} title="Name notes after" desc={from === 'calendar' ? 'The calendar event the call ran in' : from === 'topic' ? "The meeting's topic in Zoom, Meet or Teams" : 'A short title written from what was said'}>
+          <select className="set-select" aria-label="Name notes after" value={from} onChange={(e) => save({ titleFrom: e.target.value as keyof typeof TITLE_LABEL })}>
+            {(Object.keys(TITLE_LABEL) as (keyof typeof TITLE_LABEL)[]).map((k) => <option key={k} value={k}>{TITLE_LABEL[k]}</option>)}
+          </select>
+          <Toggle on disabled onChange={noop} label="Name notes after" />
+        </Row>
+        <Row icon={<IconPeople width={18} height={18} />} title="Add attendees to notes" desc="Lists everyone invited, even if they don't speak">
+          <Toggle on={settings.notes?.attendees !== false} onChange={(v) => save({ attendees: v })} label="Add attendees to notes" />
+        </Row>
+        <MeetingPrepRows />
+      </div>
+    </>
+  );
+}
+
+// Settings, Meetings, Calendars: the calendars that are connected, each with its connector's logo; the rest are in Connectors
+function CalendarsSection({ onConnector }: { onConnector: (id: string) => void }) {
   const [cal, setCal] = useState<CalendarSettings | null>(null);
   useEffect(() => {
     const read = () => window.quorum.calendarStatus().then(setCal).catch(() => {});
@@ -865,11 +889,10 @@ function CalendarPage({ onConnector }: { onConnector: (id: string) => void }) {
     // the Mac's answer can land after the first read, which uses the last one Quorum heard
     return window.quorum.onCalendarChanged(read);
   }, []);
-  if (!cal) return <SettingsSkeleton rows={3} />;
+  if (!cal) return <SettingsSkeleton rows={2} />;
   const on = !!cal.enabled && cal.status === 'granted';
   return (
     <>
-      <h3>Calendars</h3>
       <div className="set-card">
         {on && (
           <Row icon={<CalLogo id="apple-calendar" />} title="Calendar app on this Mac" desc="Connected">
@@ -889,13 +912,6 @@ function CalendarPage({ onConnector }: { onConnector: (id: string) => void }) {
         )}
       </div>
 
-      <h3>Meetings</h3>
-      <div className="set-card">
-        <MeetingPrepRows />
-        <Row icon={<IconNotes width={18} height={18} />} title={<>Name notes after the event<Soon /></>} desc="Will use the calendar title instead of the Zoom topic"><Toggle on onChange={noop} disabled /></Row>
-        <Row icon={<IconPeople width={18} height={18} />} title={<>Add attendees to notes<Soon /></>} desc="Will list everyone invited, even if they don't speak"><Toggle on onChange={noop} disabled /></Row>
-        <Row icon={<Wave live={false} />} title={<>Only listen to my meetings<Soon /></>} desc="Will skip events you weren't invited to"><Toggle on={false} onChange={noop} disabled /></Row>
-      </div>
     </>
   );
 }
@@ -1068,6 +1084,9 @@ function MeetingsPage({ settings, onSettings, onConnector, teamMeetings, folders
   return (
     <>
       {folders(extra)}
+      <h3>Calendars</h3>
+      <CalendarsSection onConnector={onConnector} />
+      <MeetingSettings settings={settings} onSettings={onSettings} />
       {nt.meetingCapture && <>
       <h3>Listening</h3>
       <div className="set-card">
@@ -1107,6 +1126,7 @@ function MeetingsPage({ settings, onSettings, onConnector, teamMeetings, folders
 }
 
 function DevelopersPage({ settings, onSettings }: { settings: Settings; onSettings: (s: Settings) => void }) {
+  const soon = useFlag('soon-features');
   const agents = useAgents();
   const check = useConnectionCheck(agents);
   const api = useFlag('personal-api');
@@ -1134,7 +1154,7 @@ function DevelopersPage({ settings, onSettings }: { settings: Settings; onSettin
           </Row>
           <WorkspaceDecisions connectedBy={settings.workspace?.decisions?.by} bare />
         </>} />
-      {api && <>
+      {api && soon && <>
         <h3>API</h3>
         <p className="mcp-lede">Keys for scripts and tools to reach your notes.</p>
         <div className="set-card">
@@ -1251,6 +1271,8 @@ const LANGUAGES = [['en-US', 'English (US)'], ['en-GB', 'English (UK)'], ['en-AU
 // what works today applies to the dictate button in every Quorum composer; the eight Soon rows are system-wide voice typing.
 // With the dictation flag off the page is the Dictionary: the language and the word list, which listening uses too
 function VoicePage({ settings, onSettings, dictionaryOnly = false, screenRow = false }: { settings: Settings; onSettings: (s: Settings) => void; dictionaryOnly?: boolean; screenRow?: boolean }) {
+  // planned features show only with the soon-features flag
+  const soon = useFlag('soon-features');
   const v = settings.voice ?? {};
   const save = async (patch: Partial<Voice>) => onSettings(await window.quorum.setSettings({ voice: patch }));
   const words = v.dictionary ?? [];
@@ -1300,9 +1322,11 @@ function VoicePage({ settings, onSettings, dictionaryOnly = false, screenRow = f
   );
   return (
     <>
-      <div className="set-card">
+      {soon && (
+        <div className="set-card">
         <Row icon={<IconKeyboard width={18} height={18} />} title={<>Voice typing in any app<Soon /></>} desc="Will let you talk instead of type in every app, outside Quorum too"><Toggle on={false} onChange={noop} disabled /></Row>
-      </div>
+        </div>
+      )}
 
       <h3>In Quorum</h3>
       <div className="set-card">
@@ -1315,12 +1339,15 @@ function VoicePage({ settings, onSettings, dictionaryOnly = false, screenRow = f
 
       {dictionary}
 
+      {soon && <>
       <h3>Shortcuts</h3>
       <div className="set-card">
         <Row icon={<IconKeyboard width={18} height={18} />} title={<>Hold to talk<Soon /></>} desc="Will start dictation while you hold fn and finish when you release it"><span className="keycap off">fn</span></Row>
         <Row icon={<IconKeyboard width={18} height={18} />} title={<>Hands-free<Soon /></>} desc="Will start on one press of fn and finish on the next"><span className="keycap off">fn</span><span className="muted small">then</span><span className="keycap off">fn</span></Row>
       </div>
+      </>}
 
+      {soon && <>
       <h3>More</h3>
       <div className="set-card">
         <Row icon={<IconMic width={18} height={18} />} title={<>Microphone<Soon /></>} desc="Will let you pick an input. Dictation uses your Mac's default input for now">
@@ -1330,6 +1357,7 @@ function VoicePage({ settings, onSettings, dictionaryOnly = false, screenRow = f
         <Row icon={<IconNotes width={18} height={18} />} title={<>Auto-add words<Soon /></>} desc="Will add words you correct to your dictionary"><Toggle on={false} onChange={noop} disabled /></Row>
         <Row icon={<Wave live={false} />} title={<>Mute other audio<Soon /></>} desc="Will quiet your Mac while you talk"><Toggle on={false} onChange={noop} disabled /></Row>
       </div>
+      </>}
 
       <h3>Data and privacy</h3>
       <div className="set-card">
