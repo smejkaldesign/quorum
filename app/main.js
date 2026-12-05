@@ -37,6 +37,8 @@ import { createErrorReports } from './errorReports.js';
 import { createIssueReports, createLogTail, encodeCapture } from './issueReports.js';
 import { createViews } from './views.js';
 import { defaultVaultDir, registerOnboarding } from './onboarding.js';
+import { createAgentOs } from './agentOs.js';
+import { frequentPeople } from './seed.js';
 import { KEPT_BY_DEFAULT, checkReset, deleteMyData, forgetKeychain, protectedPaths, resetData } from './dataReset.js';
 import { gateOn, registerBeta } from './beta.js';
 import { registerFlags } from './flags.js';
@@ -411,8 +413,11 @@ const gate = () => (meeting.armed && !meeting.solo ? callGates : baseGates);
 // windows can be gone mid-quit while the helper or agent is still reporting
 // every other event to the window also marks the Notifications feed changed; these are progress and live state only
 const UI_QUIET = new Set(['log', 'level', 'state', 'helper-event', 'agent-step', 'agent-delta', 'note-delta', 'notes-delta', 'summary', 'export-progress', 'agent-activity', 'keeper-step', 'record', 'speakers', 'call-speakers', 'focus-composer', 'kb-open', 'models-status', 'update', 'agent-action', 'live-runs', 'feed-changed']);
+// the Agent OS Quorum built (agentOs.js); set once the meeting index and graph exist, read by toUI to seed after notes land
+let agentOs = null;
 const toUI = (channel, payload) => {
   if (!UI_QUIET.has(channel)) feedCache.touch();
+  if (channel === 'history-changed' || (channel === 'source-job' && payload?.status && payload.status !== 'running')) agentOs?.seedSoon();
   if (channel === 'brain-changed') dropTree();
   if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
 };
@@ -5460,7 +5465,21 @@ ipcMain.handle('pick-meetings-dir', async () => {
 // the first-run wizard shares the connect step with Settings, so both end up in the same state
 // a connect starts the guardrails review of the folder in the background; the Guardrails page shows it when it lands
 const connectBrain = (b) => { const taken = devTaken(b.root) ?? devTaken(b.vault); if (taken) throw new Error(devBlockedText(taken)); Object.assign(settings, { brainRoot: b.root, vaultPath: b.vault, brainMade: null }); store.settings.save(); log('connected Agent OS', b.root); suggester.reset(); openIndex(); guardrails.scan().then(() => vindex?.rebuild()).catch(() => {}); brainChanged(); return b; };
+agentOs = createAgentOs({
+  settings, saveSettings, meetings: () => meetingIndex(), log,
+  decisionsFor: (name) => {
+    if (!graphReady()) return [];
+    const r = memoryGraph.entity(name, { budget: 1500 });
+    const day = (d) => (typeof d === 'number' ? new Date(d).toISOString().slice(0, 10) : d ? String(d).slice(0, 10) : null);
+    return (r?.decisions ?? []).filter((d) => !d.supersededBy && d.text).map((d) => ({ name: String(d.text).replace(/\s+/g, ' ').slice(0, 90), date: day(d.date) }));
+  },
+  onChanged: () => { dropTree(); toUI('agentos-changed', null); },
+});
+ipcMain.handle('agentos-status', () => agentOs.status());
+ipcMain.handle('agentos-seed', () => { agentOs.seed(); return agentOs.status(); });
 registerOnboarding({
+  afterSetup: (r) => agentOs.afterSetup(r),
+  frequent: () => frequentPeople(meetingIndex().map((m) => ({ date: String(m.date ?? '').slice(0, 10), people: m.people ?? [] })), { days: 90, min: 2 }).slice(0, 8).map((x) => x.name),
   ipcMain, settings, saveSettings, inspectBrain, connect: connectBrain, refuse: (dir) => { const t = devTaken(dir); return t ? devBlockedText(t) : null; }, systemPreferences, shell, helperAsk: (cmd) => calAsk({ cmd }), claudeStatus, modelStatus: () => modelStatus(null), log, hadSettings: store.settings.existed,
   runText: (prompt, system) => runClaude(prompt, system, 'haiku', { cwd: homedir() }), hasModel: () => modelSource() !== 'none', owner: () => OWNER, about: aboutMe,
   axTrusted: () => new Promise((resolve) => { const w = (evt) => resolve(evt.trusted); axWaiters.push(w); helperSend({ cmd: 'axStatus', prompt: false }); setTimeout(() => { const i = axWaiters.indexOf(w); if (i >= 0) axWaiters.splice(i, 1); resolve(lastAx?.trusted ?? null); }, 2500); }),
@@ -6247,6 +6266,8 @@ app.whenReady().then(() => {
   updates.start();
   // half a minute after launch, so the window and the first sync go first
   if (DECIDER_ON) setTimeout(() => { modelDownload.start(); }, 30000).unref?.();
+  // a Quorum-built Agent OS: routines and READMEs follow the packs this version ships, then its notes are seeded
+  setTimeout(() => { agentOs.sync(); }, 20000).unref?.();
   store.attachments.clear();
   store.meetings.ensureRoot();
   writeState();
