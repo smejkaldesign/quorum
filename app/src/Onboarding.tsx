@@ -125,7 +125,10 @@ function AgentOsStep({ brain, status, onBrain, onBack, onNext, catchup, onCatchu
     setSuggest('asking');
     window.quorum.onboardingSetupSuggest().then((r) => {
       if (!live) return;
-      if (r.suggestion) { setDraft((d) => (draftIsEmpty(d) ? draftFrom(r.suggestion) : d)); setSuggest('filled'); } else setSuggest('none');
+      if (r.suggestion) setDraft((d) => (draftIsEmpty(d) ? draftFrom(r.suggestion) : d));
+      // the people met most often fill the People answer when nothing else did
+      if (r.frequent?.length) setDraft((d) => (d.people.trim() ? d : { ...d, people: r.frequent!.join(', ') }));
+      setSuggest(r.suggestion || r.frequent?.length ? 'filled' : 'none');
     }).catch(() => { if (live) setSuggest('none'); });
     return () => { live = false; };
   }, [mode]);
@@ -184,7 +187,7 @@ function AgentOsStep({ brain, status, onBrain, onBack, onNext, catchup, onCatchu
       ) : (
         <div className="onb-split">
           <button type="button" className={`onb-tile ${mode === 'create' ? 'on' : ''}`} onClick={() => setMode('create')}>
-            <IconFolder width={20} height={20} /><span><strong>Create new</strong><em>A starter folder with an index and instructions</em></span>
+            <IconFolder width={20} height={20} /><span><strong>Create new</strong><em>A folder shaped around you, with routines for your AI</em></span>
           </button>
           <button type="button" className="onb-tile" onClick={connect}>
             <IconFolderOpen width={20} height={20} /><span><strong>Connect existing</strong><em>Your notes stay where they are</em></span>

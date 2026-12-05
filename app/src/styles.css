@@ -1374,6 +1374,14 @@ button.meta-pill { font: inherit; cursor: pointer; }
 .setup-organize { flex-wrap: wrap; }
 .setup-example { color: var(--muted); font-size: 12px; }
 .setup-privacy { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
+.setup-addons-head { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; }
+.setup-addons { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.setup-addon { padding: 10px 12px; }
+.setup-addon em { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.setup-auto { justify-content: space-between; gap: 16px; }
+.setup-auto-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.setup-auto-text em { font-style: normal; color: var(--muted); font-size: 12px; line-height: 1.35; }
+@media (max-width: 560px) { .setup-addons { grid-template-columns: repeat(2, 1fr); } }
 .seg { display: inline-flex; padding: 2px; border: 1px solid var(--line-2); border-radius: 999px; background: rgba(255, 255, 255, 0.03); }
 .seg button { padding: 5px 12px; border: 0; border-radius: 999px; background: transparent; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
 .seg button.on { background: rgba(255, 255, 255, 0.1); color: var(--text); }

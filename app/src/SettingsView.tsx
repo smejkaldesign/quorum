@@ -1,6 +1,7 @@
 import { ConfirmModal } from './ConfirmModal';
 import { ErrorBoundary } from './ErrorBoundary';
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
+import { AgentOsCard } from './AgentOsCard';
 import { SetupForm, answersFrom, draftFrom, draftIsEmpty, emptyDraft, type SetupDraft } from './SetupForm';
 import { brainPlace } from './brainPlace';
 import type { AccountState, BetaState, Brain, CalendarSettings, DecisionProvider, DecisionsStatus, KeeperStatus, OptOut, Profile, ScreenContextStatus, Settings, TeamVault, Transcription, UpdateState, Voice, Workspace } from './quorum';
@@ -272,7 +273,10 @@ function SecondBrain({ part, brain, onConnect, onDisconnect, onBrain, onViewConn
   const openCreate = async () => {
     setCreating(true); setSetupError(''); setSetup(emptyDraft());
     window.quorum.onboardingStatus().then((st) => setDefaultDir(st.defaultVaultDir)).catch(() => {});
-    window.quorum.onboardingSetupSuggest().then((r) => { if (r.suggestion) setSetup((d) => (d && draftIsEmpty(d) ? draftFrom(r.suggestion) : d)); }).catch(() => {});
+    window.quorum.onboardingSetupSuggest().then((r) => {
+      if (r.suggestion) setSetup((d) => (d && draftIsEmpty(d) ? draftFrom(r.suggestion) : d));
+      if (r.frequent?.length) setSetup((d) => (d && !d.people.trim() ? { ...d, people: r.frequent!.join(', ') } : d));
+    }).catch(() => {});
   };
   const applySetup = async () => {
     if (!setup) return;
@@ -354,11 +358,12 @@ function SecondBrain({ part, brain, onConnect, onDisconnect, onBrain, onViewConn
             )}
         </Row>
       </div>
+      {brain?.made === 'quorum' && <AgentOsCard brain={brain} onSetup={openSetup} />}
       {setup && (
         <div className="palette-scrim" onClick={() => setSetup(null)}>
           <div className="modal setup-modal" role="dialog" aria-label="Set up QuorumBrain again" onClick={(e) => e.stopPropagation()}>
             <h2>{creating ? 'Create your QuorumBrain' : 'Set up QuorumBrain again'}</h2>
-            <p>{creating ? 'A folder of markdown notes Quorum and your AI read and write, shaped around you. Every answer is optional.' : 'Applying adds new folders and notes, replaces the section Quorum generated in CLAUDE.md, and adds missing lines to index.md. No other file you wrote changes.'}</p>
+            <p>{creating ? 'A folder of markdown notes Quorum and your AI read and write, shaped around you. Every answer is optional.' : 'Applying adds new folders, notes and routines, updates the routines and READMEs you have not edited, removes the unedited files of add-ons you turned off, replaces the section Quorum generated in CLAUDE.md, and adds missing lines to index.md. Nothing you wrote changes.'}</p>
             {creating && (
               <div className="setup-form setup-where">
                 <label className="set-field wide onb-field"><span className="onb-label">Name</span><input value={newName} aria-label="Name of your memory" onChange={(e) => setNewName(e.target.value)} /></label>
