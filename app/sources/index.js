@@ -115,11 +115,11 @@ export function createSources({ settings, saveSettings, toUI = () => {}, log = (
     if (!r.writable) return Promise.resolve({ error: r.note ?? `${r.name} cannot write notes back yet.` });
     const dir = folderFor(id);
     if (!dir) return Promise.resolve({ error: 'Pick a meeting notes folder in Settings › Memory first.' });
-    return jobs.run(id, `Importing through ${r.name}`, async (progress) => {
+    return jobs.run(id, `Importing through ${r.name}`, async (progress, signal) => {
       const s = stateOf(id);
-      progress({ message: `${r.name} is reading ${src.name}. This spends your ${r.name} tokens.`, total: null });
+      progress({ message: `Reading ${src.name}, and importing your existing notes.`, total: null });
       // a project-scoped server is reachable only from its project folder; the listing narrows to new meetings only once a run has caught up
-      const result = await importer({ runnerId: r.id, server: r.server, source: src, since: opts.since ?? (s.agentCaughtUp ? s.agentLastRunAt ?? null : s.agentSince ?? null), calls: opts.calls ?? [], quorum: agentRuntime, dir, cwd: r.project ?? null, transcripts: !!s.syncTranscripts });
+      const result = await importer({ runnerId: r.id, server: r.server, source: src, since: opts.since ?? (s.agentCaughtUp ? s.agentLastRunAt ?? null : s.agentSince ?? null), calls: opts.calls ?? [], quorum: agentRuntime, dir, cwd: r.project ?? null, transcripts: !!s.syncTranscripts, signal });
       s.agentRunner = r.id; s.agentLastRunAt = new Date().toISOString(); s.agentCaughtUp = !!result.caughtUp;
       s.agentLastResult = `${result.imported} imported, ${result.skipped} skipped`;
       saveSettings();
@@ -192,6 +192,8 @@ export function createSources({ settings, saveSettings, toUI = () => {}, log = (
 
   const handlers = {
     'sources-list': () => list(),
+    // stops the source's running import; notes it already wrote stay
+    'source-cancel': (id) => ({ ok: jobs.cancel(id) }),
     // Settings tab: sync on or off; off keeps the connection and the folder but imports nothing until it is on again
     'source-set-option': (id, patch = {}) => { if (!BY_ID[id]) return { error: 'Unknown source.' }; const s = stateOf(id); if (SCHEDULES.includes(patch.agentSchedule)) s.agentSchedule = patch.agentSchedule; if (typeof patch.agentRunner === 'string') s.agentRunner = patch.agentRunner; if (typeof patch.syncNotes === 'boolean') s.syncNotes = patch.syncNotes; if (typeof patch.syncTranscripts === 'boolean') s.syncTranscripts = patch.syncTranscripts; if (patch.agentSince === null || (typeof patch.agentSince === 'string' && !Number.isNaN(Date.parse(patch.agentSince)))) s.agentSince = patch.agentSince; saveSettings(); return { ok: true }; },
     'source-set-method': (id, method) => { const src = BY_ID[id]; if (!src || !src.methods.includes(method)) return { error: 'Unknown method.' }; stateOf(id).method = method; saveSettings(); return { ok: true }; },
