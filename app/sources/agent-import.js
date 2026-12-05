@@ -106,6 +106,8 @@ export async function runImport({ runnerId, server, source, since, quorum, dir, 
     proc.on('error', (e) => { clearTimeout(timer); reject(e.code === 'ENOENT' ? new Error(`${cmd.bin} is not on PATH.`) : e); });
     proc.on('close', (code) => { clearTimeout(timer); if (signal?.aborted) reject(new Error('Cancelled.')); else resolve({ code, out, err }); });
     signal?.addEventListener('abort', () => { proc.kill(); }, { once: true });
+    // a Cancel that came before the process started
+    if (signal?.aborted) proc.kill();
     proc.stdin.on?.('error', () => {});
     if (cmd.stdin !== null) proc.stdin.end(cmd.stdin); else proc.stdin.end();
   });

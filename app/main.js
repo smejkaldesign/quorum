@@ -1055,7 +1055,7 @@ async function startListening(by, { intoNote = false, screen = false, still = ()
   // Record in a note refuses a noticed call outright, so it never skips the call's consent and guards
   const decision = intoNote ? { ...recordDecision(gate(), { meetingActive }), solo: true } : startDecision(gate(), { meetingActive });
   if (!decision.ok) { log('start refused:', decision.error); toUI('log', decision.error); return { error: decision.error }; }
-  if (meeting.armed || meeting.starting || callBlocked) return;
+  if (meeting.armed || meeting.starting || meeting.ending || callBlocked) return;
   meeting.starting = true;
   // with no call on, Start listening opens a note: mic and speakers, no chat notice, saved like any meeting
   const solo = decision.solo;
@@ -1163,10 +1163,15 @@ async function endMeeting() {
   updateTray();
   ensureLarge();
   // the calendar event the call ran in: the note takes its invitees and, by the naming setting, its title
-  meeting.event = await callEventNow().catch(() => null);
+  // a new call waits while this runs (startListening), so the ended call's transcript and people stay its own
+  meeting.ending = true;
+  try { meeting.event = await callEventNow().catch(() => null); } finally { meeting.ending = false; }
+  // the invitees join the note's participants (participantsNow); meeting.people stays the names the call app showed,
+  // so a call with one other person still names them as the speaker
   if (meeting.event && settings.notes?.attendees !== false) {
     const mine = [userCache?.email, gcal.status?.().account].map((x) => String(x ?? '').toLowerCase()).filter(Boolean);
-    for (const n of attendeeNames(meeting.event, { known: [...meeting.people, USER_NAME], isSelf: (a) => mine.includes(String(a.email ?? '').toLowerCase()) })) meeting.people.add(n);
+    const known = [...meeting.people, ...meeting.invitees.map((a) => a.name), USER_NAME];
+    for (const n of attendeeNames(meeting.event, { known, isSelf: (a) => mine.includes(String(a.email ?? '').toLowerCase()) })) meeting.invitees.push({ name: n, email: null });
   }
   const fallbackTitle = callNoteTitle({ from: settings.notes?.titleFrom, event: meeting.event, topic: meeting.title, generic: genericTitle, fallback: meeting.solo ? 'Untitled note' : 'Untitled meeting' });
   if (!meeting.transcript.length) {
@@ -1468,7 +1473,16 @@ const markAgentAdded = (id) => {
 };
 ipcMain.handle('mcp-add', async () => { const r = await agents.claude.add(); if (r?.added) markAgentAdded('claude-code'); return r; });
 ipcMain.handle('mcp-remove', () => agents.claude.remove());
-ipcMain.handle('agents-status', async () => { const [claude, codex, cli] = await Promise.all([agents.claude.status(), agents.codex.status(), agents.cli.status()]); return { claude, codex, cli }; });
+ipcMain.handle('agents-status', async () => {
+  const [claude, codex, cli] = await Promise.all([agents.claude.status(), agents.codex.status(), agents.cli.status()]);
+  // once, for a Mac set up before the Agents list kept its own: the agents whose MCP server is registered already count as added
+  if (!Array.isArray(settings.agentsAdded)) {
+    settings.agentsAdded = [claude?.added && 'claude-code', codex?.added && 'codex'].filter(Boolean);
+    store.settings.save();
+    toUI('settings', settings);
+  }
+  return { claude, codex, cli };
+});
 ipcMain.handle('codex-add', async () => { const r = await agents.codex.add(); if (r?.added) markAgentAdded('codex'); return r; });
 ipcMain.handle('codex-remove', () => agents.codex.remove());
 ipcMain.handle('cli-status', () => agents.cli.status());
@@ -1613,6 +1627,7 @@ ipcMain.handle('set-settings', (_e, next) => {
   // how a recorded note is named (callEvent.js noteTitle) and whether the invitees join its participants
   if (next.notes && typeof next.notes === 'object' && TITLE_FROM.includes(next.notes.titleFrom)) settings.notes = { ...settings.notes, titleFrom: next.notes.titleFrom };
   if (next.notes && typeof next.notes === 'object' && typeof next.notes.attendees === 'boolean') settings.notes = { ...settings.notes, attendees: next.notes.attendees };
+  if (next.notes && typeof next.notes === 'object') store.settings.save();
   if (typeof next.suggestions === 'boolean') {
     settings.suggestions = next.suggestions;
     store.settings.save();
