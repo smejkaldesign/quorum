@@ -794,6 +794,10 @@ function KeeperRows({ brain, title = 'Update the vault after each meeting' }: { 
           <button className="pill small-pill" onClick={async () => setK(await window.quorum.keeperErrorsClear())}>Clear</button>
         </Row>
       )}
+      {k.on && (k.skipped?.length ?? 0) > 0 && (
+        <Row icon={<IconInfo width={18} height={18} />} title={`Skips ${k.skipped!.length} ${k.skipped!.length === 1 ? 'step' : 'steps'}${k.lastWriteAt ? ` · last wrote ${when(k.lastWriteAt)}` : ''}`}
+          desc={<span aria-live="polite">{k.skipped!.map((x) => x.why).join(' ')}</span>} />
+      )}
       {k.on && k.held && (
         <Row icon={<IconInfo width={18} height={18} />} title={`Waiting to create ${k.held.count} new files`}
           desc={`The last run would have added ${k.held.count} files, such as ${k.held.sample.slice(0, 3).join(', ')}. Nothing was written.`}>

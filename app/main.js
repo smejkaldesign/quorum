@@ -3008,7 +3008,7 @@ function setupStatus() {
   const k = keeper.status();
   // a keeper turned off in Settings before setup counts as the person's choice too
   const keeperChoice = memorySetup.keeperChoice(b.vault) ?? (settings.keeper?.on === false ? 'off' : null);
-  return { ...memorySetup.status(b.vault), keeperChoice, made: b.made ?? null, keeper: { on: !!k.on }, graph: !!memoryGraph };
+  return { ...memorySetup.status(b.vault), keeperChoice, made: b.made ?? null, keeper: { on: !!k.on, lastRunAt: k.lastRunAt ?? null, lastWriteAt: k.lastWriteAt ?? null, skipped: (k.skipped ?? []).map((s) => s.why) }, graph: !!memoryGraph };
 }
 // once per vault, after its index is in: the scan of a vault that has no report yet
 function scheduleSetup(vault) {
@@ -4661,9 +4661,18 @@ async function runBatch(run, step, keep, release = () => {}) {
   await step(`Checking the ${Object.keys(run.hashes ?? {}).length} notes in the plan again`);
   const moved = changedSince(b.vault, run.hashes ?? {});
   if (moved.length) throw new Error(`“${moved[0]}” changed after Quorum planned this batch, so Quorum did not write. Review the plan again`);
-  const exists = new Set([...vindex.rels(), ...Object.entries(run.hashes ?? {}).filter(([, h]) => h).map(([r]) => r)]);
-  const bad = checkOrder(plan.steps, exists);
-  if (bad) throw new Error(`The plan cannot run in order: ${bad.why}. Review the plan again`);
+  // the index leaves out ignored and excluded folders, so a note the plan names counts when it is on disk
+  const named = new Set(plan.steps.flatMap((s) => opRels(s.op)));
+  const exists = new Set([...vindex.rels(), ...Object.entries(run.hashes ?? {}).filter(([, h]) => h).map(([r]) => r), ...[...named].filter((r) => { const abs = vaultTarget(b.vault, r); return abs && existsSync(abs); })]);
+  // a step that cannot run fails its own item, once, and the rest of the batch goes on
+  for (let bad = checkOrder(plan.steps, exists); bad; bad = checkOrder(plan.steps, exists)) {
+    mark(bad.item, 'error', `This step cannot run: ${bad.why}`);
+    plan = { ...plan, steps: plan.steps.filter((s) => s.item !== bad.item) };
+    items = items.filter((i) => i.id !== bad.item);
+    if (!items.length) throw new Error(`The plan cannot run in order: ${bad.why}`);
+    // the labels the run shows and its outcome line name only the items still in it
+    run.groups = buildPlan(items).groups.map((g) => ({ id: g.id, label: g.label, count: g.count }));
+  }
   const touched = new Set(plan.steps.flatMap((s) => opRels(s.op)));
   const movedTo = new Map(plan.steps.filter((s) => s.op.op === 'move').map((s) => [s.op.to, s.op.rel]));
   const missingOf = (rels) => new Map([...rels].filter((r) => vindex.rels().includes(r)).map((r) => [movedTo.get(r) ?? r, new Set(vindex.missingIn(r).map((l) => l.target.toLowerCase()))]));

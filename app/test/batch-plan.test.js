@@ -159,3 +159,19 @@ describe('bulk plan default selection', () => {
     expect(groupLabel('relink', [items[0], items[1]])).toBe('Relink 2 links');
   });
 });
+
+describe('steps that make a file of Quorum', () => {
+  it('lets the facts move write a facts file that is not there yet', () => {
+    const steps = [{ item: 'f', op: { op: 'movefacts', rel: 'CLAUDE.md', to: 'Quorum/learned-facts.md' } }];
+    expect(checkOrder(steps, ['CLAUDE.md'])).toBeNull();
+  });
+  it('still stops a facts move whose source file is gone', () => {
+    const steps = [{ item: 'f', op: { op: 'movefacts', rel: 'CLAUDE.md', to: 'Quorum/learned-facts.md' } }];
+    expect(checkOrder(steps, [])).toMatchObject({ item: 'f' });
+  });
+  it('lists topic summaries under their own group', () => {
+    const item = { id: 's', kind: 'finding', group: 'summary', ops: [{ op: 'summary', rel: 'Quorum/topics/a.md', folder: 'Quorum' }] };
+    expect(groupOf(item)).toBe('summary');
+    expect(groupLabel('summary', [item, { ...item, id: 't' }])).toBe('Write 2 topic summaries');
+  });
+});

@@ -118,7 +118,7 @@ export type KeeperRun = { filed: number; skipped: number; changed: number; reaso
 // one upkeep job (app/plugins.js): owned by Quorum, or by the vault when a saved choice keeps it off
 export type PluginOwner = 'quorum' | 'vault';
 export type KeeperPlugin = { id: string; title: string; does: string; owner: PluginOwner };
-export type KeeperStatus = { on: boolean; meetingsIndex: boolean; facts: boolean; running: boolean; lastRunAt: string | null; filed: number; last: KeeperRun | null; folders: Partial<Record<'people' | 'projects' | 'daily' | 'meetings', string>>; model: boolean; held: KeeperHeld | null; plugins: KeeperPlugin[]; learned: KeeperLearned | null; errors: KeeperErrors; folder: string | null; changelog: string | null };
+export type KeeperStatus = { lastWriteAt?: string | null; skipped?: { step: string; why: string }[]; on: boolean; meetingsIndex: boolean; facts: boolean; running: boolean; lastRunAt: string | null; filed: number; last: KeeperRun | null; folders: Partial<Record<'people' | 'projects' | 'daily' | 'meetings', string>>; model: boolean; held: KeeperHeld | null; plugins: KeeperPlugin[]; learned: KeeperLearned | null; errors: KeeperErrors; folder: string | null; changelog: string | null };
 // where learned facts go and how much of the budget they use; errors are upkeep failures logged under Application Support.
 // folder is the Quorum folder in the vault and file the facts file in it (linked says index.md links to it); budgetPick
 // is the budget select's value. changelog is the keeper's changelog in Quorum's data folder

@@ -84,7 +84,7 @@ export function RowDetails({ who, onCalendar, calendarName, platform, meetingUrl
   return (
     <span className="hist-sub">
       {onCalendar ? <AppLink onOpen={onCalendar} name={calendarName ?? 'Calendar'}>{who}</AppLink> : <span className="hist-sub-text">{who}</span>}
-      {platform && <AppChip id={PLATFORM_APP[platform].id} name={PLATFORM_APP[platform].short} url={meetingUrl} />}
+      {platform && PLATFORM_APP[platform] && <AppChip id={PLATFORM_APP[platform].id} name={PLATFORM_APP[platform].short} url={meetingUrl} />}
       {source && source !== 'quorum' && <AppChip {...sourceApp(source)} url={sourceUrl} />}
       {after}
     </span>
