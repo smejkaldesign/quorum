@@ -6,7 +6,7 @@
 // managed file the person has not edited is updated when its pack changes and removed with its add-on; an edited one is
 // left as it is, and a deleted one is not written again
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { ADDONS, AREA, PACKS, TEMPLATES, areasOf, confidentialOf, folderName, packFiles, packsOf, routineLines, starterFiles } from './agentPacks.js';
 
@@ -78,7 +78,7 @@ export function setupSection(answers, areas = null) {
     '- Never write secrets, passwords or keys here.',
     `- Frontmatter \`confidential: ${confidentialOf(packs).join('` or `confidential: ')}\` keeps a note out of anything shared and out of every agent read that is not yours.`,
     '- Meeting notes are written by Quorum; link to them, do not rewrite them.',
-    '- Quorum keeps the part of a person or project note between `<!-- quorum:seed -->` markers up to date from your meetings. Write outside the markers.',
+    '- Quorum keeps the part of a person or project note between `<!-- quorum:seed -->` markers up to date from your meetings, in notes it made and in any note where you add the pair `<!-- quorum:seed --><!-- /quorum:seed -->`. Write outside the markers.',
     MARK_CLOSE);
   return lines.join('\n');
 }
@@ -153,7 +153,8 @@ export function readSetup(dir) {
   try {
     const j = JSON.parse(readFileSync(path.join(dir, SETUP_FILE), 'utf8'));
     if (!j || typeof j !== 'object') return null;
-    return { ...j, answers: normalizeAnswers(j.answers ?? {}), packs: Array.isArray(j.packs) ? packsOf(j.packs) : null, managed: j.managed && typeof j.managed === 'object' ? j.managed : {} };
+    const managed = Object.fromEntries(Object.entries(j.managed && typeof j.managed === 'object' ? j.managed : {}).filter(([rel, v]) => safeRel(rel) && v && typeof v === 'object'));
+    return { ...j, answers: normalizeAnswers(j.answers ?? {}), packs: Array.isArray(j.packs) ? packsOf(j.packs) : null, managed };
   } catch { return null; }
 }
 
@@ -161,6 +162,22 @@ export function readSetup(dir) {
 export function areasOnDisk(dir, organize) {
   return Object.keys(AREA).filter((k) => existsSync(path.join(dir, folderName(k, organize))));
 }
+
+// a managed path as the record holds it: relative, inside the folder, no step up. A record copied from elsewhere or
+// edited by hand can name anything, so every path is checked before a write or a removal
+const safeRel = (rel) => typeof rel === 'string' && rel.length > 0 && !path.isAbsolute(rel) && !rel.split(/[\\/]/).includes('..');
+// the file's real place stays inside the folder: a symlinked .claude pointing at the global one is not followed
+const inside = (dir, file) => {
+  let d = path.dirname(file);
+  while (!existsSync(d) && d.startsWith(dir)) d = path.dirname(d);
+  try { const root = realpathSync(dir); const real = realpathSync(d); return real === root || real.startsWith(root + path.sep); } catch { return false; }
+};
+// what the starter wrote before packs (setup version 1), for files whose text changed since: a folder set up again
+// from that version updates these instead of reporting them as edited
+const V1 = {
+  'README.md': (name, f) => `# ${name}\n\nThis folder is your Agent OS: plain markdown notes that Quorum and your AI read and write.\n\n- \`index.md\` lists every note with one line each. Quorum reads it first.\n- \`CLAUDE.md\` tells your AI how to work in here.\n- \`${f('meetings')}/quorum/\` holds the meeting notes Quorum saves.\n\nLink notes with [[wikilinks]]. Nothing here leaves your Mac unless you turn sync on in Quorum.\n`,
+  'decisions/README.md': () => '# Decisions\n\nOne entry per decision: Context, Options, Choice, Outcome.\n\n## Entry format\n\n```\n# <decision>\n\n**Context**\n**Options**\n**Choice**\n**Outcome** (filled in later)\n```\n',
+};
 
 const readOr = (file) => { try { return readFileSync(file, 'utf8'); } catch { return null; } };
 // a folder a removed file leaves empty goes too, up to the Agent OS folder itself
@@ -171,37 +188,44 @@ const rmdirEmpty = (dir, stop) => {
 };
 
 // the managed files brought in line with the packs planned in p: a missing file is written unless the person deleted it
-// (it was managed before), an unedited one is updated when its text changed, an edited one is kept and stops being
-// managed, and an unedited file of a pack no longer installed is removed with any folder it leaves empty
-function applyManaged(dir, p, prev, { remove = unlinkSync } = {}) {
+// (it was managed before), an unedited one is updated when its text changed, and an unedited file of a pack no longer
+// installed is removed with any folder it leaves empty. A file the person deleted or edited stays in the record without
+// a hash, so no later pass writes or overwrites it; kept lists the edited ones
+function applyManaged(dir, p, prev, { remove = unlinkSync, name = 'My memory' } = {}) {
   const was = prev?.managed ?? {};
+  const legacy = !prev?.packs && prev?.answers ? (rel) => { const v = V1[rel]; return v ? hashOf(v(name, (k) => folderName(k, prev.answers.organize))) : null; } : () => null;
   const managed = {};
   const out = { written: [], updated: [], removed: [], kept: [] };
   for (const [rel, pack] of Object.entries(p.managed)) {
     const file = path.join(dir, rel);
+    if (!safeRel(rel) || !inside(dir, file)) continue;
     const body = p.files[rel];
     const cur = readOr(file);
+    const before = was[rel] ? was[rel].hash : legacy(rel);
     if (cur == null) {
-      if (was[rel]) continue;
+      if (was[rel]) { managed[rel] = { pack, hash: null }; continue; }
       mkdirSync(path.dirname(file), { recursive: true });
       writeFileSync(file, body);
       out.written.push(rel);
       managed[rel] = { pack, hash: hashOf(body) };
     } else if (cur === body) {
       managed[rel] = { pack, hash: hashOf(body) };
-    } else if (was[rel] && hashOf(cur) === was[rel].hash) {
+    } else if (before && hashOf(cur) === before) {
       writeFileSync(file, body);
       out.updated.push(rel);
       managed[rel] = { pack, hash: hashOf(body) };
     } else {
-      out.kept.push(rel);
+      // a file that was there before Quorum managed it is the person's; one Quorum managed and they changed is kept
+      if (was[rel] || prev?.packs) out.kept.push(rel);
+      managed[rel] = { pack, hash: null };
     }
   }
   for (const [rel, rec] of Object.entries(was)) {
     if (p.managed[rel]) continue;
     const file = path.join(dir, rel);
+    if (!safeRel(rel) || !inside(dir, file)) continue;
     const cur = readOr(file);
-    if (cur == null) continue;
+    if (cur == null || !rec.hash) continue;
     if (hashOf(cur) === rec.hash) {
       try { remove(file); out.removed.push(rel); rmdirEmpty(path.dirname(file), dir); } catch { managed[rel] = rec; }
     } else out.kept.push(rel);
@@ -222,7 +246,7 @@ export function rerunSetup(dir, { name, answers }, opts = {}) {
   const prev = readSetup(dir);
   const organize = prev?.answers?.organize ?? normalizeAnswers(answers).organize;
   const p = plan({ name, answers: { ...answers, organize } });
-  const m = applyManaged(dir, p, prev, opts);
+  const m = applyManaged(dir, p, prev, { name, ...opts });
   // the notes a pack starts with and the people and project notes: written when missing
   const written = [...m.written];
   for (const [rel, body] of Object.entries(p.files)) {
@@ -254,7 +278,7 @@ export function syncPacks(dir, opts = {}) {
   if (!prev?.packs) return null;
   const name = prev.name || 'My memory';
   const p = plan({ name, answers: { ...prev.answers, packs: prev.packs.filter((x) => x !== 'core') } });
-  const m = applyManaged(dir, p, prev, opts);
+  const m = applyManaged(dir, p, prev, { name, ...opts });
   const claude = path.join(dir, 'CLAUDE.md');
   const cur = readOr(claude);
   let section = false;

@@ -44,9 +44,17 @@ export function meetingsFor(note, meetings) {
 
 const top = (counts, n) => [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, n).map(([k]) => k);
 
+// the meetings of each note, worked out once per pass: the project match reads every meeting's text
+const cached = (meetings, memo) => (note) => {
+  const k = `${note.kind}:${note.slug}`;
+  if (!memo.has(k)) memo.set(k, meetingsFor(note, meetings));
+  return memo.get(k);
+};
+
 // the summary between the markers, or null when the meetings and graph hold nothing about the note
-export function seedSection(note, { meetings, notes, decisions = [], now = Date.now() }) {
-  const mine = meetingsFor(note, meetings).filter((m) => m.date).sort((a, b) => b.date.localeCompare(a.date));
+export function seedSection(note, { meetings, notes, decisions = [], now = Date.now(), memo = new Map() }) {
+  const of = cached(meetings, memo);
+  const mine = of(note).filter((m) => m.date).sort((a, b) => b.date.localeCompare(a.date));
   if (!mine.length && !decisions.length) return null;
   const link = (n) => (n.slug === n.name ? `[[${n.slug}]]` : `[[${n.slug}|${n.name}]]`);
   const people = new Map(notes.filter((n) => n.kind === 'person').map((n) => [n.name.toLowerCase(), n]));
@@ -63,7 +71,7 @@ export function seedSection(note, { meetings, notes, decisions = [], now = Date.
       const bases = new Set(mine.map((m) => m.base));
       const overlap = new Map();
       for (const pn of notes.filter((n) => n.kind === 'project')) {
-        const k = meetingsFor(pn, meetings).filter((m) => bases.has(m.base)).length;
+        const k = of(pn).filter((m) => bases.has(m.base)).length;
         if (k) overlap.set(pn.slug, k);
       }
       const projects = top(overlap, 3).map((s) => link(notes.find((n) => n.kind === 'project' && n.slug === s)));
@@ -75,36 +83,55 @@ export function seedSection(note, { meetings, notes, decisions = [], now = Date.
   return lines.join('\n');
 }
 
-// the section replaced between its markers, or put before `## Meetings` (else at the end) the first time
+// the section replaced between its markers, or put before `## Meetings` (else at the end) the first time. A damaged
+// pair (one marker gone, or out of order) loses only its stray marker lines first, so no text of the person's sits
+// between markers that do not belong together
 export function applySeed(text, section) {
   const a = text.indexOf(SEED_OPEN);
   const b = text.indexOf(SEED_CLOSE);
-  if (a >= 0 && b > a) return text.slice(0, a) + section + text.slice(b + SEED_CLOSE.length);
-  const lines = text.split('\n');
+  if (a >= 0 && b > a && text.indexOf(SEED_OPEN, a + 1) < 0) return text.slice(0, a) + section + text.slice(b + SEED_CLOSE.length);
+  const lines = text.split('\n').filter((l) => l.trim() !== SEED_OPEN && l.trim() !== SEED_CLOSE);
   const at = lines.findIndex((l) => l.trim().toLowerCase() === '## meetings');
-  if (at < 0) return text.replace(/\s*$/, '') + '\n\n' + section + '\n';
+  if (at < 0) return lines.join('\n').replace(/\s*$/, '') + '\n\n' + section + '\n';
   return [...lines.slice(0, at), section, '', ...lines.slice(at)].join('\n');
 }
 
-// past meetings added under `## Meetings` when the note does not link them yet. A section of dated lines only is kept in
-// date order; one the person wrote other lines into gets the new lines at its end
+// past meetings added under `## Meetings` when the note does not link them yet. Only lines are added: in a list of
+// dated lines kept oldest or newest first each new line goes to its place in that order, otherwise new lines go at the
+// end of the section. Nothing already there moves
 export function backfillMeetings(text, mine) {
   // the summary links the last meeting too; only a link outside it counts as listed
   const a = text.indexOf(SEED_OPEN);
   const b = text.indexOf(SEED_CLOSE);
   const outside = a >= 0 && b > a ? text.slice(0, a) + text.slice(b + SEED_CLOSE.length) : text;
-  const add = mine.filter((m) => m.date && !outside.includes(`[[${m.base}]]`)).sort((a, b) => b.date.localeCompare(a.date)).slice(0, BACKFILL)
+  const add = mine.filter((m) => m.date && !outside.includes(`[[${m.base}]]`)).sort((x, y) => y.date.localeCompare(x.date)).slice(0, BACKFILL)
     .map((m) => `- ${m.date} [[${m.base}]] ${m.title}`);
   if (!add.length) return text;
   const lines = text.replace(/\s+$/, '').split('\n');
   let at = lines.findIndex((l) => l.trim().toLowerCase() === '## meetings');
-  if (at < 0) { lines.push('', '## Meetings', ''); at = lines.length - 2; }
+  if (at < 0) { lines.push('', '## Meetings'); at = lines.length - 1; }
   let next = lines.length;
   for (let i = at + 1; i < lines.length; i++) if (/^#{1,6}\s/.test(lines[i])) { next = i; break; }
-  const body = lines.slice(at + 1, next).filter((l) => l.trim());
-  const merged = body.every((l) => DATE_LINE.test(l)) ? [...body, ...add].sort((x, y) => x.match(DATE_LINE)[1].localeCompare(y.match(DATE_LINE)[1])) : [...body, ...add];
-  const rest = lines.slice(next);
-  return [...lines.slice(0, at + 1), '', ...merged, ...(rest.length ? ['', ...rest] : [])].join('\n') + '\n';
+  let end = next;
+  while (end > at + 1 && lines[end - 1].trim() === '') end--;
+  const items = lines.slice(at + 1, end);
+  const filled = items.filter((l) => l.trim());
+  const dates = filled.every((l) => DATE_LINE.test(l)) ? filled.map((l) => l.match(DATE_LINE)[1]) : null;
+  const asc = dates && dates.every((d, i) => i === 0 || dates[i - 1] <= d);
+  const desc = dates && !asc && dates.every((d, i) => i === 0 || dates[i - 1] >= d);
+  let body;
+  if (!filled.length) body = ['', ...add.slice().reverse()];
+  else if (asc || desc) {
+    body = items.slice();
+    for (const l of add) {
+      const d = l.match(DATE_LINE)[1];
+      let i = body.findIndex((x) => DATE_LINE.test(x) && (asc ? x.match(DATE_LINE)[1] > d : x.match(DATE_LINE)[1] < d));
+      if (i < 0) i = body.length;
+      body.splice(i, 0, l);
+    }
+  } else body = [...items, ...add.slice().reverse()];
+  const rest = lines.slice(end);
+  return [...lines.slice(0, at + 1), ...body, ...(rest.length ? rest : [])].join('\n').replace(/\s*$/, '') + '\n';
 }
 
 const readOr = (file) => { try { return readFileSync(file, 'utf8'); } catch { return null; } };
@@ -118,23 +145,28 @@ const notesIn = (dir, kind) => {
     return { file, kind, slug: base, name: titleOf(text, base), text };
   });
 };
+const CONFIDENTIAL = /^---\n[\s\S]*?^confidential:\s*\S/m;
 
-// one pass over the folder: notes for people met often (when autoPeople), then every person and project note seeded.
-// meetings: [{ base, title, date, people, body }]; decisionsFor(name) returns [{ name, date }] from the graph
-export function seedVault(dir, { organize = 'areas', meetings = [], decisionsFor = () => [], autoPeople = false, autoMade = [], maxNew = 15, now = Date.now() } = {}) {
+// one pass over the folder: notes for people met often (when autoPeople), then the person and project notes seeded.
+// A note is seeded when Quorum made it (owns, folder-relative path) or the person put the seed markers in it; a note
+// marked confidential never is. meetings: [{ base, title, date, people, body }]; decisionsFor(name) returns
+// [{ name, date }] from the graph
+export function seedVault(dir, { organize = 'areas', meetings = [], decisionsFor = () => [], autoPeople = false, autoMade = [], owns = () => true, maxNew = 15, now = Date.now() } = {}) {
   const peopleDir = path.join(dir, folderName('people', organize));
   const projectsDir = path.join(dir, folderName('projects', organize));
   const made = [];
   if (autoPeople && existsSync(path.join(dir, 'index.md'))) {
-    const have = new Set([...notesIn(peopleDir, 'person').flatMap((n) => [n.slug, slug(n.name)]), ...autoMade]);
+    // macOS names files without regard to case, so the check is too
+    const have = new Set([...notesIn(peopleDir, 'person').flatMap((n) => [n.slug, slug(n.name)]), ...autoMade].map((x) => x.toLowerCase()));
     const lines = [];
     for (const { name } of frequentPeople(meetings, { now })) {
       if (made.length >= maxNew) break;
       const s = slug(name);
-      if (have.has(s)) continue;
+      const file = path.join(peopleDir, `${s}.md`);
+      if (have.has(s) || existsSync(file)) continue;
       have.add(s);
       mkdirSync(peopleDir, { recursive: true });
-      writeFileSync(path.join(peopleDir, `${s}.md`), personStub(name));
+      try { writeFileSync(file, personStub(name), { flag: 'wx' }); } catch { continue; }
       made.push(s);
       lines.push(`- [[${s}]] - person: ${name}`);
     }
@@ -144,13 +176,18 @@ export function seedVault(dir, { organize = 'areas', meetings = [], decisionsFor
     }
   }
   const notes = [...notesIn(peopleDir, 'person'), ...notesIn(projectsDir, 'project')];
+  const madeNow = new Set(made.map((s) => path.join(peopleDir, `${s}.md`)));
+  const memo = new Map();
   let changed = 0;
   for (const note of notes) {
+    if (CONFIDENTIAL.test(note.text)) continue;
+    const rel = path.relative(dir, note.file).split(path.sep).join('/');
+    if (!madeNow.has(note.file) && !owns(rel) && !note.text.includes(SEED_OPEN)) continue;
     let decisions = [];
     try { decisions = decisionsFor(note.name) ?? []; } catch {}
-    const section = seedSection(note, { meetings, notes, decisions, now });
+    const section = seedSection(note, { meetings, notes, decisions, now, memo });
     let next = section ? applySeed(note.text, section) : note.text;
-    next = backfillMeetings(next, meetingsFor(note, meetings));
+    next = backfillMeetings(next, cached(meetings, memo)(note));
     if (next !== note.text) { writeFileSync(note.file, next); changed++; }
   }
   return { notes: changed, made, seen: notes.length };
