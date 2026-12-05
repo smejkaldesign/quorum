@@ -6,7 +6,6 @@ import { CONNECTOR_RETURN, type OpenSettingsDetail } from './connectorsNav';
 import { libraryAreas } from './libraryFilter';
 import { createInstallsReader, type InstallsView } from './githubInstalls';
 import { useSession } from './session';
-import { TRADEOFFS } from '../sources/agent-import-shared';
 import { TRANSCRIPT_PRIVACY, transcriptRemoteWarning } from '../sources/transcript-privacy';
 import { ZOOM_MY_NOTES_STEPS, ZOOM_WEB_SETTINGS } from '../joinAdvice';
 import { AREAS, CONNECTORS_CHANGED, CONNECTOR_BY_ID, aboutFor, areaOf, areaOfCategory, connectorsFor, featuresFor, isConnected, mcpPathsOf, withoutOf, type LibraryConnector } from '../connectors/library';
@@ -14,7 +13,8 @@ import { BLOCKED_SENTENCE, ORG_LABEL, ORG_SENTENCE, UNAPPROVED_LABEL, approvalOf
 import { SyncedFolderConnections, useConnectorPolicy } from './edition';
 import { useFlag } from './flags';
 import { useMcpOverlap } from './McpPaths';
-import { ModalActions, useMenu } from './controls';
+import { ModalActions, Row, useMenu } from './controls';
+import { useLibraryIcons } from './ConnectHint';
 import { IconCheck, IconChevron, IconExternal, IconGrid, IconMore, IconPlus, IconReset } from './icons';
 import { BRAND_LOGOS, brandSrc } from './brandLogos';
 
@@ -356,7 +356,7 @@ const metaLine = (x: LibraryConnector, live: Live) => {
   if (x.id === 'apple-calendar') return 'Upcoming meetings on Home';
   if (x.id === 'google-calendar') { const g = googleFor(x, live); return g?.connected ? `${g.account ?? 'Google account'} · ${plural(g.calendars, 'calendar')}` : null; }
   if (x.id === 'claude-code' || x.id === 'codex') return 'quorum MCP server added';
-  if (x.id === 'gemini') return 'Set up in AI tools';
+  if (x.id === 'gemini') return 'Set up in Agents';
   if (x.account) return accountFor(x, live)?.account ?? `${x.name} account`;
   const p = providerFor(x, live);
   if (p) { const plat = platformFor(x, live); return `${p.inCall ? 'In a call now' : 'Listening on this Mac'}${plat?.connected ? ` · ${plural(plat.notes, 'meeting')} imported` : ''}`; }
@@ -656,7 +656,12 @@ function ConnectorDetail({ connector: x, icon, live, onChange, initialError = ''
       {(on || (prov && !cloudOnly(x)) || (!!src?.job && src.job.status === 'running') || (accountProblem && x.kind === 'mcp-source')) && <>
       <h4>Connectivity</h4>
       <div className={`set-card conn-jobcard${on ? ' on' : ''}`}>
-        {on && !prov && <span className="conn-ok conn-badge"><i />Connected{src && !src.syncNotes ? ' · sync off' : ''}</span>}
+        {!prov && (on || src?.job?.status === 'running') && (
+          <div className="conn-jobhead">
+            {on ? <span className="conn-ok conn-badge"><i />Connected{src && !src.syncNotes ? ' · sync off' : ''}</span> : <span />}
+            {src?.job?.status === 'running' && <button className="pill small-pill" disabled={!!src.job.cancelling} onClick={() => window.quorum.sourceCancel(src.id)}>{src.job.cancelling ? 'Cancelling…' : 'Cancel import'}</button>}
+          </div>
+        )}
         {prov || cloudOnly(x)
           ? <Capabilities connector={x} provider={prov} platform={platformFor(x, live)} busy={busy} act={act} refusal={refusal} />
           : accountProblem && !on && x.kind === 'mcp-source' && !refusal
@@ -707,7 +712,7 @@ function ConnectorDetail({ connector: x, icon, live, onChange, initialError = ''
       )}
       {overlap && !mcpIgnored && <McpCompareSection connector={x} overlap={overlap} appOn={on} />}
       {x.id === 'github' && <SyncedFolderConnections />}
-      {x.source && src?.agent && src.agent.runners.length > 0 && (x.kind !== 'mcp-source' || !on || agentOnly(src) || src.agent.schedule !== 'off') && <AgentImport source={src} busy={busy} act={act} />}
+      {x.source && src?.agent && src.agent.runners.length > 0 && (x.kind !== 'mcp-source' || !on || agentOnly(src) || src.agent.schedule !== 'off') && <AgentImport source={src} />}
       {!on && withoutOf(x) && <>
         <h4>Without it</h4>
         <div className="set-card conn-features"><p>{withoutOf(x)}</p></div>
@@ -754,50 +759,78 @@ function ConnectButton({ connector: x, live, busy, act, onWrongAccount }: { conn
   const prov = providerFor(x, live);
   if (prov?.enabled && prov.installed && prov.access === false) return <button className="pill" onClick={() => window.quorum.axSettingsOpen()}>Open System Settings</button>;
   if (prov?.enabled && !prov.installed) return <button className="pill" disabled={busy} onClick={() => act(async () => { await window.quorum.meetingProviderCheck(); await new Promise((r) => setTimeout(r, 1500)); })}>{busy ? 'Checking…' : 'Check again'}</button>;
-  if (x.kind === 'ai-tool') return <button className="pill primary" onClick={() => window.dispatchEvent(new CustomEvent<OpenSettingsDetail>('quorum-open-settings', { detail: 'developers' }))}>Open AI tools</button>;
+  if (x.kind === 'ai-tool') return <button className="pill primary" onClick={() => window.dispatchEvent(new CustomEvent<OpenSettingsDetail>('quorum-open-settings', { detail: 'developers' }))}>Open Agents</button>;
   const fresh = x.kind === 'mcp-source' && !!sourceFor(x, live)?.freshNext;
   return <button className="pill primary" disabled={busy} onClick={() => act(async () => { const r = await startConnect(x, fresh); if (r.wrongAccount && r.error && onWrongAccount) { onWrongAccount(r.error); return null; } return r; })}>{busy ? connectLabel(x, true, true) : fresh ? 'Connect with a different account' : connectLabel(x, false, false)}</button>;
 }
 
-// the fallback for a source the person's agent already has: the agent imports through the source's MCP server on the
-// person's own tokens. Labelled as the fallback, with the costs stated before the button
-function AgentImport({ source: src, busy, act }: { source: MeetingSourceInfo; busy: boolean; act: Act }) {
+// the import through the person's agent: configured in Settings, Meetings, Meeting notes (AgentImportRows). The
+// connector page shows where it stands in one line and links there; progress shows once, in the Connectivity card
+function AgentImport({ source: src }: { source: MeetingSourceInfo }) {
   const agent = src.agent!;
-  const [runnerId, setRunnerId] = useState(agent.runner ?? agent.runners[0]?.id ?? '');
-  const runner = agent.runners.find((r) => r.id === runnerId) ?? agent.runners[0];
-  const running = src.job?.status === 'running' && /through/i.test(src.job.label);
+  const runner = agent.runners.find((r) => r.id === agent.runner) ?? agent.runners[0];
   if (!runner) return null;
   return (
     <>
       <h4>Import through your agent</h4>
       <div className="set-card conn-table agent-import">
-        <p className="src-status">
-          {src.connected ? `${src.name} is connected directly, which is the better path. ` : !src.methods.includes('connect') ? `Quorum has no ${src.name} sign-in of its own here, so your agent brings the notes in. ` : `The fallback when you would rather not connect ${src.name} to Quorum directly. `}
-          {runner.name} on this Mac already has {src.name}'s MCP server (as "{runner.server}"); it can read your meetings there and write each one into Quorum through the quorum MCP server.
-        </p>
-        <ul className="agent-tradeoffs">{TRADEOFFS(runner.name, src.name).map((t: string) => <li key={t}>{t}</li>)}</ul>
-        {runner.note && <p className="set-error">{runner.note}</p>}
-        <div className="agent-row">
-          {agent.runners.length > 1 && (
-            <select className="set-select" value={runner.id} onChange={(e) => { setRunnerId(e.target.value); act(() => window.quorum.sourceSetOption(src.id, { agentRunner: e.target.value })); }}>
-              {agent.runners.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
-            </select>
-          )}
-          <button className="pill" disabled={busy || running || !runner.writable} onClick={() => act(() => window.quorum.sourceAgentImport(src.id, runner.id))}>{running ? 'Importing…' : `Import now through ${runner.name}`}</button>
-          <label className="agent-schedule">Repeat
-            <select className="set-select" value={agent.schedule} disabled={!runner.writable} onChange={(e) => act(() => window.quorum.sourceSetOption(src.id, { agentSchedule: e.target.value as AgentSchedule, agentRunner: runner.id }))}>
-              <option value="off">Only when I ask</option>{agent.afterCalls && <option value="after-calls">After each {src.name} call on my calendar</option>}<option value="hourly">Every hour while Quorum runs</option><option value="daily">Once a day while Quorum runs</option>
-            </select>
-          </label>
-          {/* the first run reaches back to this date, to fill the gap from a tool used before; later runs start where the last one ended */}
-          {!agent.lastRunAt && (
-            <label className="agent-schedule">Import meetings since
-              <input type="date" className="set-select" value={agent.since?.slice(0, 10) ?? ''} max={new Date().toISOString().slice(0, 10)} onChange={(e) => act(() => window.quorum.sourceSetOption(src.id, { agentSince: e.target.value ? new Date(`${e.target.value}T00:00:00`).toISOString() : null }))} />
-            </label>
-          )}
+        <div className="agent-line">
+          <p className="src-status one-line">{runner.name} · {scheduleText(src)}{agent.lastRunAt ? ` · last run ${ago(agent.lastRunAt)}` : ''}</p>
+          <button className="pill small-pill" onClick={() => window.dispatchEvent(new CustomEvent<OpenSettingsDetail>('quorum-open-settings', { detail: 'meetings' }))}>Settings</button>
         </div>
-        {(agent.lastRunAt || running) && <p className="src-status">{running && src.job ? <JobLine job={src.job} oneLine /> : `Last run ${ago(agent.lastRunAt)}${agent.lastResult ? `: ${agent.lastResult}` : ''}`}</p>}
       </div>
+    </>
+  );
+}
+
+const scheduleText = (src: MeetingSourceInfo) => ({ off: 'only when you ask', 'after-calls': `after each ${src.name} call`, hourly: 'every hour', daily: 'once a day' } as Record<string, string>)[src.agent?.schedule ?? 'off'] ?? 'only when you ask';
+
+// Settings, Meetings, Meeting notes: one row per source an agent on this Mac can import, with the agent, how often, the
+// first date to import from before the first run, and Import now or Cancel import. An error the import returns stays on
+// the row in full
+export function AgentImportRows() {
+  const [list, setList] = useState<MeetingSourceInfo[]>([]);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const load = () => window.quorum.sourcesList().then(setList).catch(() => {});
+  useEffect(() => { load(); return window.quorum.onSourceJob(() => load()); }, []);
+  const icons = useLibraryIcons();
+  const shown = list.filter((src) => agentHas(src));
+  const set = async (id: string, patch: Parameters<typeof window.quorum.sourceSetOption>[1]) => { await window.quorum.sourceSetOption(id, patch); load(); };
+  return (
+    <>
+      {shown.map((src) => {
+        const agent = src.agent!;
+        const runner = agent.runners.find((r) => r.id === agent.runner) ?? agent.runners[0];
+        const running = src.job?.status === 'running';
+        const problem = errors[src.id] || (src.job?.status === 'failed' ? src.job.error : '') || (runner && !runner.writable ? runner.note ?? `${runner.name} cannot write notes back yet.` : '');
+        const desc = running ? (src.job?.cancelling ? 'Cancelling' : 'Importing now') : agent.lastRunAt ? `${runner?.name ?? 'Your agent'} · last run ${ago(agent.lastRunAt)}${agent.lastResult ? `: ${agent.lastResult}` : ''}` : `${runner?.name ?? 'Your agent'} · not run yet`;
+        return (
+          <Row key={src.id} icon={icons[src.id] ? <img className="set-app-icon" src={icons[src.id]!} alt="" /> : <IconGrid width={18} height={18} />}
+            title={`${src.name} through your agent`} desc={problem ? <span className="set-error-text" role="alert">{problem}</span> : <span className="one-line" title={desc}>{desc}</span>}>
+            {agent.runners.length > 1 && (
+              <select className="set-select" aria-label="Agent" value={runner?.id} onChange={(e) => set(src.id, { agentRunner: e.target.value })}>
+                {agent.runners.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+              </select>
+            )}
+            <select className="set-select" aria-label={`How often ${src.name} imports`} value={agent.schedule} disabled={!runner?.writable} onChange={(e) => set(src.id, { agentSchedule: e.target.value as AgentSchedule, agentRunner: runner?.id })}>
+              <option value="off">When I ask</option>{agent.afterCalls && <option value="after-calls">After each call</option>}<option value="hourly">Every hour</option><option value="daily">Once a day</option>
+            </select>
+            {!agent.lastRunAt && !running && (
+              <input type="date" className="set-select" aria-label={`Import ${src.name} meetings since`} title="Import meetings since" value={agent.since?.slice(0, 10) ?? ''} max={new Date().toISOString().slice(0, 10)}
+                onChange={(e) => set(src.id, { agentSince: e.target.value ? new Date(`${e.target.value}T00:00:00`).toISOString() : null })} />
+            )}
+            {running
+              ? <button className="pill small-pill" disabled={!!src.job?.cancelling} onClick={() => window.quorum.sourceCancel(src.id)}>{src.job?.cancelling ? 'Cancelling…' : 'Cancel import'}</button>
+              : <button className="pill small-pill" disabled={!!busy || !runner?.writable} onClick={async () => {
+                setBusy(src.id); setErrors((e) => ({ ...e, [src.id]: '' }));
+                try { const r = await window.quorum.sourceAgentImport(src.id, runner!.id); if (r && 'error' in r && r.error) setErrors((e) => ({ ...e, [src.id]: r.error! })); }
+                catch (e) { setErrors((x) => ({ ...x, [src.id]: String((e as Error).message || e) })); }
+                finally { setBusy(null); load(); }
+              }}>Import now</button>}
+          </Row>
+        );
+      })}
     </>
   );
 }
@@ -910,6 +943,7 @@ function JobLine({ job, oneLine }: { job: SourceJob; oneLine?: boolean }) {
     );
   }
   if (job.status === 'failed') return <p className="set-error">{job.error}</p>;
+  if (job.status === 'cancelled') return <p className="src-status">Import cancelled. Notes it already brought in stay.</p>;
   const r = job.result;
   return (
     <p className="src-status done"><IconCheck width={14} height={14} />{r ? `${r.imported} imported, ${r.skipped} already in your notes${job.failed.length ? `, ${job.failed.length} failed` : ''}` : 'Done'}

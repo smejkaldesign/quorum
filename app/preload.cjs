@@ -227,6 +227,7 @@ contextBridge.exposeInMainWorld('quorum', {
   sourceDisconnect: (id) => ipcRenderer.invoke('source-disconnect', id),
   sourceSync: (id) => ipcRenderer.invoke('source-sync', id),
   sourceSetMethod: (id, method) => ipcRenderer.invoke('source-set-method', id, method),
+  sourceCancel: (id) => ipcRenderer.invoke('source-cancel', id),
   sourceSetOption: (id, patch) => ipcRenderer.invoke('source-set-option', id, patch),
   sourceAgentImport: (id, runner) => ipcRenderer.invoke('source-agent-import', id, runner),
   // platform accounts (hosted edition; handlers in ee/platforms.js): Zoom cloud recordings through the relay

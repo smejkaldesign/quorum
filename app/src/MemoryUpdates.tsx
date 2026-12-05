@@ -1,8 +1,8 @@
+import { useFlag } from './flags';
 import { useEffect, useState, type ReactNode } from 'react';
 import type { LiveRun, MemoryReview, MemoryVersion, Settings } from './quorum';
 import { Row, Segmented, Toggle } from './controls';
 import { Section } from './NoteTools';
-import { useCatchupControl } from './Catchup';
 import { IconArrowDown, IconArrowUp, IconChevron, IconClock, IconHighlight, IconListCheck, IconStop } from './icons';
 
 // Review of the changes Quorum's agents make to vault notes (memoryVersions.js) and of the issues Memory health finds
@@ -116,7 +116,9 @@ export function VersionBar({ version, busy, locked, onRestore, onClose }: { vers
 
 // Settings > Memory: Quorum's own memory settings. The main card holds the switches people change; Advanced holds the
 // limits, the dot timer, and the rules and local model status passed in as advanced
-export function MemoryUpdatesCard({ settings, onSettings, advanced }: { settings: Settings; onSettings: (s: Settings) => void; advanced?: ReactNode }) {
+export function MemoryUpdatesCard({ settings, onSettings, advanced, extra }: { settings: Settings; onSettings: (s: Settings) => void; advanced?: ReactNode; extra?: ReactNode }) {
+  // Advanced stays hidden until the memory-advanced flag turns it on
+  const advancedOn = useFlag('memory-advanced');
   const [showAdvanced, setShowAdvanced] = useState(false);
   const saved = settings.memoryDotDays ?? 30;
   const save = async (patch: Partial<Settings>) => onSettings(await window.quorum.setSettings(patch));
@@ -136,47 +138,44 @@ export function MemoryUpdatesCard({ settings, onSettings, advanced }: { settings
     const n = Math.round(Number(el.value));
     if (Number.isFinite(n) && n >= 1 && n <= 6) { el.value = String(n); if (n !== parallel) save({ memoryCatchupParallel: n }); } else el.value = String(parallel);
   };
-  const catchup = useCatchupControl(settings.memoryDrafts === true);
   return (
     <>
-      <h3>Memory updates</h3>
-      <div className="set-card">
+      <h3>Maintenance</h3>
+      <div className="set-card one-line-desc">
+        {extra}
         <Row icon={<IconListCheck width={18} height={18} />} title="Check memory in the background"
-          desc="Memory health looks for out-of-date, duplicate, oversized and unlinked notes, frontmatter that does not fit its folder, misplaced confidential marks and written secrets. It checks every 3.5 hours and once a day while you are away. Turn this off to pause those checks; notes you save are still checked.">
+          hint="Memory health looks for out-of-date, duplicate, oversized and unlinked notes, frontmatter that does not fit its folder, misplaced confidential marks and written secrets. It checks every 3.5 hours and once a day while you are away. Turn this off to pause those checks; notes you save are still checked." desc="Checks for stale, duplicate and unlinked notes every few hours.">
           <Toggle on={settings.memorySweeps !== false} onChange={(v) => save({ memorySweeps: v })} />
         </Row>
-        <Row icon={<IconListCheck width={18} height={18} />} title="Check everything now" desc={catchup.desc}>
-          {catchup.control}
-        </Row>
         <Row icon={<IconListCheck width={18} height={18} />} title="Auto-approve memory updates"
-          desc="Changes Quorum's agents make to your notes count as approved when they are made. Turn this off to accept each change in the Memory tab.">
+          hint="Changes Quorum's agents make to your notes count as approved when they are made. Turn this off to accept each change in the Memory tab." desc="Changes Quorum's agents make count as approved.">
           <Toggle on={settings.memoryAutoApprove !== false} onChange={(v) => save({ memoryAutoApprove: v })} />
         </Row>
         <Row icon={<IconListCheck width={18} height={18} />} title="Apply memory fixes on its own"
-          desc="After each check, Quorum applies every Memory health fix that needs no review of its own as one batch, and lists it in Notifications with Undo. Fixes that conflict or need a review stay in Needs review. Off by default.">
+          hint="After each check, Quorum applies every Memory health fix that needs no review of its own as one batch, and lists it in Notifications with Undo. Fixes that conflict or need a review stay in Needs review. Off by default." desc="Applies fixes that need no review after each check, with Undo.">
           <Toggle on={settings.memoryAutoApply === true} onChange={(v) => save({ memoryAutoApply: v })} />
         </Row>
         <Row icon={<IconListCheck width={18} height={18} />} title="Let the agent draft fixes"
-          desc="For fixes the rules cannot decide (a missing note to write, a weak relink or alias, two notes that repeat each other), the agent reads those notes and drafts the fix with quoted lines and a confidence. It runs on your own Claude Code sign-in, reads only the notes Quorum gives it, and changes nothing until you approve. It waits while you record or type. Off by default.">
+          hint="For fixes the rules cannot decide (a missing note to write, a weak relink or alias, two notes that repeat each other), the agent reads those notes and drafts the fix with quoted lines and a confidence. It runs on your own Claude Code sign-in, reads only the notes Quorum gives it, and changes nothing until you approve. It waits while you record or type. Off by default." desc="Drafts the fixes rules cannot decide, on your Claude Code sign-in.">
           <Toggle on={settings.memoryDrafts === true} onChange={(v) => save({ memoryDrafts: v })} />
         </Row>
         <Row icon={<IconListCheck width={18} height={18} />} title="Suggest notes for people and projects"
-          desc="When several notes mention a person or project with no note, Memory health suggests writing one. Quorum does this on its own when your vault keeps a note per person or project (a people or projects folder, or notes typed person or project), and never when one note lists them. Turn this on for a vault that shows neither. Off by default.">
+          hint="When several notes mention a person or project with no note, Memory health suggests writing one. Quorum does this on its own when your vault keeps a note per person or project (a people or projects folder, or notes typed person or project), and never when one note lists them. Turn this on for a vault that shows neither. Off by default." desc="Suggests a note for people and projects your notes mention often.">
           <Toggle on={settings.memoryEntityNotes === true} onChange={(v) => save({ memoryEntityNotes: v })} />
         </Row>
         <Row icon={<IconListCheck width={18} height={18} />} title="Suggest moving notes into their folders"
-          desc="When a note typed person, project, meeting or decision sits outside the folder for its kind, Memory health suggests moving it. Quorum does this on its own when your vault keeps most notes of that kind in that folder, and never for a note your instructions or skills name. Turn this on to get the suggestion in any vault. Off by default.">
+          hint="When a note typed person, project, meeting or decision sits outside the folder for its kind, Memory health suggests moving it. Quorum does this on its own when your vault keeps most notes of that kind in that folder, and never for a note your instructions or skills name. Turn this on to get the suggestion in any vault. Off by default." desc="Suggests moving typed notes into the folder for their kind.">
           <Toggle on={settings.memoryPlacement === true} onChange={(v) => save({ memoryPlacement: v })} />
         </Row>
         <Row icon={<IconHighlight width={18} height={18} />} title="Highlight changed text"
-          desc="An open note shows the text its updates changed in green, or blue once approved. The highlight button on the note turns it off for that view.">
+          hint="An open note shows the text its updates changed in green, or blue once approved. The highlight button on the note turns it off for that view." desc="Shows changed text in green, or blue once approved.">
           <Toggle on={settings.memoryHighlight !== false} onChange={(v) => save({ memoryHighlight: v })} />
         </Row>
       </div>
-      <button className="set-advanced" aria-expanded={showAdvanced} onClick={() => setShowAdvanced((v) => !v)}>
+      {advancedOn && <button className="set-advanced" aria-expanded={showAdvanced} onClick={() => setShowAdvanced((v) => !v)}>
         <IconChevron width={14} height={14} className={showAdvanced ? undefined : 'right'} />Advanced
-      </button>
-      {showAdvanced && (
+      </button>}
+      {advancedOn && showAdvanced && (
         <>
           <div className="set-card">
             <Row icon={<IconClock width={18} height={18} />} title="Hide update dots after"

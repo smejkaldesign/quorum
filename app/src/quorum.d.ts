@@ -101,7 +101,7 @@ export type Settings = {
   // which of Quorum's in-app notifications show in the bell's list and dot; each is on when missing
   notifications?: { noteUpdates?: boolean; memoryChanges?: boolean; reviews?: boolean; guardrails?: boolean };
   // connector ids whose provider MCP the person disconnected from Quorum (Settings > Connectors)
-  mcpIgnored?: string[]; meetingProviders?: Record<string, { enabled: boolean }>; autoListen: boolean; model: 'opus' | 'sonnet' | 'haiku'; modelSource?: ModelSource; localModel?: string; providers?: Providers; connectors?: ProviderConnectors; suggestions: boolean; meetingPrep?: MeetingPrepSettings; access?: 'read' | 'write'; userName?: string; profile?: Profile; workspace?: Workspace; voice?: Voice; transcription?: Transcription; notes?: { refs?: boolean; transcription?: boolean }; meetingsKb?: { autoSave?: boolean }; managedModels?: boolean; screenContext?: boolean; memoryAutoApprove?: boolean; memoryDotDays?: number; memoryHighlight?: boolean; memorySweeps?: boolean; memoryAutoApply?: boolean; memoryDrafts?: boolean; memoryDraftCap?: number; memoryDraftConfidential?: boolean; memoryCatchupParallel?: number; memoryAgentActions?: boolean; memoryEntityNotes?: boolean; memoryPlacement?: boolean; memoryCatchupNudged?: boolean; memoryTopicModel?: boolean };
+  mcpIgnored?: string[]; agentsAdded?: string[]; meetingProviders?: Record<string, { enabled: boolean }>; autoListen: boolean; model: 'opus' | 'sonnet' | 'haiku'; modelSource?: ModelSource; localModel?: string; providers?: Providers; connectors?: ProviderConnectors; suggestions: boolean; meetingPrep?: MeetingPrepSettings; access?: 'read' | 'write'; userName?: string; profile?: Profile; workspace?: Workspace; voice?: Voice; transcription?: Transcription; notes?: { refs?: boolean; transcription?: boolean; titleFrom?: 'calendar' | 'topic' | 'generated'; attendees?: boolean }; meetingsKb?: { autoSave?: boolean }; managedModels?: boolean; screenContext?: boolean; memoryAutoApprove?: boolean; memoryDotDays?: number; memoryHighlight?: boolean; memorySweeps?: boolean; memoryAutoApply?: boolean; memoryDrafts?: boolean; memoryDraftCap?: number; memoryDraftConfidential?: boolean; memoryCatchupParallel?: number; memoryAgentActions?: boolean; memoryEntityNotes?: boolean; memoryPlacement?: boolean; memoryCatchupNudged?: boolean; memoryTopicModel?: boolean };
 export type OnboardingStatus = { firstRun: boolean; defaultVaultDir: string };
 export type OnboardingChecks = { permissions: { microphone: string; audio: string; accessibility: string; calendar: string }; claude: { installed: boolean; loggedIn?: boolean; email?: string; org?: string; plan?: string; version?: string; pending?: boolean }; model?: ModelSourceStatus | null };
 // the setup interview: a template plus a few answers that shape a Quorum-built Agent OS (starter.js)
@@ -220,7 +220,7 @@ export type AccountDeleteStatus = { email: string | null; platformOwner: boolean
 
 // Settings › Sources (sources/catalog.js, sources/jobs.js)
 export type SourceMethod = 'connect' | 'folder' | 'agent';
-export type SourceJob = { id: string; label: string; status: 'running' | 'done' | 'failed'; phase?: 'list' | 'import'; phaseStartedAt?: number; done: number; total: number | null; message: string | null; error: string | null; failed: { id: string; title: string; error: string }[]; result: { listed: number; imported: number; skipped: number } | null; startedAt: number; finishedAt: number | null };
+export type SourceJob = { id: string; label: string; status: 'running' | 'done' | 'failed' | 'cancelled'; cancelling?: boolean; phase?: 'list' | 'import'; phaseStartedAt?: number; done: number; total: number | null; message: string | null; error: string | null; failed: { id: string; title: string; error: string }[]; result: { listed: number; imported: number; skipped: number } | null; startedAt: number; finishedAt: number | null };
 // a platform account (Zoom first) connected through the relay for cloud recordings; hosted edition only
 // syncTranscripts: transcript filing, off by default; vaultRemote: the host the vault's git repository pushes to; missing:
 // the Zoom scopes Quorum's Zoom app lacks; myNotes: when Quorum last imported a My Notes note and when the user said both settings are on;
@@ -696,6 +696,7 @@ declare global {
       sourceDisconnect(id: string): Promise<Result>;
       sourceSync(id: string): Promise<Result>;
       sourceSetMethod(id: string, method: SourceMethod): Promise<Result>;
+      sourceCancel(id: string): Promise<{ ok: boolean }>;
       sourceSetOption(id: string, patch: { syncNotes?: boolean; syncTranscripts?: boolean; agentSchedule?: AgentSchedule; agentRunner?: string; agentSince?: string | null }): Promise<Result>;
       sourceAgentImport(id: string, runner?: string | null): Promise<Result>;
       platformsList(): Promise<PlatformInfo[]>;

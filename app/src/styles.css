@@ -544,6 +544,11 @@ html.popup-root, html.popup-root body { background: transparent; }
 .settings-shell { display: grid; grid-template-columns: 290px minmax(0, 1fr); height: 100%; border-top: 1px solid var(--line); }
 .set-side { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; padding: 18px 14px 16px; border-right: 1px solid var(--line); background: #232325; }
 .set-user { display: flex; flex-direction: column; align-items: center; gap: 4px; margin: 10px 0 22px; }
+/* the profile is the Account button: no button chrome, a soft highlight on hover and while Account is open */
+button.set-user { width: 100%; padding: 14px 8px 12px; border: 0; border-radius: 14px; background: none; color: inherit; font: inherit; cursor: pointer; }
+button.set-user:hover { background: rgba(255, 255, 255, 0.04); }
+button.set-user.on { background: rgba(255, 255, 255, 0.07); }
+button.set-user:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 .set-avatar { width: 58px; height: 58px; border-radius: 50%; display: grid; place-items: center; background: linear-gradient(var(--brand-grad-a), var(--brand-grad-b)); color: #fff; font: 400 26px/1 "New York", ui-serif, Georgia, serif; margin-bottom: 6px; }
 .set-user strong { font: 400 23px/1.2 "New York", ui-serif, Georgia, serif; }
 .set-user span { color: var(--muted); font-size: 14px; }
@@ -921,6 +926,10 @@ svg.err { color: var(--danger); }
 .dict-row .dict-heard { color: var(--muted); min-width: 120px; }
 .dict-row strong { font-weight: 500; flex: 1; }
 .dict-row.add .set-field { width: 200px; }
+/* Add matches the inputs beside it */
+.dict-row.add { align-items: stretch; }
+.dict-row.add > .muted { align-self: center; }
+.dict-row.add > .pill { height: auto; min-height: 0; align-self: stretch; }
 .muted.small { font-size: 13px; padding: 0 2px; }
 
 /* Additional context refresh: the refresh icon becomes a spinning ring in Quorum's blue, with an X to cancel */
@@ -1233,7 +1242,7 @@ h3 .soon, .set-zero strong .soon { font-size: 11px; margin-left: 8px; vertical-a
 .conn-alt-row { display: flex; align-items: center; gap: 10px; }
 .conn-alt-row code { font: 12px/1.4 var(--mono); color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
 
-.conn-alert { display: flex; flex-direction: column; gap: 3px; margin: 22px 0 6px; padding: 14px 16px; border-radius: 12px; border: 1px solid rgba(var(--issue-rgb), 0.35); background: rgba(var(--issue-rgb), 0.08); font-size: 13px; line-height: 1.45; }
+.conn-alert { display: flex; flex-direction: column; gap: 3px; margin: 22px 0 6px; padding: 14px 16px; border-radius: 12px; border: 1px solid rgba(var(--issue-rgb), 0.35); background: linear-gradient(0deg, rgba(var(--issue-rgb), 0.12) 0%, rgba(var(--issue-rgb), 0.02) 100%), #0d0d0e; font-size: 13px; line-height: 1.45; }
 .conn-alert strong { color: #ff6961; font-weight: 600; }
 .conn-alert span { color: var(--text); }
 .conn-alert .pill { align-self: flex-start; margin-top: 8px; }
@@ -1249,8 +1258,11 @@ h3 .soon, .set-zero strong .soon { font-size: 11px; margin-left: 8px; vertical-a
 .skel-title { width: 140px; height: 14px; }
 .skel-meta { width: 180px; height: 12px; margin-left: auto; }
 
-.conn-jobcard.on { border-color: rgba(52, 199, 89, 0.55); background: linear-gradient(180deg, rgba(255, 255, 255, 0.03) 0%, rgba(0, 0, 0, 0.25) 100%); }
-.conn-jobcard .conn-badge { display: inline-flex; align-items: center; gap: 6px; margin: 0 0 10px; font-size: 13px; font-weight: 600; color: #34c759; }
+/* connected and alert cards: near-black with a tint that rises from the bottom, green when connected, red on an alert */
+.conn-jobcard.on { border-color: rgba(52, 199, 89, 0.45); background: linear-gradient(0deg, rgba(52, 199, 89, 0.12) 0%, rgba(52, 199, 89, 0.02) 100%), #0d0d0e; }
+.conn-jobcard .conn-badge { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: 13px; font-weight: 600; color: #34c759; }
+/* the Connected row: the badge left and Cancel right, with the same space below as the card has above */
+.conn-jobhead { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 26px; margin-bottom: 16px; }
 
 .conn-tabs { display: flex; gap: 4px; margin: 20px 0 8px; border-bottom: 1px solid var(--line-2); }
 .conn-tabs button { padding: 8px 12px; margin-bottom: -1px; font-size: 13px; font-weight: 600; color: var(--muted); border-bottom: 2px solid transparent; letter-spacing: 0.02em; }
@@ -1492,6 +1504,8 @@ button.meta-pill { font: inherit; cursor: pointer; }
 
 /* Settings › Guardrails: what a rule reaches, and the list of what the review looked at and left out */
 .guard-reach { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); }
+/* each guardrail line stays on one line; hovering scrolls the rest into view (marquee.ts) */
+.guard-what, .guard-reach { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .guard-skipped { margin: 8px 4px 0; font-size: 13px; color: var(--muted); }
 .guard-skipped summary { cursor: pointer; }
 .guard-skipped ul { margin: 8px 0 0; padding-left: 18px; }
@@ -2921,3 +2935,21 @@ button.meta-pill:hover:not(:disabled), a.meta-pill:hover, .nf-toggle:hover, .nf-
 
 /* Home's Today: a call that ended with no note yet; a call whose notes are late or not coming reads in the muted color */
 .hist-waiting.late .hist-sub-text, .hist-waiting.none .hist-sub-text { color: var(--muted); }
+
+/* one line of description, cut with an ellipsis; the full text is in the title */
+.connect-hint.one-line .connect-hint-text { min-width: 0; }
+.connect-hint.one-line .connect-hint-text em, .set-row .one-line, .src-status.one-line { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.agent-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.agent-line .src-status { margin: 0; min-width: 0; }
+
+/* Memory, Maintenance: one line of description per row; the full text shows on hover */
+.set-card.one-line-desc .set-text { min-width: 0; }
+.set-card.one-line-desc .set-text > span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* an error is never cut to one line */
+.set-card.one-line-desc .set-text > span:has([role="alert"]), .set-card.one-line-desc .set-text > span:has(.set-error-text) { white-space: normal; overflow: visible; }
+.set-error-text { color: var(--danger); }
+.set-row .skel-icon { width: 18px; height: 18px; border-radius: 5px; }
+.set-row .skel-line-title { display: block; width: 34%; height: 12px; margin: 3px 0 8px; }
+.set-row .skel-line-desc { display: block; width: 62%; height: 10px; }
+.set-skeleton .skel-h { margin-top: 0; }
+.set-line-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }

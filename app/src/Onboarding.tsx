@@ -453,7 +453,7 @@ function ConnectStep({ onBack, onNext }: { onBack: () => void; onNext: () => voi
   return (
     <section className="onb-step">
       <h1>Connect your agent</h1>
-      <p>Add Quorum to the AI tools on this Mac so they can read your meetings and notes, and add the quorum command to Terminal. You can change these later in Settings &gt; AI settings.</p>
+      <p>Add Quorum to the agents on this Mac so they can read your meetings and notes, and add the quorum command to Terminal. You can change these later in Settings &gt; AI settings.</p>
       <div className="onb-perms"><AgentRows agents={agents} variant="onboarding" /></div>
       <Actions onBack={onBack} onNext={onNext} ready={ready} onSkip={onNext} extra={<CheckAgain onRun={agents.refresh} />} />
     </section>

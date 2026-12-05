@@ -38,6 +38,7 @@ import { createIssueReports, createLogTail, encodeCapture } from './issueReports
 import { createViews } from './views.js';
 import { defaultVaultDir, registerOnboarding } from './onboarding.js';
 import { createAgentOs } from './agentOs.js';
+import { TITLE_FROM, attendeeNames, eventForCall, noteTitle as callNoteTitle } from './callEvent.js';
 import { frequentPeople } from './seed.js';
 import { KEPT_BY_DEFAULT, checkReset, deleteMyData, forgetKeychain, protectedPaths, resetData } from './dataReset.js';
 import { gateOn, registerBeta } from './beta.js';
@@ -387,6 +388,8 @@ ipcMain.handle('keeper-errors-open', () => { if (existsSync(KEEPER_ERRORS)) shel
 ipcMain.handle('keeper-changelog-open', () => { const f = keeper.status().changelog; if (f && existsSync(f)) shell.openPath(f); });
 ipcMain.handle('keeper-errors-clear', () => keeper.clearErrors());
 let helper;
+// the helper process is gone (exited, or never started: a development copy without its build); calls to it answer at once
+let helperDown = false;
 const asset = (name) => path.join(here, 'assets', name);
 // a meeting can have several capture segments (STOP, GO, STOP...); STOP deletes all of them
 const meeting = { armed: false, capturing: false, id: null, dirs: [], dir: null, transcript: [], title: '', participants: 0, people: new Set(), terms: [], startedAt: null, endedAt: null, notes: null, summary: emptyState(), summaryAt: 0, privateNotes: '', invitees: [], saved: null };
@@ -433,6 +436,7 @@ const helperSend = (cmd) => helper?.stdin.write(JSON.stringify(cmd) + '\n');
 const chat = (text) => { if (!meeting.solo && gate().meetingCapture && provider().chat) helperSend({ cmd: 'chatSend', text }); };
 
 function startHelper() {
+  helperDown = false;
   helper = spawn(HELPER, [], { stdio: ['pipe', 'pipe', 'pipe'] });
   createInterface({ input: helper.stdout }).on('line', (line) => {
     let evt;
@@ -441,9 +445,9 @@ function startHelper() {
     onHelperEvent(evt);
   });
   createInterface({ input: helper.stderr }).on('line', (line) => { log('helper stderr', line); toUI('log', line); });
-  helper.on('exit', (code) => { log('helper exited', code); toUI('log', `helper exited (${code})`); });
+  helper.on('exit', (code) => { helperDown = true; log('helper exited', code); toUI('log', `helper exited (${code})`); });
   // a missing or unrunnable helper (unbuilt checkout, broken install) must not take the whole app down
-  helper.on('error', (err) => { log('helper failed to start', err.message); toUI('log', `Quorum's audio helper could not start (${err.code ?? err.message}). Meetings are off until it is rebuilt.`); helper = null; });
+  helper.on('error', (err) => { helperDown = true; log('helper failed to start', err.message); toUI('log', `Quorum's audio helper could not start (${err.code ?? err.message}). Meetings are off until it is rebuilt.`); helper = null; });
 }
 
 let lastThemPartial = '';
@@ -647,11 +651,14 @@ const axWaiters = [];
 let lastAx = null;
 const pendingCal = new Map();
 // one request to the helper's calendar reader, answered by a calResult with the same id
+// the last calendar permission the helper reported on any answer, so Settings can show it without waiting on the helper
+let calStatusSeen = null;
 function calAsk(cmd) {
   const id = Math.random().toString(36).slice(2);
+  if (helperDown || !helper) return Promise.resolve({ status: 'unavailable', events: [] });
   return new Promise((resolve) => {
     const timer = setTimeout(() => { pendingCal.delete(id); resolve({ status: 'unavailable', events: [] }); }, cmd.cmd === 'calRequest' ? 120000 : 8000);
-    pendingCal.set(id, (r) => { clearTimeout(timer); resolve(r); });
+    pendingCal.set(id, (r) => { clearTimeout(timer); if (typeof r?.status === 'string' && r.status !== 'unavailable') calStatusSeen = r.status; resolve(r); });
     helperSend({ ...cmd, id });
   });
 }
@@ -1048,7 +1055,7 @@ async function startListening(by, { intoNote = false, screen = false, still = ()
   // Record in a note refuses a noticed call outright, so it never skips the call's consent and guards
   const decision = intoNote ? { ...recordDecision(gate(), { meetingActive }), solo: true } : startDecision(gate(), { meetingActive });
   if (!decision.ok) { log('start refused:', decision.error); toUI('log', decision.error); return { error: decision.error }; }
-  if (meeting.armed || meeting.starting || callBlocked) return;
+  if (meeting.armed || meeting.starting || meeting.ending || callBlocked) return;
   meeting.starting = true;
   // with no call on, Start listening opens a note: mic and speakers, no chat notice, saved like any meeting
   const solo = decision.solo;
@@ -1093,6 +1100,7 @@ async function startListening(by, { intoNote = false, screen = false, still = ()
   meeting.participants = solo ? 0 : lastInfo.participants || 0;
   meeting.people = new Set(solo ? [] : (lastInfo.names ?? []).filter((n) => n && n !== USER_NAME && !/^you$/i.test(n)));
   meeting.startedAt = new Date();
+  meeting.event = null;
   meeting.notes = null;
   meeting.id = new Date().toISOString().replace(/[:.]/g, '-');
   meeting.notice = notice;
@@ -1124,6 +1132,17 @@ function meetingMeta(title) {
   return { title, startedAt: meeting.startedAt?.toISOString(), minutes: mins, participants: meeting.participants, model: modelLabel(roleProvider('notes'), settings.model, settings.localModel, connectorsConf()) };
 }
 
+// the calendar event the call that just ended ran in, from both calendars: the ones in progress and the ones that
+// ended since it began. Null for a note, with no calendar, or when the calendars take longer than four seconds
+async function callEventNow() {
+  if (meeting.solo) return null;
+  const start = (meeting.startedAt ?? new Date()).getTime();
+  const hours = Math.ceil((Date.now() - start) / 3600000) + 1;
+  const read = Promise.all([calendarEvents(1).then((r) => r.events).catch(() => []), recentCalendarEvents(hours).catch(() => [])]).then(([a, b]) => [...a, ...b]);
+  const list = await Promise.race([read, new Promise((r) => setTimeout(() => r(null), 4000))]);
+  return list ? eventForCall(list, { startedAt: start, platform: meetingProvider, platformOf: (e) => callLink(e).platform }) : null;
+}
+
 async function endMeeting() {
   if (!meeting.armed) return null;
   // a recording into a note just stops; the note is already in the window
@@ -1143,7 +1162,18 @@ async function endMeeting() {
   hidePopup();
   updateTray();
   ensureLarge();
-  const fallbackTitle = genericTitle(meeting.title) ? (meeting.solo ? 'Untitled note' : 'Untitled meeting') : meeting.title;
+  // the calendar event the call ran in: the note takes its invitees and, by the naming setting, its title
+  // a new call waits while this runs (startListening), so the ended call's transcript and people stay its own
+  meeting.ending = true;
+  try { meeting.event = await callEventNow().catch(() => null); } finally { meeting.ending = false; }
+  // the invitees join the note's participants (participantsNow); meeting.people stays the names the call app showed,
+  // so a call with one other person still names them as the speaker
+  if (meeting.event && settings.notes?.attendees !== false) {
+    const mine = [userCache?.email, gcal.status?.().account].map((x) => String(x ?? '').toLowerCase()).filter(Boolean);
+    const known = [...meeting.people, ...meeting.invitees.map((a) => a.name), USER_NAME];
+    for (const n of attendeeNames(meeting.event, { known, isSelf: (a) => mine.includes(String(a.email ?? '').toLowerCase()) })) meeting.invitees.push({ name: n, email: null });
+  }
+  const fallbackTitle = callNoteTitle({ from: settings.notes?.titleFrom, event: meeting.event, topic: meeting.title, generic: genericTitle, fallback: meeting.solo ? 'Untitled note' : 'Untitled meeting' });
   if (!meeting.transcript.length) {
     meeting.notes = { ...notesFromState(emptyState(), fallbackTitle), summary: '', empty: true };
     toUI('state', { phase: 'review', notes: meeting.notes, meta: meetingMeta(meeting.notes.title) });
@@ -1190,7 +1220,7 @@ async function summarizeSessionRun(fallbackTitle) {
   try {
     const raw = await runNotesModel('notes', { turns, state: meeting.summary, label, outline: meeting.privateNotes, onDelta: (text) => toUI('notes-delta', { text, partial: partialNotes(text, turns, fallbackTitle) }) });
     notes = finalNotes(extractJson(raw), turns, fallbackTitle);
-    if (!genericTitle(meeting.title)) notes.title = meeting.title;
+    notes.title = callNoteTitle({ from: settings.notes?.titleFrom, event: meeting.event, topic: meeting.title, generated: notes.title, generic: genericTitle, fallback: fallbackTitle });
   } catch (err) {
     log('final notes failed, saving the running summary:', err.message.split('\n')[0]);
     notes = notesFromState(meeting.summary, fallbackTitle, err.message);
@@ -1432,10 +1462,28 @@ const mcpOverlap = createOverlap({ onChange: () => toUI('mcp-overlap', null) });
 const overlapFolder = () => { const b = brain(); return { root: b?.root ?? null, vault: b?.vault ?? null }; };
 ipcMain.handle('mcp-overlap', (_e, opts) => mcpOverlap.get(overlapFolder(), { refresh: opts?.refresh === true }));
 ipcMain.handle('mcp-overlap-check', () => mcpOverlap.check(overlapFolder()));
-ipcMain.handle('mcp-add', () => agents.claude.add());
+// the agents the person added: Settings, Agents lists an agent found on this Mac only once it is added here, from
+// Connectors or onboarding, or picked for a step. Quorum CLI and providers added with a key list on their own
+const AGENT_IDS = ['claude-code', 'codex', 'antigravity', 'ollama'];
+const markAgentAdded = (id) => {
+  if (!AGENT_IDS.includes(id) || (settings.agentsAdded ?? []).includes(id)) return;
+  settings.agentsAdded = [...(settings.agentsAdded ?? []), id];
+  store.settings.save();
+  toUI('settings', settings);
+};
+ipcMain.handle('mcp-add', async () => { const r = await agents.claude.add(); if (r?.added) markAgentAdded('claude-code'); return r; });
 ipcMain.handle('mcp-remove', () => agents.claude.remove());
-ipcMain.handle('agents-status', async () => { const [claude, codex, cli] = await Promise.all([agents.claude.status(), agents.codex.status(), agents.cli.status()]); return { claude, codex, cli }; });
-ipcMain.handle('codex-add', () => agents.codex.add());
+ipcMain.handle('agents-status', async () => {
+  const [claude, codex, cli] = await Promise.all([agents.claude.status(), agents.codex.status(), agents.cli.status()]);
+  // once, for a Mac set up before the Agents list kept its own: the agents whose MCP server is registered already count as added
+  if (!Array.isArray(settings.agentsAdded)) {
+    settings.agentsAdded = [claude?.added && 'claude-code', codex?.added && 'codex'].filter(Boolean);
+    store.settings.save();
+    toUI('settings', settings);
+  }
+  return { claude, codex, cli };
+});
+ipcMain.handle('codex-add', async () => { const r = await agents.codex.add(); if (r?.added) markAgentAdded('codex'); return r; });
 ipcMain.handle('codex-remove', () => agents.codex.remove());
 ipcMain.handle('cli-status', () => agents.cli.status());
 ipcMain.handle('cli-add', () => agents.cli.add());
@@ -1478,8 +1526,14 @@ ipcMain.handle('set-settings', (_e, next) => {
     toUI('settings', settings);
   }
   // which provider handles each step; the legacy switch follows the model roles
+  if (Array.isArray(next.agentsAdded)) {
+    settings.agentsAdded = [...new Set(next.agentsAdded.filter((id) => AGENT_IDS.includes(id)))];
+    store.settings.save();
+    toUI('settings', settings);
+  }
   if (next.providers && typeof next.providers === 'object') {
     settings.providers = cleanProviders(next.providers, providers());
+    for (const id of Object.values(settings.providers ?? {})) markAgentAdded(id);
     settings.modelSource = sourceFromProviders(settings.providers);
     store.settings.save();
     toUI('settings', settings);
@@ -1570,6 +1624,10 @@ ipcMain.handle('set-settings', (_e, next) => {
   }
   // Settings > Notes: whether Record from the header transcribes (Screen is screenContext, set on its own)
   if (next.notes && typeof next.notes === 'object' && typeof next.notes.transcription === 'boolean') settings.notes = { ...settings.notes, transcription: next.notes.transcription };
+  // how a recorded note is named (callEvent.js noteTitle) and whether the invitees join its participants
+  if (next.notes && typeof next.notes === 'object' && TITLE_FROM.includes(next.notes.titleFrom)) settings.notes = { ...settings.notes, titleFrom: next.notes.titleFrom };
+  if (next.notes && typeof next.notes === 'object' && typeof next.notes.attendees === 'boolean') settings.notes = { ...settings.notes, attendees: next.notes.attendees };
+  if (next.notes && typeof next.notes === 'object') store.settings.save();
   if (typeof next.suggestions === 'boolean') {
     settings.suggestions = next.suggestions;
     store.settings.save();
@@ -4887,8 +4945,24 @@ function relinkMoves(moves) {
   for (const m of moves) log('moved outside the app', m.from, '->', m.to);
   if (done.links) log(`rewrote ${done.links} links in ${done.files} notes after an outside move`);
 }
-ipcMain.handle('vault-rename', (_e, rel, name) => relocate(String(rel), () => renameItem(brain().vault, String(rel), String(name))));
-ipcMain.handle('vault-move', (_e, rel, folder) => relocate(String(rel), () => moveItem(brain().vault, String(rel), String(folder))));
+// renaming or moving the Quorum folder, or a folder it sits in, in the notes tree moves Quorum's setting with it
+const followQuorumFolder = (was, from, r) => {
+  if (!was || !r?.rel) return;
+  if (was === from) keeper.set({ folder: r.rel });
+  else if (was.startsWith(`${from}/`)) keeper.set({ folder: r.rel + was.slice(from.length) });
+};
+ipcMain.handle('vault-rename', async (_e, rel, name) => {
+  const was = keeper.folder();
+  const r = await relocate(String(rel), () => renameItem(brain().vault, String(rel), String(name)));
+  followQuorumFolder(was, String(rel), r);
+  return r;
+});
+ipcMain.handle('vault-move', async (_e, rel, folder) => {
+  const was = keeper.folder();
+  const r = await relocate(String(rel), () => moveItem(brain().vault, String(rel), String(folder)));
+  followQuorumFolder(was, String(rel), r);
+  return r;
+});
 // deletes go to the macOS Trash after a native confirm, so they can always be put back
 ipcMain.handle('vault-trash', async (_e, rel) => {
   const abs = vaultPath(brain().vault, String(rel));
@@ -5299,7 +5373,17 @@ ipcMain.handle('calendar', async () => {
   });
   return { connected: true, status, events, days: c.days, showAll: false, hidden };
 });
-ipcMain.handle('calendar-status', async () => ({ ...calSettings(), status: (await calAsk({ cmd: 'calStatus' })).status, google: gcal.status() }));
+// Settings, Calendar: the helper is asked every time, but a status it reported before answers after 1.5 seconds so the
+// page never waits on a busy helper; when the fresh answer differs, the window hears calendar-changed and reads again
+ipcMain.handle('calendar-status', async () => {
+  const known = calStatusSeen;
+  const asking = calAsk({ cmd: 'calStatus' }).then((r) => {
+    if (known && r.status !== 'unavailable' && r.status !== known) toUI('calendar-changed');
+    return r.status;
+  });
+  const quick = known ? await Promise.race([asking, new Promise((res) => setTimeout(() => res(null), 1500))]) : null;
+  return { ...calSettings(), status: quick ?? known ?? (await asking), google: gcal.status() };
+});
 // Sync on Google Calendar's page: a read past the one-minute cache, then Up next reads the calendar again
 ipcMain.handle('calendar-sync', async () => {
   const win = calendarWindow(calSettings().days);
