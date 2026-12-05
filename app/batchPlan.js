@@ -75,7 +75,8 @@ export function effects(o) {
     case 'split': writes.push({ rel: o.rel, region: 'all' }); out.creates.push(...(o.parts ?? []).map((p) => p.to)); break;
     // each source adds its own lines to the facts file, read when the step runs, so two sources never conflict there
     case 'summary': if (o.replace) writes.push({ rel: o.rel, region: 'all' }); else out.creates.push(o.rel); break;
-    case 'movefacts': writes.push({ rel: o.rel, region: 'learned' }, { rel: o.to, region: `learned:${norm(o.rel)}` }); break;
+    // the facts file is Quorum's own, and the step makes it when it is not there yet (memorySetup.js)
+    case 'movefacts': writes.push({ rel: o.rel, region: 'learned' }, { rel: o.to, region: `learned:${norm(o.rel)}`, ensure: true }); break;
     default: break;
   }
   return out;
@@ -120,6 +121,7 @@ const GROUPS = {
   mention: { order: 15.85, label: (n) => `Link the attendees of ${n} ${n === 1 ? 'meeting' : 'meetings'}` },
   'mark-instructions': { order: 15.88, label: (n) => `Mark ${n} out of date ${n === 1 ? 'line' : 'lines'} in instruction files` },
   split: { order: 15.9, label: (n) => `Split ${n} long ${n === 1 ? 'note' : 'notes'} into sections` },
+  summary: { order: 15.92, label: (n) => `Write ${n} topic ${n === 1 ? 'summary' : 'summaries'}` },
   movefacts: { order: 15.95, label: (n) => `Move the learned facts out of ${n} ${n === 1 ? 'file' : 'files'} of yours into Quorum's facts file` },
   confirm: { order: 15.97, label: (n) => `Add ${n} ${n === 1 ? 'connection' : 'connections'} the model read from your notes to the memory graph` },
   keep: { order: 16, label: (n) => `Keep ${n} ${n === 1 ? 'item' : 'items'} as ${n === 1 ? 'it is' : 'they are'}` },
@@ -330,7 +332,7 @@ export function checkOrder(steps, exists) {
     const o = s.op;
     const e = effects(o);
     const fail = (why) => ({ at, item: s.item, why });
-    for (const w of e.writes) if (!have.has(w.rel)) return fail(`${q(w.rel)} is not in the vault at that step`);
+    for (const w of e.writes) { if (w.ensure) have.add(w.rel); else if (!have.has(w.rel)) return fail(`${q(w.rel)} is not in the vault at that step`); }
     if (e.points && !have.has(e.points)) return fail(`${q(e.points)} is not in the vault at that step`);
     for (const rel of e.removes) { if (!have.has(rel)) return fail(`${q(rel)} is not in the vault at that step`); have.delete(rel); }
     for (const rel of e.creates) { if (have.has(rel)) return fail(`${q(rel)} is already in the vault at that step`); have.add(rel); }
