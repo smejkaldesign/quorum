@@ -38,7 +38,7 @@ describe('packs', () => {
     expect(readSetup(dir).packs).toEqual(['core', 'decisions', 'weekly-review', 'company', 'customers']);
   });
   it('routines name the folders the person chose', () => {
-    const dir = build({ organize: 'plain' });
+    const dir = build({ organize: 'plain', packs: [] });
     expect(read(dir, routinePath('start-day'))).toContain('`daily/YYYY-MM-DD.md`');
     expect(read(dir, routinePath('save-session'))).not.toContain('log-decision');
     const withDecisions = build({ packs: ['decisions'] });
@@ -181,5 +181,83 @@ describe('agent os controller', () => {
     settings.brainMade = 'connected';
     expect(os.status()).toEqual({ built: false });
     expect(os.seed()).toBeNull();
+  });
+});
+
+describe('review fixes', () => {
+  it('a damaged marker pair never swallows the person\'s text', () => {
+    const note = `# Ada\n\n${SEED_OPEN}\nmy own text\n\n## Meetings\n`;
+    const once = applySeed(note, `${SEED_OPEN}\nA\n${SEED_CLOSE}`);
+    const twice = applySeed(once, `${SEED_OPEN}\nB\n${SEED_CLOSE}`);
+    expect(twice).toContain('my own text');
+    expect(twice.match(new RegExp(SEED_OPEN, 'g'))).toHaveLength(1);
+  });
+  it('a newest-first list keeps its order and gets new lines in place', () => {
+    const note = '# P\n\n## Meetings\n\n- 2026-12-01 [[2026-12-01-ada-sync]] Weekly sync\n- 2026-11-10 [[2026-11-10-grace]] Planning\n';
+    const out = backfillMeetings(note, meetings.slice(0, 3));
+    expect(out).toContain('- 2026-12-01 [[2026-12-01-ada-sync]] Weekly sync\n- 2026-11-20 [[2026-11-20-ada-review]] Design review\n- 2026-11-10 [[2026-11-10-grace]] Planning\n');
+  });
+  it('a note for a frequent person never replaces a note whose name differs only in case', () => {
+    const dir = build({ packs: [] });
+    writeFileSync(path.join(dir, '02-people', 'Ada-Lovelace.md'), '# Ada L.\n\nmine\n');
+    const r = seedVault(dir, { meetings, autoPeople: true, now: NOW });
+    expect(r.made).toEqual([]);
+    expect(read(dir, '02-people/Ada-Lovelace.md')).toBe('# Ada L.\n\nmine\n');
+  });
+  it('seeds only notes Quorum made or that carry the markers, and never confidential ones', () => {
+    const dir = build({ people: ['Grace Hopper'], packs: [] });
+    const own = (rel) => rel === '02-people/grace-hopper.md';
+    writeFileSync(path.join(dir, '02-people', 'ada-lovelace.md'), '# Ada Lovelace\n\nmine\n');
+    writeFileSync(path.join(dir, '02-people', 'linus.md'), `# Linus\n\n${SEED_OPEN}${SEED_CLOSE}\n`);
+    seedVault(dir, { meetings, owns: own, now: NOW });
+    expect(read(dir, '02-people/ada-lovelace.md')).toBe('# Ada Lovelace\n\nmine\n');
+    expect(read(dir, '02-people/linus.md')).toContain('Last met: 2026-11-02');
+    expect(read(dir, '02-people/grace-hopper.md')).toContain('Last met');
+    writeFileSync(path.join(dir, '02-people', 'grace-hopper.md'), '---\nconfidential: people\n---\n# Grace Hopper\n');
+    seedVault(dir, { meetings, owns: own, now: NOW });
+    expect(read(dir, '02-people/grace-hopper.md')).not.toContain(SEED_OPEN);
+  });
+  it('a deleted or edited managed file stays that way across syncs', () => {
+    const dir = build({ packs: [] });
+    unlinkSync(path.join(dir, routinePath('sort-inbox')));
+    writeFileSync(path.join(dir, routinePath('recall')), 'mine\n');
+    for (let i = 0; i < 3; i++) syncPacks(dir);
+    expect(existsSync(path.join(dir, routinePath('sort-inbox')))).toBe(false);
+    expect(read(dir, routinePath('recall'))).toBe('mine\n');
+    expect(syncPacks(dir).kept).toEqual([routinePath('recall')]);
+  });
+  it('a record naming a path outside the folder removes nothing there', () => {
+    const outer = tmp();
+    const dir = path.join(outer, 'vault');
+    mkdirSync(dir);
+    writeStarter(dir, plan({ answers: { packs: [] } }));
+    writeFileSync(path.join(outer, 'victim.md'), 'x');
+    const setupFile = path.join(dir, SETUP_FILE);
+    const rec = JSON.parse(readFileSync(setupFile, 'utf8'));
+    rec.managed['../victim.md'] = { pack: 'learning', hash: hashOf('x') };
+    writeFileSync(setupFile, JSON.stringify(rec));
+    rerunSetup(dir, { name: 'S', answers: { packs: [] } });
+    expect(existsSync(path.join(outer, 'victim.md'))).toBe(true);
+  });
+  it('a folder from before packs does not report its untouched files as edited', () => {
+    const dir = tmp();
+    mkdirSync(path.join(dir, '.quorum'), { recursive: true });
+    mkdirSync(path.join(dir, 'decisions'), { recursive: true });
+    writeFileSync(path.join(dir, 'decisions', 'README.md'), '# Decisions\n\nOne entry per decision: Context, Options, Choice, Outcome.\n\n## Entry format\n\n```\n# <decision>\n\n**Context**\n**Options**\n**Choice**\n**Outcome** (filled in later)\n```\n');
+    writeFileSync(path.join(dir, SETUP_FILE), JSON.stringify({ version: 1, name: 'Old', answers: { template: 'founder' } }));
+    const r = rerunSetup(dir, { name: 'Old', answers: readSetup(dir).answers });
+    expect(r.kept).toEqual([]);
+    expect(r.updated).toContain('decisions/README.md');
+  });
+  it('a later ask never pushes a pending seed back', async () => {
+    const dir = build({ packs: [] });
+    let t = 0;
+    let runs = 0;
+    const os = createAgentOs({ settings: { brainMade: 'quorum', brainRoot: dir }, saveSettings: () => {}, meetings: () => { runs++; return []; }, clock: () => t });
+    os.seedSoon(30);
+    t = 20;
+    os.seedSoon(30);
+    await new Promise((r) => setTimeout(r, 45));
+    expect(runs).toBe(1);
   });
 });
