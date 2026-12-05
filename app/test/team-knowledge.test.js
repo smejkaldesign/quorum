@@ -71,9 +71,8 @@ describe('the index over a team source', () => {
   const dataDir = mkdtempSync(path.join(tmpdir(), 'quorum-team-data-'));
   afterAll(() => rmSync(dataDir, { recursive: true, force: true }));
   // the database as each test leaves it: kb is the default KB's source (undefined when there is no default KB the
-  // caller can read), column the 0020 workspaces.team_source (dropped after 0037), hasRpc whether 0036 is applied.
-  // afterEach puts it back, and each test reads only the calls it made (calls.slice(mark))
-  const FRESH = () => ({ kb: { kind: 'folder', path: FIXTURE, set_at: 't1' }, column: null, columnDropped: false, hasRpc: true });
+  // caller can read). afterEach puts it back, and each test reads only the calls it made (calls.slice(mark))
+  const FRESH = () => ({ kb: { kind: 'folder', path: FIXTURE, set_at: 't1' } });
   let db = FRESH();
   const calls = [];
   afterEach(() => { db = FRESH(); });
@@ -87,8 +86,7 @@ describe('the index over a team source', () => {
         maybeSingle: async () => {
           calls.at(-1).push(Object.fromEntries(filters));
           if (table === 'knowledge_bases') return { data: db.kb === undefined ? null : { source: db.kb }, error: null };
-          if (db.columnDropped) return { data: null, error: { message: 'column workspaces.team_source does not exist', code: '42703' } };
-          return { data: { team_source: db.column }, error: null };
+          return { data: null, error: { message: `no table ${table} in this fake`, code: '42P01' } };
         },
       };
       return q;
@@ -97,11 +95,9 @@ describe('the index over a team source', () => {
       calls.push(['rpc', name, args]);
       const value = args.source?.kind === 'sync' ? null : { ...args.source, set_at: 'now' };
       if (name === 'kb_default_source_set') {
-        if (!db.hasRpc) return missingFn(name);
-        db.kb = value; db.column = value;
+        db.kb = value;
         return { data: { id: 'k1', is_default: true, source: value }, error: null };
       }
-      if (name === 'workspace_team_source_set' && !db.columnDropped) { db.kb = value; db.column = value; return { data: value, error: null }; }
       return missingFn(name);
     },
   };
@@ -135,21 +131,18 @@ describe('the index over a team source', () => {
     t.stop();
   });
 
-  it('reads the default KB row directly, and the 0020 column only when there is no default KB', async () => {
+  it('reads the default KB row directly, and Quorum sync when there is no default KB', async () => {
     const mark = calls.length;
     const { t } = make('member');
     try {
       expect((await t.handlers['team-source']()).source).toMatchObject({ kind: 'folder', path: FIXTURE, setAt: 't1' });
       expect(calls.slice(mark)).toEqual([['select', 'knowledge_bases', 'source', { workspace_id: 'w1', is_default: true }]]);
-      // no default KB: the 0020 column, while it is there
-      db.kb = undefined; db.column = { kind: 'git', url: 'https://x.example/solo.git', set_at: 't9' };
+      // no default KB: Quorum sync, and the workspaces table is never read (migration 0052 dropped the 0020 column)
+      db.kb = undefined;
       const m2 = calls.length;
-      expect((await t.handlers['team-source']()).source).toMatchObject({ kind: 'git', url: 'https://x.example/solo.git', setAt: 't9' });
-      expect(calls.slice(m2).map(([, table]) => table)).toEqual(['knowledge_bases', 'workspaces']);
-      // and after 0037 drops it, Quorum sync
-      db.columnDropped = true;
       expect((await t.handlers['team-source']()).source).toEqual({ kind: 'sync', url: null, path: null, setAt: null, imported: null });
-      // a default KB with an empty source never reads the column
+      expect(calls.slice(m2).map(([, table]) => table)).toEqual(['knowledge_bases']);
+      // a default KB with an empty source reads as sync too
       db.kb = null;
       const m3 = calls.length;
       expect((await t.handlers['team-source']()).source.kind).toBe('sync');
@@ -161,18 +154,16 @@ describe('the index over a team source', () => {
     } finally { t.stop(); }
   });
 
-  it('saves through kb_default_source_set, and through the 0020 RPC on a database without 0036', async () => {
+  it('saves through kb_default_source_set only', async () => {
     const { t } = make('owner');
     try {
       const mark = calls.length;
       expect((await t.handlers['team-source-set']({ kind: 'sync' })).source.kind).toBe('sync');
       expect(rpcsSince(mark)).toEqual([['kb_default_source_set', { workspace_id: 'w1', source: { kind: 'sync', url: null, path: null } }]]);
-      db.hasRpc = false;
       const m2 = calls.length;
       const r = await t.handlers['team-source-set']({ kind: 'folder', path: FIXTURE });
-      expect(rpcsSince(m2).map(([n]) => n)).toEqual(['kb_default_source_set', 'workspace_team_source_set']);
+      expect(rpcsSince(m2).map(([n]) => n)).toEqual(['kb_default_source_set']);
       expect(r.source).toMatchObject({ kind: 'folder', path: FIXTURE, setAt: 'now' });
-      expect(db.column).toMatchObject({ kind: 'folder', path: FIXTURE });
     } finally { t.stop(); }
   });
 
