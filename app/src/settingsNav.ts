@@ -1,23 +1,24 @@
 import type { Role } from './quorum';
 
 // Settings has two navs in one sidebar: the core pages about the person's notes, and behind the Admin button the admin
-// pages: General, Notifications, AI settings, Guardrails and Connectors for the person, then under a Workspace heading
+// pages: General, Notifications, AI settings and Guardrails for the person, then under a Workspace heading. Connectors
+// sits in the main list
 // the team and workspace pages. Which nav
 // shows follows from the current page, so the one remembered page (useSession) also remembers the nav.
 export type NavMode = 'account' | 'admin';
-export type AccountPage = 'preferences' | 'memory' | 'calendar' | 'meetings' | 'voice';
-export type WorkspacePage = 'general' | 'connectors' | 'notifications' | 'developers' | 'guardrails' | 'organization' | 'teams' | 'billing' | 'knowledge' | 'members' | 'org-connectors' | 'org-voice' | 'org-guardrails';
+export type AccountPage = 'preferences' | 'memory' | 'calendar' | 'meetings' | 'connectors' | 'voice';
+export type WorkspacePage = 'general' | 'notifications' | 'developers' | 'guardrails' | 'organization' | 'teams' | 'billing' | 'knowledge' | 'members' | 'org-connectors' | 'org-voice' | 'org-guardrails';
 export type Page = AccountPage | WorkspacePage;
 
-export const ACCOUNT_PAGES: readonly AccountPage[] = ['preferences', 'memory', 'calendar', 'meetings', 'voice'];
-export const WORKSPACE_PAGES: readonly WorkspacePage[] = ['general', 'connectors', 'notifications', 'developers', 'guardrails', 'organization', 'teams', 'billing', 'knowledge', 'members', 'org-connectors', 'org-voice', 'org-guardrails'];
+export const ACCOUNT_PAGES: readonly AccountPage[] = ['preferences', 'memory', 'calendar', 'meetings', 'connectors', 'voice'];
+export const WORKSPACE_PAGES: readonly WorkspacePage[] = ['general', 'notifications', 'developers', 'guardrails', 'organization', 'teams', 'billing', 'knowledge', 'members', 'org-connectors', 'org-voice', 'org-guardrails'];
 // the admin pages every build lists for everyone, above the Workspace heading: General (sign-in and the workspace
-// basics), Connectors, Notifications, AI tools and Guardrails
-export const TOP_ADMIN_PAGES: readonly WorkspacePage[] = ['general', 'connectors', 'notifications', 'developers', 'guardrails'];
+// basics), Notifications, AI tools and Guardrails
+export const TOP_ADMIN_PAGES: readonly WorkspacePage[] = ['general', 'notifications', 'developers', 'guardrails'];
 // the pages that exist only once a team is enabled on the workspace (migration 0019)
 export const TEAM_PAGES: readonly WorkspacePage[] = ['knowledge', 'members', 'org-connectors', 'org-voice', 'org-guardrails'];
 
-// who sees the Admin button: everyone, since it holds each person's own AI settings, Guardrails and Connectors. A Cloud
+// who sees the Admin button: everyone, since it holds each person's own AI settings and Guardrails. A Cloud
 // member sees only those pages there; the workspace pages are for owners and admins (workspacePages). The platform
 // owner's tools live in the admin web app, not here
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
