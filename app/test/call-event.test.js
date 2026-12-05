@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { attendeeNames, eventForCall, noteTitle } from '../callEvent.js';
 
 const at = (h, m = 0) => Date.parse(`2026-12-04T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00Z`);
-const ev = (id, sh, eh, extra = {}) => ({ id, title: id, start: new Date(at(sh)).toISOString(), end: new Date(at(eh)).toISOString(), attendees: [{ name: 'Ada Lovelace', email: 'ada@x.com' }], ...extra });
+const ev = (id, sh, eh, extra = {}) => ({ id, title: id, start: new Date(at(sh)).toISOString(), end: new Date(at(eh)).toISOString(), attendees: [{ name: 'Ada Lovelace', email: 'ada@example.com' }], ...extra });
 
 describe('eventForCall', () => {
   it('picks the event the call ran in, preferring its platform', () => {
@@ -19,8 +19,8 @@ describe('eventForCall', () => {
 
 describe('attendeeNames', () => {
   it('adds invitees, skips the recorder and names the call app already showed', () => {
-    const e = { attendees: [{ name: 'Ada Lovelace' }, { name: '', email: 'grace.hopper@x.com' }, { name: 'Me', self: true }, { name: 'Linus Torvalds' }, { name: 'Eric S', email: 'eric@x.com' }] };
-    expect(attendeeNames(e, { known: ['Ada Lovelace', 'Linus'], isSelf: (a) => a.email === 'eric@x.com' })).toEqual(['grace hopper']);
+    const e = { attendees: [{ name: 'Ada Lovelace' }, { name: '', email: 'grace.hopper@example.com' }, { name: 'Me', self: true }, { name: 'Linus Torvalds' }, { name: 'Sam Rivera', email: 'sam@example.com' }] };
+    expect(attendeeNames(e, { known: ['Ada Lovelace', 'Linus'], isSelf: (a) => a.email === 'sam@example.com' })).toEqual(['grace hopper']);
   });
 });
 
