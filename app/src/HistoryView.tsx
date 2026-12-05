@@ -13,7 +13,7 @@ import { ConnectHint } from './ConnectHint';
 import { openConnectors } from './connectorsNav';
 import { useSession } from './session';
 import { dayLabel } from './upNextList';
-import { OPEN_EVENT, UpNext, takeEvent, useCalendarView } from './UpNext';
+import { EventMenu, OPEN_EVENT, UpNext, takeEvent, useCalendarView } from './UpNext';
 import { HOME_PAGE_EVENT, reportHomePage, takeHomePage } from './navHistory';
 import { AppLogo, CALENDAR_APP, RowDetails, peopleText } from './AppChip';
 import { DayOff } from './DayOff';
@@ -254,7 +254,7 @@ export function HistoryView({ brain, focusAsk, onAsk, onOpenChat, onFiltered, on
   const todayItems = [
     ...(todayGroup?.rows ?? []).map((r) => ({ at: r.date?.getTime() ?? 0, node: renderRow(r) })),
     // waiting calls are meetings, so the Notes filter leaves them out
-    ...(filter === 'notes' ? [] : waiting).map((c) => ({ at: Date.parse(c.start), node: <WaitingCall key={`wait-${c.id}`} call={c} onOpen={() => setEvent(c.event)} /> })),
+    ...(filter === 'notes' ? [] : waiting).map((c) => ({ at: Date.parse(c.start), node: <WaitingCall key={`wait-${c.id}`} call={c} onOpen={() => setEvent(c.event)} onChanged={() => window.quorum.calendarTodayCalls().then(setWaiting).catch(() => {})} /> })),
   ].sort((a, b) => b.at - a.at);
 
   return (
@@ -506,17 +506,21 @@ function KeywordFilter({ value, onChange }: { value: string; onChange: (k: strin
 
 // a call from today's calendar that ended with no note yet: its calendar, title, what Home is waiting on and its time.
 // It opens the call's meeting page, the same as an upcoming call; the note that lands for it takes its place in the list
-function WaitingCall({ call, onOpen }: { call: TodayCall; onOpen: () => void }) {
+function WaitingCall({ call, onOpen, onChanged }: { call: TodayCall; onOpen: () => void; onChanged: () => void }) {
   const at = new Date(call.start);
   const cal = call.event.calendar ? CALENDAR_APP[call.event.calendar] : null;
+  const [menu, setMenu] = useState(false);
   return (
     <div className="hist-item">
-      <div className={`hist-row hist-waiting ${call.state}`} role="button" tabIndex={0} onClick={onOpen} onKeyDown={(e) => { if (e.key === 'Enter') onOpen(); }}>
+      <div className={`hist-row hist-waiting ${call.state} ${menu ? 'menu-open' : ''}`} role="button" tabIndex={0} onClick={onOpen} onKeyDown={(e) => { if (e.key === 'Enter') onOpen(); }}>
         {cal ? <span className="avatar-sq app"><AppLogo {...cal} /></span> : <span className="avatar-sq app" aria-hidden="true"><IconHistory width={20} height={20} /></span>}
         <span className="hist-text"><strong>{call.title}</strong>
           <span className="hist-sub"><span className="hist-sub-text" data-tip={call.state === 'none' ? NONE_TIP : undefined}>{waitingLine(call)}</span></span>
         </span>
         <span className="hist-time">{at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(/\s?(AM|PM)/i, '')}<small>{at.getHours() < 12 ? 'AM' : 'PM'}</small></span>
+        <span className="hist-hover" onMouseDown={(ev) => ev.stopPropagation()}>
+          <EventMenu event={call.event} open={menu} onOpen={setMenu} onChanged={onChanged} />
+        </span>
       </div>
     </div>
   );
