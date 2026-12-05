@@ -575,8 +575,9 @@ button.set-user:focus-visible { outline: 2px solid var(--brand); outline-offset:
 .set-ok { margin: 8px 0 0; color: var(--go); font-size: 14px; }
 .voice-cost { font-size: 14px; white-space: nowrap; }
 em.stub { font-style: normal; font-size: 12px; font-weight: 500; padding: 1px 9px; border-radius: 999px; border: 1px solid var(--line-2); color: var(--muted); }
-.set-quit { margin-top: auto; display: flex; align-items: center; gap: 10px; padding: 10px 12px; color: var(--danger); font-size: 16px; border-radius: 10px; }
-.set-quit:hover { background: var(--danger-bg); }
+.set-quit { margin-top: auto; display: flex; align-items: center; gap: 10px; padding: 10px 12px; color: #c9c9ce; font-size: 16px; border-radius: 10px; }
+.set-quit svg { color: var(--muted); }
+.set-quit:hover { background: rgba(255, 255, 255, 0.04); color: var(--text); }
 .set-main { flex: 1; overflow-y: auto; -webkit-app-region: no-drag; }
 .set-col { margin: 0 auto; padding: 36px 40px 60px; }
 .set-col h1 { font: 400 40px/1.1 "New York", ui-serif, Georgia, serif; margin: 0 0 28px; }

@@ -107,7 +107,7 @@ export function NoteMeta({ meta, onSetDate, children }: { meta: NoteMetaInfo; on
       {meta.source && meta.source !== 'quorum' && meta.source !== 'quorum-dev' && <AppIcon {...sourceApp(meta.source)} onOpen={meta.sourceUrl ? () => window.quorum.openExternal(meta.sourceUrl!) : null} />}
       {meta.calendar && CALENDAR_APP[meta.calendar] && ev && <AppIcon {...CALENDAR_APP[meta.calendar]}
         onOpen={ev.item || ev.link ? () => window.quorum.calendarOpen({ ...ev, id: ev.id ?? '', title: meta.title ?? '', end: ev.start } as CalendarEvent) : null} />}
-      {meta.platform && <AppIcon id={PLATFORM_APP[meta.platform].id} name={PLATFORM_APP[meta.platform].name} onOpen={meta.meetingUrl ? () => window.quorum.openExternal(meta.meetingUrl!) : null} />}
+      {meta.platform && PLATFORM_APP[meta.platform] && <AppIcon id={PLATFORM_APP[meta.platform].id} name={PLATFORM_APP[meta.platform].name} onOpen={meta.meetingUrl ? () => window.quorum.openExternal(meta.meetingUrl!) : null} />}
       <PeoplePill people={meta.people ?? []} />
       {children}
     </div>
