@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { GuardrailRule, GuardrailsState } from './quorum';
-import { Modal, ModalActions, Row, Toggle, useMenu } from './controls';
+import { Modal, ModalActions, Row, Toggle, useMenu, SettingsSkeleton } from './controls';
 import { useFlag } from './flags';
 import { IconCheck, IconClose, IconFolder, IconLock, IconMore, IconPlus, IconSearch, IconShield, IconTrash } from './icons';
 
@@ -29,7 +29,7 @@ export function GuardrailsPage() {
   // opening the page scans the Agent OS again, so a rule added to CLAUDE.md or a newly tagged folder shows up here
   const refresh = (fresh = false) => window.quorum.guardrailsGet(fresh ? { fresh: true } : undefined).then((s) => { if (s) setSt(s); }).catch(() => {});
   useEffect(() => { refresh(true); }, []);
-  if (!st) return null;
+  if (!st) return <SettingsSkeleton rows={4} />;
   const act = async (fn: () => Promise<{ ok?: boolean; error?: string } | null>) => { setError(''); const r = await fn(); if (r?.error) setError(r.error); await refresh(); };
   const builtIns = st.rules.filter((r) => r.source === 'built-in');
   const fromOs = st.rules.filter((r) => r.source === 'agent-os');
@@ -44,7 +44,7 @@ export function GuardrailsPage() {
     return (
       <Row key={r.id} icon={<Icon width={18} height={18} className={r.enabled ? 'ok' : undefined} />}
         title={<>{r.label}{r.source === 'workspace' && <em className="stub">Organization or team</em>}{r.source === 'agent-os' && r.origin && <em className="stub">{ORIGIN[r.origin] ?? r.origin}</em>}{r.stale && <em className="stub warn">No longer found in your Agent OS</em>}{r.mixed && <em className="stub warn">Read it first</em>}</>}
-        desc={<>{r.what ?? `${KIND_LABEL[r.kind]} · ${valueOf(r)}`}{r.stale && ' Still on until you leave it out.'}{r.reach && <span className="guard-reach">{r.reach}</span>}</>}>
+        desc={<><span className="guard-what">{r.what ?? `${KIND_LABEL[r.kind]} · ${valueOf(r)}`}{r.stale && ' Still on until you leave it out.'}</span>{r.reach && <span className="guard-reach">{r.reach}</span>}</>}>
         {r.source === 'agent-os' && r.decision === null ? (
           <span className="mem-actions">
             <span className="new-badge">New</span>
@@ -60,8 +60,8 @@ export function GuardrailsPage() {
   return (
     <>
       {custom
-        ? <p className="set-lede">What Quorum's agent may read from your Agent OS and say about it. Every rule only ever denies, so the rules below add up. Individual rules are yours and work in both editions; organization or team rules come from your workspace admins. {st.summary.on} on{st.summary.toReview ? `, ${st.summary.toReview} to review` : ''}.</p>
-        : <p className="set-lede">What Quorum's agent may never read from your Agent OS or say about it. These rules are built in and work in both editions. {builtIns.filter((r) => r.enabled).length} on.</p>}
+        ? <p className="set-lede">What Quorum's agent may read from your Agent OS and say about it. Every rule only ever denies, so the rules below add up. Individual rules are yours and work in both editions; organization or team rules come from your workspace admins.{st.summary.toReview ? ` ${st.summary.toReview} to review.` : ''}</p>
+        : <p className="set-lede">What Quorum's agent may never read from your Agent OS or say about it. These rules are built in and work in both editions.</p>}
       {error && <p className="set-error">{error}</p>}
 
       {custom && <h3>Built in</h3>}
@@ -118,7 +118,7 @@ export function GuardrailsPage() {
         <div className="set-card guard-denials">
           {st.denials.map((d) => <div key={d.id} className="guard-denial"><span className="guard-when">{new Date(d.t).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span><span className="guard-path">{(d.path || '').replace(/^\/Users\/[^/]+/, '~')}</span><span className="guard-why">{d.guardLabel}: {d.reason.replace(/^Quorum read guard: /, '')}{d.surface === 'keeper' ? ' The memory keeper left this note out.' : ''}</span></div>)}
         </div>
-      ) : <div className="set-card set-zero small"><p>Nothing denied yet. Every read the guards refuse shows up here, newest first.</p></div>}
+      ) : <div className="set-card set-zero small"><p className="one-line">Nothing denied yet. Refused reads show here, newest first.</p></div>}
 
       {adding && <AddRule onClose={() => setAdding(false)} onAdd={async (r) => { const out = await window.quorum.guardrailsAdd(r); if (out?.error) return out.error; setAdding(false); await refresh(); return null; }} />}
     </>

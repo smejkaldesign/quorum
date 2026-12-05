@@ -20,6 +20,10 @@ export const DEFAULTS = Object.freeze({
   'personal-api': false,
   'meeting-prep': false,
   'meeting-prep-anyway': true,
+  // the Advanced settings under Memory, Maintenance: hidden until they are ready
+  'memory-advanced': false,
+  // settings rows for features that are planned and not built yet
+  'soon-features': false,
 });
 // the parent each flag needs, as 0021 seeds it; the relay's answer adds or replaces entries. A flag whose parent is
 // off reads as off, whatever its own switch says

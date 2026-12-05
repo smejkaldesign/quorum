@@ -92,7 +92,7 @@ const countNotes = (dir) => { try { return readdirSync(dir).filter((f) => f.ends
 
 // one run; the result counts notes in the source folder before and after, since that is what actually landed
 // cwd: a server the runner knows only inside one project (Claude Code project scope) is reachable only from that folder
-export async function runImport({ runnerId, server, source, since, quorum, dir, cwd = null, model = null, transcripts = false, calls = [], spawnImpl = spawn, env = process.env, timeoutMs = TIMEOUT_MS, onLine = () => {} }) {
+export async function runImport({ runnerId, server, source, since, quorum, dir, cwd = null, model = null, transcripts = false, calls = [], spawnImpl = spawn, env = process.env, timeoutMs = TIMEOUT_MS, onLine = () => {}, signal = null }) {
   const cmd = runnerCommand(runnerId, { server, prompt: importPrompt({ source, server, since, transcripts, calls }), quorum, model });
   const before = countNotes(dir);
   const { code, out, err } = await new Promise((resolve, reject) => {
@@ -104,7 +104,10 @@ export async function runImport({ runnerId, server, source, since, quorum, dir, 
     proc.stdout.on('data', (d) => { out += d; for (const l of String(d).split('\n')) if (l.trim()) onLine(l); });
     proc.stderr.on('data', (d) => { err += d; });
     proc.on('error', (e) => { clearTimeout(timer); reject(e.code === 'ENOENT' ? new Error(`${cmd.bin} is not on PATH.`) : e); });
-    proc.on('close', (code) => { clearTimeout(timer); resolve({ code, out, err }); });
+    proc.on('close', (code) => { clearTimeout(timer); if (signal?.aborted) reject(new Error('Cancelled.')); else resolve({ code, out, err }); });
+    signal?.addEventListener('abort', () => { proc.kill(); }, { once: true });
+    // a Cancel that came before the process started
+    if (signal?.aborted) proc.kill();
     proc.stdin.on?.('error', () => {});
     if (cmd.stdin !== null) proc.stdin.end(cmd.stdin); else proc.stdin.end();
   });

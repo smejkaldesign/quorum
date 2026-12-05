@@ -39,7 +39,7 @@ const ROLE_DESC: Record<ConnectorRole, string> = {
 
 // the add flow: the catalog in three groups, each provider once; Apple needs no adding and is always present
 const GROUPS: { label: string; ids: ConnectorId[] }[] = [
-  { label: 'AI tools on this Mac', ids: ['claude-code', 'codex', 'antigravity'] },
+  { label: 'Agents on this Mac', ids: ['claude-code', 'codex', 'antigravity'] },
   { label: 'Language models', ids: ['anthropic', 'openai', 'google', 'ollama', 'openai_compatible'] },
   { label: 'Speech to text', ids: ['assemblyai', 'deepgram'] },
   { label: 'Voice', ids: ['elevenlabs'] },
@@ -60,6 +60,8 @@ const ADD_NOTE: Partial<Record<ConnectorId, string>> = {
 // connected: a key saved, Claude Code signed in, Ollama running, and Apple always, on this Mac
 const claudeReady = (st: ModelSourceStatus | null) => !!st?.claude?.installed && !!st?.claude?.loggedIn;
 const isRunner = (id: ConnectorId): id is 'codex' | 'antigravity' => id === 'codex' || id === 'antigravity';
+// agents Quorum finds on this Mac by themselves; they list only once added (main.js AGENT_IDS)
+const AGENTS: ConnectorId[] = ['claude-code', 'codex', 'antigravity', 'ollama'];
 export const isConnected = (st: ModelSourceStatus, id: ConnectorId) => id === 'apple' ? true : id === 'claude-code' ? claudeReady(st) : id === 'ollama' ? st.ollama.reachable : isRunner(id) ? !!st.runners?.[id]?.installed : !!st.keys[id];
 export const connectedIds = (st: ModelSourceStatus): ConnectorId[] => CATALOG.filter((p) => isConnected(st, p.id)).map((p) => p.id);
 const effectiveOf = (st: ModelSourceStatus | null, role: ConnectorRole): ConnectorId | '' => st?.providers[role] ?? (role === 'speech' ? 'apple' : '');
@@ -90,7 +92,13 @@ export function PersonalConnectors({ top, below, mcp, settingsRows }: { top?: Re
     return () => { live = false; };
   }, []);
   const engine = settings?.transcription?.engine === 'managed' ? 'managed' : 'local';
-  const rows = st ? connectedIds(st) : [];
+  // an agent found on this Mac lists once it is added (here, from Connectors or onboarding) or runs a step; providers
+  // added with a key list as soon as they are connected
+  const added = new Set(settings?.agentsAdded ?? []);
+  const inUse = (id: ConnectorId) => ROLES.some((r) => effectiveOf(st, r.id) === id);
+  const rows = st ? connectedIds(st).filter((id) => !AGENTS.includes(id) || added.has(id) || inUse(id)) : [];
+  const addAgent = async (id: ConnectorId) => { if (AGENTS.includes(id) && !added.has(id)) await window.quorum.setSettings({ agentsAdded: [...added, id] }); };
+  const dropAgent = async (id: ConnectorId) => { await window.quorum.setSettings({ agentsAdded: [...added].filter((x) => x !== id) }); refresh(); };
   // the zero state: nothing beyond Apple can run a model step
   const zero = !!st && !rows.some((id) => MODEL_ROLES.some((r) => canServe(id, r)));
   const effective = (role: ConnectorRole) => effectiveOf(st, role);
@@ -116,17 +124,17 @@ export function PersonalConnectors({ top, below, mcp, settingsRows }: { top?: Re
   return (
     <>
       <div className="set-head">
-        <h3>Connected AI tools</h3>
+        <h3>Connected agents</h3>
         {st && <span className="set-head-actions"><button className="pill small-pill with-icon" onClick={() => setSheet({ kind: 'add', id: null })}><IconPlus width={15} height={15} />Add</button></span>}
       </div>
-      <p className="mcp-lede">The AI tools Quorum works with on this Mac. Claude Code and Codex can also read your notes and meetings through the quorum MCP.</p>
+      <p className="mcp-lede">The agents Quorum works with on this Mac. Add one to list it here; Claude Code and Codex can also read your notes and meetings through the quorum MCP.</p>
       <div className="set-card">
         {top}
         {st && rows.filter((id) => id !== 'apple').map((id) => (
           <ProviderRow key={id} p={BY_ID[id]} st={st} settings={settings} defaults={defaults(id)} note={note?.id === id ? note : null} mcp={mcp?.[id]}
-            onDefault={() => setSheet({ kind: 'default', id })} onTest={() => test(id)} onEdit={() => { setNote(null); setSheet({ kind: 'add', id }); }} onRemove={() => remove(id)} />
+            onDefault={() => setSheet({ kind: 'default', id })} onTest={() => test(id)} onEdit={() => { setNote(null); setSheet({ kind: 'add', id }); }} onRemove={() => (AGENTS.includes(id) ? dropAgent(id) : remove(id))} removable={AGENTS.includes(id) && !inUse(id)} />
         ))}
-        {st && (['claude-code', 'codex'] as ConnectorId[]).filter((id) => !rows.includes(id) && (mcp?.[id]?.installed || mcp?.[id]?.registered)).map((id) => (
+        {st && (['claude-code', 'codex'] as ConnectorId[]).filter((id) => !rows.includes(id) && added.has(id) && (mcp?.[id]?.installed || mcp?.[id]?.registered)).map((id) => (
           <McpOnlyRow key={id} p={BY_ID[id]} mcp={mcp![id]!} />
         ))}
         {zero && <Row icon={<IconGrid width={18} height={18} />} title="No AI provider yet" desc="Quorum has no key of its own. Add the AI you already use." />}
@@ -149,7 +157,7 @@ export function PersonalConnectors({ top, below, mcp, settingsRows }: { top?: Re
       {!zero && (engine === 'managed' ? <p className="set-note">Calls stream to Quorum's speech engine and the running summary and final notes run on Quorum's models. Each seat includes {INCLUDED_HOURS} hours a month.</p>
         : speech !== 'apple' ? <p className="set-note">Calls stream to {(speech && BY_ID[speech]?.name) || speech} on your own key, with your vocabulary as key terms. If it refuses or drops, the call continues on this Mac.</p>
         : <p className="set-note">Apple transcribes on this Mac. A connected AssemblyAI or Deepgram key can take this step; ElevenLabs, OpenAI and Google speech arrive with their adapters.</p>)}
-      {sheet?.kind === 'add' && <ProviderSheet id={sheet.id} st={st} settings={settings} onPick={(id) => setSheet({ kind: 'add', id })} onRefresh={refresh} onDone={(changed) => { setSheet(null); if (changed) refresh(); }} />}
+      {sheet?.kind === 'add' && <ProviderSheet id={sheet.id} st={st} settings={settings} onPick={(id) => setSheet({ kind: 'add', id })} onRefresh={refresh} onDone={async (changed) => { const id = sheet.id; setSheet(null); if (changed && id) await addAgent(id); if (changed) refresh(); }} />}
       {sheet?.kind === 'default' && <DefaultSheet p={BY_ID[sheet.id]} st={st} onDone={(changed) => { setSheet(null); if (changed) refresh(); }} />}
     </>
   );
@@ -160,9 +168,9 @@ const host = (url?: string) => { try { return url ? new URL(url).host : ''; } ca
 
 // one connected provider: mark, name, the Default pill, and the grey subtext (the model it runs, where the credential
 // is); ••• menu with Set as default, Test, Edit, Docs, Remove. Apple, Claude Code and Ollama have nothing to remove
-function ProviderRow({ p, st, settings, defaults, note, mcp, onDefault, onTest, onEdit, onRemove }: {
+function ProviderRow({ p, st, settings, defaults, note, mcp, onDefault, onTest, onEdit, onRemove, removable = false }: {
   p: ConnectorManifest; st: ModelSourceStatus; settings: Settings | null; defaults: ConnectorRole[]; note: { ok: boolean; text: string } | null; mcp?: McpLink;
-  onDefault: () => void; onTest: () => void; onEdit: () => void; onRemove: () => void;
+  onDefault: () => void; onTest: () => void; onEdit: () => void; onRemove: () => void; removable?: boolean;
 }) {
   const [more, setMore] = useMenu();
   const c = st.claude;
@@ -191,7 +199,7 @@ function ProviderRow({ p, st, settings, defaults, note, mcp, onDefault, onTest, 
               {p.id === 'claude-code' && <button role="menuitem" onClick={() => { setMore(false); window.quorum.claudeLogin(); }}><IconPerson width={15} height={15} /> Switch account</button>}
               {mcp?.registered && <button role="menuitem" disabled={mcp.busy} onClick={() => { setMore(false); mcp.remove(); }}><IconClose width={15} height={15} /> Disconnect MCP</button>}
               <button role="menuitem" onClick={() => { setMore(false); window.quorum.openExternal(p.docs); }}><IconExternal width={15} height={15} /> Docs</button>
-              {needsKey(p.id) && <><div className="menu-sep" /><button role="menuitem" className="danger" onClick={() => { setMore(false); onRemove(); }}><IconTrash width={15} height={15} /> Remove</button></>}
+              {(needsKey(p.id) || removable) && <><div className="menu-sep" /><button role="menuitem" className="danger" onClick={() => { setMore(false); onRemove(); }}><IconTrash width={15} height={15} /> Remove</button></>}
             </div>
           )}
         </span>
@@ -234,7 +242,7 @@ function RunnerSheet({ p, existing, onRefresh, onDone }: { p: ConnectorManifest;
   const [busy, setBusy] = useState(false);
   return (
     <Scrim title={`Add ${p.name}`} onClose={() => onDone(checked)}>
-      <p>{existing ? `${p.name} is installed on this Mac and listed under Connected AI tools.` : `${p.name} runs on your own sign-in. Install it on this Mac from its docs and sign in, then check again.`}</p>
+      <p>{existing ? `${p.name} is installed on this Mac. Done adds it to your connected agents.` : `${p.name} runs on your own sign-in. Install it on this Mac from its docs and sign in, then check again.`}</p>
       {checked && !existing && <p className="set-error" role="status">{p.name} is not on this Mac yet.</p>}
       <ModalActions>
         <button className="pill" onClick={() => window.quorum.openExternal(p.docs)}>Docs</button>

@@ -1,3 +1,4 @@
+import { useCatchupControl } from './Catchup';
 import { ConfirmModal } from './ConfirmModal';
 import { ErrorBoundary } from './ErrorBoundary';
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
@@ -6,47 +7,43 @@ import { SetupForm, answersFrom, draftFrom, draftIsEmpty, emptyDraft, type Setup
 import { brainPlace } from './brainPlace';
 import type { AccountState, BetaState, Brain, CalendarSettings, DecisionProvider, DecisionsStatus, KeeperStatus, OptOut, Profile, ScreenContextStatus, Settings, TeamVault, Transcription, UpdateState, Voice, Workspace } from './quorum';
 import { PersonalConnectors } from './Connectors';
-import { ConnectorsPage, connectorDetailName } from './ConnectorsPage';
+import { AgentImportRows, ConnectorsPage, connectorDetailName } from './ConnectorsPage';
 import { GuardrailsPage } from './Guardrails';
 import { CONNECTORS, CONNECTOR_BY_ID } from '../connectors/library';
-import { ConnectHint } from './ConnectHint';
+import { ConnectHint, useLibraryIcons } from './ConnectHint';
 import { connectorsScroll, openConnectors, type ConnectorsTarget } from './connectorsNav';
 import { BY_ID } from '../connectors/catalog';
 import { useSession } from './session';
-import { EmptyState, Modal, ModalActions, Row, Toggle, useMenu } from './controls';
+import { EmptyState, Modal, ModalActions, Row, SettingsSkeleton, Toggle, useMenu } from './controls';
 import { AccountArea, BillingArea, DeleteAccountArea, DeleteOrgArea, EDITION, KnowledgeBasesArea, KnowledgeQueueArea, MembersArea, TeamsArea, WorkspaceConnectorsArea, WorkspaceGuardrailsArea, WorkspaceVoiceArea, useHostedAccounts } from './edition';
-import { TOP_ADMIN_PAGES, canAdmin, flagHiddenPages, modeOf, resolvePage, voiceMode, workspacePages, type Page } from './settingsNav';
+import { TOP_ADMIN_PAGES, canAdmin, flagHiddenPages, resolvePage, voiceMode, workspacePages, type Page } from './settingsNav';
 import { AgentRows, ConnectionCheckButton, ConnectionCheckList, mcpLink, useAgents, useConnectionCheck } from './AgentLinks';
 import { MeetingSourcesRows } from './MeetingSources';
 import { useFlag, useNotetaker } from './flags';
 import { MemoryUpdatesCard } from './MemoryUpdates';
-import { MeetingPrepCard } from './MeetingPrepSettings';
-import { MemorySetupCard } from './MemorySetup';
+import { MeetingPrepRows } from './MeetingPrepSettings';
 import { MemoryRulesCard } from './MemoryRules';
-import { MemoryTopicsCard } from './MemoryTopics';
 import { LocalModelsCard } from './LocalModels';
 import {
   IconBell, IconBrain, IconBuilding, IconCalendar, IconChat, IconFolder, IconGrid, IconKeyboard, IconLock,
   IconChevron, IconCode, IconExternal, IconGlobe, ProviderMark, IconMic, IconMore, IconNotes, IconPeople, IconPerson, IconPlus, IconPower, IconReset, IconSliders, IconStack, IconCheck, IconCopy, IconShield, IconSearch, IconClose, Wave,
-  IconInfo, IconQuorum, IconUpload, IconScale,
+  IconInfo, IconQuorum, IconUpload, IconScale, IconListCheck,
 } from './icons';
 
 type Nav = { id: Page; label: string; icon: (p: { width?: number; height?: number }) => ReactNode; soon?: boolean };
 
 const ACCOUNT: Nav[] = [
-  { id: 'preferences', label: 'Preferences', icon: IconSliders },
   { id: 'memory', label: 'Memory', icon: IconBrain },
-  { id: 'calendar', label: 'Calendar', icon: IconCalendar },
   { id: 'meetings', label: 'Meetings', icon: IconMic },
+  { id: 'connectors', label: 'Connectors', icon: IconGrid },
   { id: 'voice', label: 'Voice typing', icon: IconKeyboard },
 ];
 // the pages behind the Admin button; settingsNav.workspacePages decides which of them a build lists. The first two are
 // about the person; the rest sit under the Workspace heading
 const WORKSPACE: Nav[] = [
-  { id: 'general', label: 'General', icon: IconGlobe },
-  { id: 'connectors', label: 'Connectors', icon: IconGrid },
+  { id: 'general', label: 'Account', icon: IconPerson },
   { id: 'notifications', label: 'Notifications', icon: IconBell },
-  { id: 'developers', label: 'AI tools', icon: IconCode },
+  { id: 'developers', label: 'Agents', icon: IconCode },
   { id: 'guardrails', label: 'Guardrails', icon: IconShield },
   { id: 'organization', label: 'Organization', icon: IconBuilding },
   { id: 'teams', label: 'Teams', icon: IconPeople },
@@ -65,7 +62,7 @@ export function SettingsView({ open, brain, settings, onSettings, onConnect, onD
   open?: ({ page: Page; n: number } & ConnectorsTarget) | null; brain: Brain | null; settings: Settings; onSettings: (s: Settings) => void; onConnect: () => void; onDisconnect: () => void; onBrain?: (b: Brain) => void; onBack: () => void;
 }) {
   const nt = useNotetaker();
-  const [saved, setPage] = useSession<Page>('settingsPage', 'preferences');
+  const [saved, setPage] = useSession<Page>('settingsPage', 'general');
   // an open connector detail page; cleared when the page changes
   const [connectorDetail, setConnectorDetail] = useState<string | null>(null);
   // a page change clears the detail, so a connector named along with a page change waits until the page has changed
@@ -101,7 +98,6 @@ export function SettingsView({ open, brain, settings, onSettings, onConnect, onD
   const customGuardrails = useFlag('guardrails-custom');
   const hidden = flagHiddenPages(voice, guardrailsOn, customGuardrails);
   const page = resolvePage(saved, admin, listed, hidden);
-  const mode = modeOf(page);
   const quorumEmail = account?.signedIn ? account.email : null;
   const email = quorumEmail || user?.email || '';
   // in the hosted edition the identity is the Quorum account; until there is one the row holds only the photo, and the
@@ -148,25 +144,17 @@ export function SettingsView({ open, brain, settings, onSettings, onConnect, onD
   return (
     <div className="settings-shell">
       <aside className="set-side">
-        <div className="set-user">
+        {/* the profile opens Account, the page Settings opens on */}
+        <button className={`set-user${page === 'general' ? ' on' : ''}`} aria-current={page === 'general' ? 'page' : undefined} onClick={() => go('general')}>
           <span className="set-avatar">{user?.photo ? <img src={user.photo} alt="" /> : (user?.name ?? 'H')[0]}</span>
           <strong>{user?.name ?? ' '}</strong>
           <span>{email || 'Not signed in to Claude'}</span>
-        </div>
+        </button>
         <nav className="set-navs">
-          {mode === 'account' ? (
-            <>
-              {accountNav.map(navItem)}
-              {admin && <button className="set-nav admin" onClick={() => go('general')}><IconBuilding width={18} height={18} /><span>Admin</span></button>}
-            </>
-          ) : (
-            <>
-              <button className="set-menu-back" onClick={() => go('preferences')}><IconChevron width={16} height={16} />Menu</button>
-              {topNav.map(navItem)}
-              {workspaceNav.length > 0 && <h4>Workspace</h4>}
-              {workspaceNav.map(navItem)}
-            </>
-          )}
+          {accountNav.map(navItem)}
+          {topNav.filter((n) => n.id !== 'general').map(navItem)}
+          {workspaceNav.length > 0 && <h4>Workspace</h4>}
+          {workspaceNav.map(navItem)}
         </nav>
         <button className="set-quit" onClick={() => window.quorum.quit()}><IconPower width={18} height={18} /> Quit Quorum</button>
       </aside>
@@ -182,30 +170,28 @@ export function SettingsView({ open, brain, settings, onSettings, onConnect, onD
                 {connLib && !connectorDetail && <span className="crumb-actions" id="conn-title-actions" />}
               </h1>
             : <h1 className={`set-title${page === 'connectors' ? ' crumbs' : ''}`}>{current.label}{current.soon && <Soon />}{page === 'connectors' && <span className="crumb-actions" id="conn-title-actions" />}</h1>}
-          {page === 'preferences' && <p className="set-lede">Quorum works best knowing a little about you. Quorum uses this when it writes your meeting notes and answers questions.</p>}
           {page === 'knowledge' && <p className="set-lede">Company knowledge for your whole workspace, chosen by admins.</p>}
-          {page === 'general' && <p className="set-lede">{(listed as string[]).includes('organization') ? 'Your Quorum account.' : 'Your Quorum account, and the company context Quorum gives every meeting summary and answer.'}</p>}
+          {page === 'general' && <p className="set-lede">Quorum works best knowing a little about you. Quorum uses this when it writes your meeting notes and answers questions.</p>}
           {page === 'organization' && <p className="set-lede">Your company, the words that stop and start Quorum in a call, and the people Quorum never records. Quorum uses this for everyone in the workspace.</p>}
           {page === 'teams' && <p className="set-lede">A workspace starts as yours alone. Turn on a team to invite members and build knowledge together.</p>}
           {page === 'billing' && <p className="set-lede">Your plan, the card it charges, and this month's usage against the hours it includes.</p>}
           {page === 'connectors' && !connectorDetail && !connLib && <p className="set-lede">The apps and MCP servers Quorum is connected to, by area.</p>}
-          {page === 'developers' && <p className="set-lede">The AI tools Quorum works with, and how it uses them.</p>}
-          {page === 'preferences' ? (
-            <ProfilePage settings={settings} email={showEmail ? email : ''} emailLabel={emailLabel} name={user?.name ?? ''} onSettings={onSettings}>
+          {page === 'developers' && <p className="set-lede">The agents Quorum works with, and how it uses them.</p>}
+          {page === 'general' ? (
+            <ProfilePage settings={settings} email={showEmail ? email : ''} emailLabel={emailLabel} name={user?.name ?? ''} onSettings={onSettings} info={<AboutLines />}>
+              {(nt.liveAssist || (nt.screenContext && voice !== 'dictionary')) && <>
               <h3>General</h3>
               <div className="set-card">
                 {nt.liveAssist && <Row icon={<IconChat width={18} height={18} />} title="Suggest answers from my notes" desc="Offers your notes when someone asks you a question">
                   <Toggle on={settings.suggestions !== false} onChange={(v) => set({ suggestions: v })} />
                 </Row>}
                 {nt.screenContext && voice !== 'dictionary' && <ScreenContextRow />}
-                <Row icon={<IconLock width={18} height={18} />} title="Data" desc="Transcribed on this Mac, answered by Claude Enterprise" />
               </div>
-              <AboutCard />
+              </>}
+              <WorkspacePage settings={settings} onSettings={onSettings} onGo={go} billing={(listed as string[]).includes('billing')} organization={(listed as string[]).includes('organization')} />
             </ProfilePage>
           ) : page === 'knowledge' ? (
             <KnowledgePage />
-          ) : page === 'general' ? (
-            <WorkspacePage settings={settings} onSettings={onSettings} onGo={go} billing={(listed as string[]).includes('billing')} organization={(listed as string[]).includes('organization')} />
           ) : page === 'organization' ? (
             <OrganizationPage settings={settings} onSettings={onSettings} />
           ) : page === 'teams' ? (
@@ -214,19 +200,17 @@ export function SettingsView({ open, brain, settings, onSettings, onConnect, onD
             <BillingArea />
           ) : page === 'memory' ? (
             <>
-              <SecondBrain part="folder" brain={brain} onConnect={onConnect} onDisconnect={onDisconnect} onBrain={onBrain} onViewConnector={goConnector} />
-              {brain && <MemorySetupCard />}
-              {brain && <MemoryTopicsCard settings={settings} onSettings={onSettings} />}
-              {brain && <MemoryUpdatesCard settings={settings} onSettings={onSettings} advanced={<><MemoryRulesCard /><LocalModelsCard /></>} />}
+              <SecondBrain part="folder" brain={brain} onConnect={onConnect} onDisconnect={onDisconnect} onBrain={onBrain} onViewConnector={goConnector} health={<HealthRow drafts={settings.memoryDrafts === true} />} />
+              {brain && <MemoryUpdatesCard settings={settings} onSettings={onSettings} advanced={<><MemoryRulesCard /><LocalModelsCard /></>}
+                extra={<KeeperRows brain={brain} />} />}
             </>
           ) : page === 'members' ? <MembersArea />
             : page === 'org-connectors' ? <WorkspaceConnectorsArea local={<OrgConnectorsLocal onGo={go} />} />
             : page === 'org-voice' ? <WorkspaceVoiceArea local={<OrgVoiceLocal onGo={go} />} />
             : page === 'org-guardrails' ? <WorkspaceGuardrailsArea local={<p className="set-lede">Workspace guardrails come with Quorum Cloud: rules an admin sets once that every member's Quorum applies and cannot turn off. Your own rules live under Settings, Guardrails.</p>} />
             : page === 'guardrails' ? <GuardrailsPage />
-            : page === 'calendar' ? <CalendarPage onConnector={goConnector} />
             : page === 'meetings' ? <MeetingsPage settings={settings} onSettings={onSettings} onConnector={goConnector} teamMeetings={EDITION === 'cloud' && account?.workspace?.teamEnabled === true}
-                folders={<><SecondBrain part="meetings" brain={brain} onConnect={onConnect} onDisconnect={onDisconnect} onBrain={onBrain} onViewConnector={goConnector} />{brain && <KeeperCard brain={brain} />}</>} />
+                folders={(extra) => <SecondBrain part="meetings" brain={brain} onConnect={onConnect} onDisconnect={onDisconnect} onBrain={onBrain} onViewConnector={goConnector} extra={<>{extra}{brain && <KeeperRows brain={brain} />}</>} />} />
             : page === 'developers' ? <DevelopersPage settings={settings} onSettings={onSettings} />
             : page === 'notifications' ? <NotificationsPage settings={settings} set={set} />
             : page === 'connectors' ? <ConnectorsPage detail={connectorDetail} onDetail={setConnectorDetail} library={connLib} onLibrary={setConnLib} brain={brain} onFolder={onConnect} onNotes={() => go('memory')} focus={connectorsFocus} />
@@ -259,7 +243,7 @@ function OrgVoiceLocal({ onGo }: { onGo: (p: Page) => void }) {
 }
 
 // the Agent OS, where Quorum saves notes, and meeting notes from other apps; Add takes a folder by hand when there's no connector for that app
-function SecondBrain({ part, brain, onConnect, onDisconnect, onBrain, onViewConnector }: { part: 'folder' | 'meetings'; brain: Brain | null; onConnect: () => void; onDisconnect: () => void; onBrain?: (b: Brain) => void; onViewConnector: (id: string) => void }) {
+function SecondBrain({ part, brain, onConnect, onDisconnect, onBrain, onViewConnector, extra, health }: { extra?: ReactNode; health?: ReactNode; part: 'folder' | 'meetings'; brain: Brain | null; onConnect: () => void; onDisconnect: () => void; onBrain?: (b: Brain) => void; onViewConnector: (id: string) => void }) {
   // the setup interview again, on a folder Quorum built: prefilled with the saved answers
   const [setup, setSetup] = useState<SetupDraft | null>(null);
   const [applying, setApplying] = useState(false);
@@ -312,7 +296,7 @@ function SecondBrain({ part, brain, onConnect, onDisconnect, onBrain, onViewConn
   if (part === 'meetings') return (
     <>
       <div className="set-head">
-        <h3>Meeting notes folders</h3>
+        <h3>Meeting notes</h3>
         <span className="set-head-actions menu-wrap" onClick={(e) => e.stopPropagation()}>
           <button className="pill small-pill with-icon" aria-haspopup="menu" aria-expanded={adding} onClick={() => setAdding((o) => !o)}><IconPlus width={15} height={15} />Add</button>
           {adding && (
@@ -342,6 +326,7 @@ function SecondBrain({ part, brain, onConnect, onDisconnect, onBrain, onViewConn
             <button className="pill small-pill" onClick={() => openConnectors({ library: 'meeting-notes' })}>Browse connectors</button>
           </ConnectHint>
         )}
+        {extra}
       </div>
     </>
   );
@@ -366,6 +351,7 @@ function SecondBrain({ part, brain, onConnect, onDisconnect, onBrain, onViewConn
               </span>
             )}
         </Row>
+        {brain && health}
       </div>
       {brain?.made === 'quorum' && <AgentOsCard brain={brain} onSetup={openSetup} />}
       {applied && <p className="setup-note" role="status">{applied}</p>}
@@ -486,14 +472,14 @@ function Field({ value, placeholder, onSave }: { value: string; placeholder?: st
   );
 }
 
-function ProfilePage({ settings, email, emailLabel, name, onSettings, children }: { settings: Settings; email: string; emailLabel: string; name: string; onSettings: (s: Settings) => void; children?: ReactNode }) {
+function ProfilePage({ settings, email, emailLabel, name, onSettings, children, info }: { settings: Settings; email: string; emailLabel: string; name: string; onSettings: (s: Settings) => void; children?: ReactNode; info?: ReactNode }) {
   const p = settings.profile ?? {};
   const save = async (patch: Partial<Profile>) => onSettings(await window.quorum.setSettings({ profile: patch }));
   // one name for both uses: the profile shown in Settings and settings.userName, which names the recorder in every note
   const saveName = async (v: string) => onSettings(await window.quorum.setSettings({ userName: v, profile: { name: v } }));
   return (
     <>
-      <h3>Account</h3>
+      <h3>Profile</h3>
       <div className="set-card form">
         <div className="set-line">
           <strong>{emailLabel}</strong>
@@ -508,13 +494,10 @@ function ProfilePage({ settings, email, emailLabel, name, onSettings, children }
         <div className="set-line"><div className="set-label"><strong>Your name</strong><span>How Quorum names you in notes and transcripts</span></div><Field value={settings.userName || p.name || name} placeholder={name} onSave={saveName} /></div>
         <div className="set-line"><strong>Job title</strong><Field value={p.title ?? ''} onSave={(v) => save({ title: v })} /></div>
         <div className="set-line"><strong>LinkedIn URL</strong><Field value={p.linkedin ? `linkedin.com/in/${p.linkedin}` : ''} placeholder="linkedin.com/in/username" onSave={(v) => save({ linkedin: v.trim().replace(/^.*linkedin\.com\/in\//, '').replace(/[/?#].*$/, '') })} /></div>
+        <ExportLine />
+        {info}
       </div>
       {children}
-
-      <h3>Account management</h3>
-      <div className="set-card form">
-        <ExportRow />
-      </div>
 
       <DeleteAccountArea />
     </>
@@ -524,7 +507,14 @@ function ProfilePage({ settings, email, emailLabel, name, onSettings, children }
 // one zip of every note, meeting note and chat, saved where the person picks. The notes are already plain markdown
 // files in the vault; the archive also holds the chats, which only Quorum's own folder has
 type ExportState = { phase: 'idle' | 'running' | 'done' | 'error'; done?: number; total?: number; path?: string; files?: number; skipped?: number; error?: string };
-function ExportRow() {
+// under the memory folder: Check everything now, which reads every note the agent has not read yet in one pass
+function HealthRow({ drafts }: { drafts: boolean }) {
+  const catchup = useCatchupControl(drafts);
+  return <Row icon={<IconListCheck width={18} height={18} />} title="Current health of the memory" desc={null}>{catchup.control}</Row>;
+}
+
+// Export, as a line of the Account card: the state in one line, then Show in Finder and Export
+function ExportLine() {
   const [state, setState] = useState<ExportState>({ phase: 'idle' });
   useEffect(() => window.quorum.onExportProgress((p) => setState((s) => (s.phase === 'running' ? { ...s, done: p.done, total: p.total } : s))), []);
   const run = async () => {
@@ -538,12 +528,15 @@ function ExportRow() {
   const desc = state.phase === 'running' ? (state.total ? `Writing ${n(state.done, 'file')} of ${state.total.toLocaleString()}` : 'Gathering your notes')
     : state.phase === 'done' ? `Saved ${n(state.files, 'file')}${state.skipped ? `; ${n(state.skipped, 'file')} could not be read` : ''}`
     : state.phase === 'error' ? state.error ?? 'The export could not be written.'
-    : 'Saves every note, meeting note and chat as one zip archive. Your notes are also plain files in your memory folder';
+    : 'Every note, meeting note and chat as one zip';
   return (
-    <Row icon={<IconStack width={18} height={18} />} title="Export your notes" desc={desc}>
-      {state.phase === 'done' && state.path && <button className="pill" onClick={() => window.quorum.exportReveal(state.path!)}>Show in Finder</button>}
-      <button className="pill" disabled={state.phase === 'running'} onClick={run}>{state.phase === 'running' ? <><span className="spinner tiny" /> Exporting</> : 'Export'}</button>
-    </Row>
+    <div className="set-line"><strong>Export your notes</strong>
+      <div className="set-line-end">
+        <span className={`set-line-value ${state.phase === 'error' ? 'set-error-text' : 'muted'}`} role={state.phase === 'error' ? 'alert' : undefined} aria-live="polite">{desc}</span>
+        {state.phase === 'done' && state.path && <button className="pill small-pill" onClick={() => window.quorum.exportReveal(state.path!)}>Show in Finder</button>}
+        <button className="pill small-pill" disabled={state.phase === 'running'} onClick={run}>{state.phase === 'running' ? <><span className="spinner tiny" /> Exporting</> : 'Export'}</button>
+      </div>
+    </div>
   );
 }
 
@@ -607,8 +600,7 @@ export function CompanyCard({ settings, onSettings }: { settings: Settings; onSe
 function WorkspacePage({ settings, onSettings, onGo, billing, organization }: { settings: Settings; onSettings: (s: Settings) => void; onGo: (p: Page) => void; billing: boolean; organization: boolean }) {
   return (
     <>
-      <AccountArea local={<><h3>Account</h3><p className="muted">Local edition. Your meetings and notes stay on this Mac.</p></>}
-        unconfigured={<><h3>Account</h3><p className="muted">Hosted accounts are not set up in this build</p></>} />
+      <AccountArea local={null} unconfigured={null} />
       <ProductionNote />
       {billing && <p className="set-note">The plan, the card on file and this month's usage live under <button className="link-btn" onClick={() => onGo('billing')}>Billing</button>.</p>}
       {!organization && <CompanySettings settings={settings} onSettings={onSettings} />}
@@ -750,7 +742,7 @@ function KnowledgePage() {
       <KnowledgeBasesArea local={(
         <>
           <h3>Company knowledge</h3>
-          <EmptyState icon={<IconBuilding width={22} height={22} />} title={<>No company knowledge source<Soon /></>}>
+          <EmptyState icon={<IconBuilding width={22} height={22} />} title="No company knowledge source">
             <p>Admins will connect a repo, wiki or knowledge base, and Quorum will read it for everyone in the workspace.</p>
             <button className="pill" disabled>Connect to company knowledge source</button>
           </EmptyState>
@@ -776,9 +768,9 @@ function KnowledgePage() {
 }
 
 // Auto maintain memories from new meetings: the keeper (keeper.js) files each new meeting into the notes Quorum created
-// (its meetings index, daily notes and learned facts) with the jobs' saved defaults. Quorum leaves the rest of the
-// folder to the person's own setup, so the jobs themselves are not shown
-function KeeperCard({ brain }: { brain: Brain }) {
+// (its meetings index, daily notes and learned facts) with the jobs' saved defaults. Rows in the Meeting notes section;
+// the folder Quorum writes into follows a rename in Finder or the notes tree, so it has no field here
+function KeeperRows({ brain, title = 'Update the vault after each meeting' }: { brain: Brain; title?: string }) {
   const [k, setK] = useState<KeeperStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const load = () => window.quorum.keeperStatus().then(setK).catch(() => setK(null));
@@ -791,33 +783,23 @@ function KeeperCard({ brain }: { brain: Brain }) {
     : k.lastRunAt ? `Last run ${when(k.lastRunAt)}${last ? `: ${last}` : ''}` : `After each meeting, updates the notes Quorum created: its meetings index, daily notes and the learned facts in ${k.folder ?? 'its Quorum folder'}.`;
   return (
     <>
-      <h3>Memory</h3>
-      <div className="set-card">
-        <Row icon={<IconReset width={18} height={18} className={k.on ? 'ok' : undefined} />} title="Auto maintain memories from new meetings" desc={desc}>
-          {k.on && k.lastRunAt && <button className="pill small-pill" onClick={() => window.quorum.keeperChangelogOpen()}>Changelog</button>}
-          {k.on && <button className="pill small-pill" disabled={busy || k.running} onClick={() => run()}>{busy || k.running ? 'Running…' : 'Run now'}</button>}
-          <Toggle on={k.on} onChange={async (on) => setK(await window.quorum.keeperSet({ on }))} />
+      <Row icon={<IconReset width={18} height={18} className={k.on ? 'ok' : undefined} />} title={title} desc={k.on && k.last?.error ? <span className="set-error-text" role="alert">{desc}</span> : desc}>
+        {k.on && <button className="pill small-pill" disabled={busy || k.running} onClick={() => run()}>{busy || k.running ? 'Running…' : 'Run now'}</button>}
+        <Toggle on={k.on} onChange={async (on) => setK(await window.quorum.keeperSet({ on }))} label={title} />
+      </Row>
+      {k.errors.count > 0 && (
+        <Row icon={<IconInfo width={18} height={18} />} title={`${k.errors.count} upkeep ${k.errors.count === 1 ? 'error' : 'errors'}`}
+          desc={<span className="set-error-text">{k.errors.last ? `Last: ${k.errors.last.where}, ${k.errors.last.message}` : 'Logged under Application Support'}</span>}>
+          <button className="pill small-pill" onClick={() => window.quorum.keeperErrorsOpen()}>Open log</button>
+          <button className="pill small-pill" onClick={async () => setK(await window.quorum.keeperErrorsClear())}>Clear</button>
         </Row>
-        {k.folder && (
-          <Row icon={<IconFolder width={18} height={18} />} title="Quorum folder"
-            desc="The one folder in your vault Quorum writes into: learned facts, and repair plans you save as notes. Your own notes, CLAUDE.md and AGENTS.md stay as you wrote them">
-            <Field value={k.folder} placeholder="Quorum" onSave={async (folder) => setK(await window.quorum.keeperSet({ folder }))} />
-          </Row>
-        )}
-        {k.errors.count > 0 && (
-          <Row icon={<IconInfo width={18} height={18} />} title={`${k.errors.count} upkeep ${k.errors.count === 1 ? 'error' : 'errors'}`}
-            desc={k.errors.last ? `Last: ${k.errors.last.where}, ${k.errors.last.message}` : 'Logged under Application Support'}>
-            <button className="pill small-pill" onClick={() => window.quorum.keeperErrorsOpen()}>Open log</button>
-            <button className="pill small-pill" onClick={async () => setK(await window.quorum.keeperErrorsClear())}>Clear</button>
-          </Row>
-        )}
-        {k.on && k.held && (
-          <Row icon={<IconInfo width={18} height={18} />} title={`Waiting to create ${k.held.count} new files`}
-            desc={`The last run would have added ${k.held.count} files, such as ${k.held.sample.slice(0, 3).join(', ')}. Nothing was written.`}>
-            <button className="pill small-pill" disabled={busy || k.running} onClick={() => run(true)}>Create them</button>
-          </Row>
-        )}
-      </div>
+      )}
+      {k.on && k.held && (
+        <Row icon={<IconInfo width={18} height={18} />} title={`Waiting to create ${k.held.count} new files`}
+          desc={`The last run would have added ${k.held.count} files, such as ${k.held.sample.slice(0, 3).join(', ')}. Nothing was written.`}>
+          <button className="pill small-pill" disabled={busy || k.running} onClick={() => run(true)}>Create them</button>
+        </Row>
+      )}
     </>
   );
 }
@@ -843,13 +825,12 @@ function ScreenContextRow() {
   const [s, setS] = useState<ScreenContextStatus | null>(null);
   useEffect(() => { window.quorum.screenContextStatus().then(setS).catch(() => setS(null)); }, []);
   if (!s) return null;
-  const desc = !s.on ? 'Adds Screen to Record: the call window is read on this Mac while you record, to name who spoke'
-    : s.granted === false ? 'On, but macOS has not allowed Screen Recording for Quorum yet'
-    : 'On. Record offers Screen, off until you turn it on for a recording; nothing is read at other times';
+  const desc = s.on && s.granted === false ? 'macOS has not allowed Screen Recording for Quorum yet'
+    : 'Reads the call window while you record, to name who spoke';
   return (
-    <Row icon={<IconStack width={18} height={18} className={s.on && s.granted !== false ? 'ok' : undefined} />} title="Screen in Record" desc={desc}>
+    <Row icon={<IconStack width={18} height={18} className={s.on && s.granted !== false ? 'ok' : undefined} />} title="Contextualize what's on the screen" desc={desc}>
       {s.on && s.granted === false && <button className="pill small-pill" onClick={() => window.quorum.screenContextPrivacy()}>Open System Settings</button>}
-      <Toggle on={s.on} onChange={async (on) => setS(await window.quorum.screenContextSet(on))} />
+      <Toggle on={s.on} onChange={async (on) => setS(await window.quorum.screenContextSet(on))} label="Contextualize what's on the screen" />
     </Row>
   );
 }
@@ -858,84 +839,100 @@ function ScreenContextRow() {
 const noop = () => {};
 
 // the source is the Calendar app on this Mac for now; Google Calendar comes later as a second source
-function CalendarPage({ onConnector }: { onConnector: (id: string) => void }) {
-  const [cal, setCal] = useState<CalendarSettings | null>(null);
-  const [busy, setBusy] = useState(false);
-  useEffect(() => { window.quorum.calendarStatus().then(setCal); }, []);
-  if (!cal) return null;
-  const on = !!cal.enabled && cal.status === 'granted';
-  const connect = async () => { setBusy(true); setCal(await window.quorum.calendarConnect()); setBusy(false); };
-  const macDesc = on ? 'Connected · upcoming meetings show on Home'
-    : cal.status === 'denied' ? 'Access is off for Quorum in System Settings'
-    : 'Reads the calendars you already have in the Calendar app';
+// a calendar connector's logo, from the Connectors library
+function CalLogo({ id }: { id: string }) {
+  const icons = useLibraryIcons();
+  return icons[id] ? <img className="set-app-icon" src={icons[id]!} alt="" /> : <IconCalendar width={18} height={18} className="ok" />;
+}
+
+// Settings, Meetings, Meetings: how a recorded note is named (always after something: the invite, the call's topic, or a
+// title written from what was said), whether everyone invited joins its participants, and the meeting prep rows
+const TITLE_LABEL = { calendar: 'Calendar invite', topic: 'Meeting topic', generated: 'Generated title' } as const;
+function MeetingSettings({ settings, onSettings }: { settings: Settings; onSettings: (s: Settings) => void }) {
+  const from = settings.notes?.titleFrom ?? 'calendar';
+  const save = async (notes: NonNullable<Settings['notes']>) => onSettings(await window.quorum.setSettings({ notes }));
   return (
     <>
-      <h3>Calendars</h3>
-      <div className="set-card">
-        <Row icon={<IconCalendar width={18} height={18} className={on ? 'ok' : undefined} />} title="Calendar app on this Mac" desc={macDesc}>
-          {on ? <button className="pill" onClick={async () => setCal({ ...(await window.quorum.calendarSet({ enabled: false })), status: cal.status })}>Disconnect</button>
-            : cal.status === 'denied' ? <button className="pill" onClick={() => window.quorum.calendarPrivacy()}>Open System Settings</button>
-            : <button className="pill" disabled={busy} onClick={connect}>{busy ? 'Waiting for macOS' : 'Connect'}</button>}
-        </Row>
-        {CONNECTORS.filter((x) => x.category === 'calendar' && x.id !== 'apple-calendar').map((x) => {
-          const g = x.id === 'google-calendar' ? cal.google ?? null : null;
-          return (
-            <Row key={x.id} icon={<IconGlobe width={18} height={18} className={g?.connected ? 'ok' : undefined} />} title={<>{x.name}{x.status === 'soon' && <Soon />}</>} desc={g?.connected ? `Connected · ${g.account ?? 'Google account'} · upcoming meetings show on Home` : x.description}>
-              <button className="pill" onClick={() => onConnector(x.id)}>{g?.connected ? 'Manage' : x.status === 'soon' ? 'Details' : 'Connect'}</button>
-            </Row>
-          );
-        })}
-      </div>
-
-      <h3>Home</h3>
-      <div className="set-card">
-        <Row icon={<IconCalendar width={18} height={18} />} title="Up next" desc="How far ahead Home shows your meetings">
-          <select className="set-select" disabled={!on} value={cal.days} onChange={async (e) => setCal({ ...(await window.quorum.calendarSet({ days: e.target.value === 'week' ? 'week' : Number(e.target.value) })), status: cal.status })}>
-            {[1, 2, 3, 4, 5].map((d) => <option key={d} value={d}>{d === 1 ? 'Next 1 day' : `Next ${d} days`}</option>)}
-            <option value="week">Weekly</option>
-          </select>
-        </Row>
-      </div>
-
-      <MeetingPrepCard />
-
       <h3>Meetings</h3>
       <div className="set-card">
-        <Row icon={<IconNotes width={18} height={18} />} title={<>Name notes after the event<Soon /></>} desc="Will use the calendar title instead of the Zoom topic"><Toggle on onChange={noop} disabled /></Row>
-        <Row icon={<IconPeople width={18} height={18} />} title={<>Add attendees to notes<Soon /></>} desc="Will list everyone invited, even if they don't speak"><Toggle on onChange={noop} disabled /></Row>
-        <Row icon={<Wave live={false} />} title={<>Only listen to my meetings<Soon /></>} desc="Will skip events you weren't invited to"><Toggle on={false} onChange={noop} disabled /></Row>
+        <Row icon={<IconNotes width={18} height={18} />} title="Name notes after" desc={from === 'calendar' ? 'The calendar event the call ran in' : from === 'topic' ? "The meeting's topic in Zoom, Meet or Teams" : 'A short title written from what was said'}>
+          <select className="set-select" aria-label="Name notes after" value={from} onChange={(e) => save({ titleFrom: e.target.value as keyof typeof TITLE_LABEL })}>
+            {(Object.keys(TITLE_LABEL) as (keyof typeof TITLE_LABEL)[]).map((k) => <option key={k} value={k}>{TITLE_LABEL[k]}</option>)}
+          </select>
+          <Toggle on disabled onChange={noop} label="Name notes after" />
+        </Row>
+        <Row icon={<IconPeople width={18} height={18} />} title="Add attendees to notes" desc="Lists everyone invited, even if they don't speak">
+          <Toggle on={settings.notes?.attendees !== false} onChange={(v) => save({ attendees: v })} label="Add attendees to notes" />
+        </Row>
+        <MeetingPrepRows />
       </div>
     </>
   );
 }
 
-// the version this is, whether a newer one is ready, and a check on request; a failure shows here, never as a popup
-function AboutCard() {
+// Settings, Meetings, Calendars: the calendars that are connected, each with its connector's logo; the rest are in Connectors
+function CalendarsSection({ onConnector }: { onConnector: (id: string) => void }) {
+  const [cal, setCal] = useState<CalendarSettings | null>(null);
+  useEffect(() => {
+    const read = () => window.quorum.calendarStatus().then(setCal).catch(() => {});
+    read();
+    // the Mac's answer can land after the first read, which uses the last one Quorum heard
+    return window.quorum.onCalendarChanged(read);
+  }, []);
+  if (!cal) return <SettingsSkeleton rows={2} />;
+  const on = !!cal.enabled && cal.status === 'granted';
+  return (
+    <>
+      <div className="set-card">
+        {on && (
+          <Row icon={<CalLogo id="apple-calendar" />} title="Calendar app on this Mac" desc="Connected">
+            <button className="pill" onClick={async () => setCal({ ...(await window.quorum.calendarSet({ enabled: false })), status: cal.status })}>Disconnect</button>
+          </Row>
+        )}
+        {cal.google?.connected && (
+          <Row icon={<CalLogo id="google-calendar" />} title="Google Calendar" desc={`Connected · ${cal.google.account ?? 'Google account'}`}>
+            <button className="pill" onClick={() => onConnector('google-calendar')}>Manage</button>
+          </Row>
+        )}
+        {!on && !cal.google?.connected && (
+          <ConnectHint icon={<IconCalendar width={18} height={18} />} title="No calendar connected" desc={cal.status === 'denied' ? 'Calendar access is off for Quorum in System Settings.' : 'Connect a calendar to see upcoming meetings on Home.'}>
+            {cal.status === 'denied' ? <button className="pill small-pill" onClick={() => window.quorum.calendarPrivacy()}>Open System Settings</button>
+              : <button className="pill small-pill" onClick={() => openConnectors({ library: 'calendar' })}>Browse calendars</button>}
+          </ConnectHint>
+        )}
+      </div>
+
+    </>
+  );
+}
+
+// read-only lines at the end of the Account card: where data is handled, the version with its update state (and the
+// update action when one is ready), and the beta line. A failed check shows here, never as a popup
+function AboutLines() {
   const [u, setU] = useState<UpdateState | null>(null);
   useEffect(() => { window.quorum.updateStatus().then((s) => setU(s ?? null)).catch(() => {}); return window.quorum.onUpdate(setU); }, []);
   // the beta line: what this install reports and under which id, as long as the gate is part of the build
   const [beta, setBeta] = useState<BetaState | null>(null);
   useEffect(() => { Promise.resolve(window.quorum.betaStatus?.()).then((b) => setBeta(b ?? null)).catch(() => {}); }, []);
-  if (!u) return null;
-  const when = u.checkedAt ? new Date(u.checkedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : null;
-  const desc = u.status === 'off' ? (u.current ? 'A development copy; updates come with the installed app' : 'No update feed for this build')
+  const when = u?.checkedAt ? new Date(u.checkedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : null;
+  const desc = !u ? '' : u.status === 'off' ? (u.current ? 'Development copy' : 'No update feed for this build')
     : u.status === 'checking' ? 'Checking for updates…'
     : u.status === 'downloading' ? `Downloading ${u.version ?? 'the update'}${u.percent ? ` · ${u.percent}%` : ''}`
-    : u.status === 'ready' ? `Quorum ${u.version} is downloaded and installs when you choose Update`
-    : u.status === 'failed' ? `Could not check for updates${u.error ? `: ${u.error}` : ''}`
-    : `Up to date${when ? ` · checked at ${when}` : ''}`;
+    : u.status === 'ready' ? `${u.version} is ready`
+    : u.status === 'failed' ? `Update check failed${u.error ? `: ${u.error}` : ''}`
+    : `Up to date${when ? ` · checked ${when}` : ''}`;
   return (
     <>
-      <h3>About</h3>
-      <div className="set-card">
-        <Row icon={<IconQuorum width={18} height={18} />} title={`Quorum ${u.current}`} desc={desc}>
-          {u.status === 'ready' ? <button className="pill primary" onClick={() => window.quorum.updateInstall()}>Update and restart</button>
-            : u.status !== 'off' && <button className="pill" disabled={u.status === 'checking' || u.status === 'downloading'} onClick={() => window.quorum.updateCheck()}>Check for updates</button>}
-        </Row>
-        {beta?.on && (
-          <Row icon={<IconInfo width={18} height={18} />} title="Beta" desc={`This install reports its access code${beta.code ? ` (${beta.code})` : ''}, an anonymous machine id and the app version to Quorum once a day, so active installs can be counted while the beta lasts. Machine id: ${beta.machineId ?? 'not assigned yet'}.`} />
-        )}
-      </div>
+      <div className="set-line"><strong>Data</strong><span className="muted set-line-value">Transcribed on this Mac, answered by Claude Enterprise</span></div>
+      {u && (
+        <div className="set-line"><strong>Version</strong>
+          <div className="set-line-end">
+            <span className="muted set-line-value">{`Quorum ${u.current}`} · {desc}</span>
+            {u.status === 'ready' && <button className="pill small-pill primary" onClick={() => window.quorum.updateInstall()}>Update and restart</button>}
+          </div>
+        </div>
+      )}
+      {beta?.on && <div className="set-line"><strong>Beta</strong><span className="muted set-line-value" title={`This install reports its access code, an anonymous machine id and the app version to Quorum once a day.`}>{beta.code ? `Access code ${beta.code}` : 'Beta install'}</span></div>}
     </>
   );
 }
@@ -1051,14 +1048,35 @@ const ECHO_DESC: Record<NonNullable<Transcription['echo']>, string> = {
   off: 'Call audio can show as you on speakers',
 };
 
-function MeetingsPage({ settings, onSettings, onConnector, teamMeetings, folders }: { settings: Settings; onSettings: (s: Settings) => void; onConnector: (id: string) => void; teamMeetings: boolean; folders: ReactNode }) {
+const CLOUD_DESC = "Zoom's cloud recordings and transcripts import through the Zoom connector in Quorum Cloud. Google Meet and Teams recordings are next.";
+
+function MeetingsPage({ settings, onSettings, onConnector, teamMeetings, folders }: { settings: Settings; onSettings: (s: Settings) => void; onConnector: (id: string) => void; teamMeetings: boolean; folders: (extra: ReactNode) => ReactNode }) {
   const t = settings.transcription ?? {};
   const saveTx = async (patch: Transcription) => onSettings(await window.quorum.setSettings({ transcription: patch }));
   // call detection and auto-listen follow meeting-capture; the transcription rows follow manual-listen (flags.ts)
   const nt = useNotetaker();
+  // one Meeting notes section: the folders, cloud recordings, imports through an agent, team sharing and the keeper
+  const extra = (
+    <>
+      <ConnectHint connector="zoom" title="Cloud recordings" className="one-line" desc={<span title={CLOUD_DESC}>{CLOUD_DESC}</span>}>
+        <button className="pill small-pill" onClick={() => onConnector('zoom')}>Open Zoom connector</button>
+      </ConnectHint>
+      <AgentImportRows />
+      {teamMeetings && (
+        <Row icon={<IconNotes width={18} height={18} />} title="Save meeting notes to the team's meetings knowledge base"
+          desc="New notes you record with Record or Start listening are shared with your team, one folder per month. Each meeting-notes account asks first, below. Confidential notes stay private, and Keep private on any note takes it out.">
+          <Toggle on={settings.meetingsKb?.autoSave !== false} onChange={async (on) => onSettings(await window.quorum.setSettings({ meetingsKb: { autoSave: on } }))} />
+        </Row>
+      )}
+      {teamMeetings && <MeetingSourcesRows />}
+    </>
+  );
   return (
     <>
-      {folders}
+      {folders(extra)}
+      <h3>Calendars</h3>
+      <CalendarsSection onConnector={onConnector} />
+      <MeetingSettings settings={settings} onSettings={onSettings} />
       {nt.meetingCapture && <>
       <h3>Listening</h3>
       <div className="set-card">
@@ -1068,19 +1086,6 @@ function MeetingsPage({ settings, onSettings, onConnector, teamMeetings, folders
       </div>
       <MeetingProviders onConnector={onConnector} />
       </>}
-      <h3>Meeting notes</h3>
-      <div className="set-card">
-        <ConnectHint connector="zoom" title="Cloud recordings" desc="Zoom's cloud recordings and transcripts import through the Zoom connector in Quorum Cloud. Google Meet and Teams recordings are next.">
-          <button className="pill small-pill" onClick={() => onConnector('zoom')}>Open Zoom connector</button>
-        </ConnectHint>
-        {teamMeetings && (
-          <Row icon={<IconNotes width={18} height={18} />} title="Save meeting notes to the team's meetings knowledge base"
-            desc="New notes you record with Record or Start listening are shared with your team, one folder per month. Each meeting-notes account asks first, below. Confidential notes stay private, and Keep private on any note takes it out.">
-            <Toggle on={settings.meetingsKb?.autoSave !== false} onChange={async (on) => onSettings(await window.quorum.setSettings({ meetingsKb: { autoSave: on } }))} />
-          </Row>
-        )}
-        {teamMeetings && <MeetingSourcesRows />}
-      </div>
       {nt.manualListen && <>
       <h3>Transcribing</h3>
       <p className="mcp-lede">How Quorum turns what it hears into text when you start listening.</p>
@@ -1111,6 +1116,7 @@ function MeetingsPage({ settings, onSettings, onConnector, teamMeetings, folders
 }
 
 function DevelopersPage({ settings, onSettings }: { settings: Settings; onSettings: (s: Settings) => void }) {
+  const soon = useFlag('soon-features');
   const agents = useAgents();
   const check = useConnectionCheck(agents);
   const api = useFlag('personal-api');
@@ -1125,7 +1131,7 @@ function DevelopersPage({ settings, onSettings }: { settings: Settings; onSettin
         )} />}
         below={<>
           <div className="conn-check-head">
-            <p className="mcp-lede">Check connection makes sure your AI tools can reach Quorum's meeting notes. It changes nothing in your folder.</p>
+            <p className="mcp-lede">Check connection makes sure your agents can reach Quorum's meeting notes. It changes nothing in your folder.</p>
             <ConnectionCheckButton running={check.running} onRun={check.run} />
           </div>
           {check.result && <ConnectionCheckList result={check.result} running={check.running} onAction={check.act} />}
@@ -1138,7 +1144,7 @@ function DevelopersPage({ settings, onSettings }: { settings: Settings; onSettin
           </Row>
           <WorkspaceDecisions connectedBy={settings.workspace?.decisions?.by} bare />
         </>} />
-      {api && <>
+      {api && soon && <>
         <h3>API</h3>
         <p className="mcp-lede">Keys for scripts and tools to reach your notes.</p>
         <div className="set-card">
@@ -1255,6 +1261,8 @@ const LANGUAGES = [['en-US', 'English (US)'], ['en-GB', 'English (UK)'], ['en-AU
 // what works today applies to the dictate button in every Quorum composer; the eight Soon rows are system-wide voice typing.
 // With the dictation flag off the page is the Dictionary: the language and the word list, which listening uses too
 function VoicePage({ settings, onSettings, dictionaryOnly = false, screenRow = false }: { settings: Settings; onSettings: (s: Settings) => void; dictionaryOnly?: boolean; screenRow?: boolean }) {
+  // planned features show only with the soon-features flag
+  const soon = useFlag('soon-features');
   const v = settings.voice ?? {};
   const save = async (patch: Partial<Voice>) => onSettings(await window.quorum.setSettings({ voice: patch }));
   const words = v.dictionary ?? [];
@@ -1270,7 +1278,7 @@ function VoicePage({ settings, onSettings, dictionaryOnly = false, screenRow = f
   );
   const dictionary = (
     <>
-      <h3>Dictionary</h3>
+      <h3>Translations</h3>
       <div className="set-card">
         <p className="set-hint">{dictionaryOnly ? 'When Quorum hears a word, write it your way instead. Applies to transcripts.' : 'When Quorum hears a word, write it your way instead. Applies to dictation and meeting transcripts.'}</p>
         {words.map((w, i) => (
@@ -1304,9 +1312,11 @@ function VoicePage({ settings, onSettings, dictionaryOnly = false, screenRow = f
   );
   return (
     <>
-      <div className="set-card">
+      {soon && (
+        <div className="set-card">
         <Row icon={<IconKeyboard width={18} height={18} />} title={<>Voice typing in any app<Soon /></>} desc="Will let you talk instead of type in every app, outside Quorum too"><Toggle on={false} onChange={noop} disabled /></Row>
-      </div>
+        </div>
+      )}
 
       <h3>In Quorum</h3>
       <div className="set-card">
@@ -1319,12 +1329,15 @@ function VoicePage({ settings, onSettings, dictionaryOnly = false, screenRow = f
 
       {dictionary}
 
+      {soon && <>
       <h3>Shortcuts</h3>
       <div className="set-card">
         <Row icon={<IconKeyboard width={18} height={18} />} title={<>Hold to talk<Soon /></>} desc="Will start dictation while you hold fn and finish when you release it"><span className="keycap off">fn</span></Row>
         <Row icon={<IconKeyboard width={18} height={18} />} title={<>Hands-free<Soon /></>} desc="Will start on one press of fn and finish on the next"><span className="keycap off">fn</span><span className="muted small">then</span><span className="keycap off">fn</span></Row>
       </div>
+      </>}
 
+      {soon && <>
       <h3>More</h3>
       <div className="set-card">
         <Row icon={<IconMic width={18} height={18} />} title={<>Microphone<Soon /></>} desc="Will let you pick an input. Dictation uses your Mac's default input for now">
@@ -1334,6 +1347,7 @@ function VoicePage({ settings, onSettings, dictionaryOnly = false, screenRow = f
         <Row icon={<IconNotes width={18} height={18} />} title={<>Auto-add words<Soon /></>} desc="Will add words you correct to your dictionary"><Toggle on={false} onChange={noop} disabled /></Row>
         <Row icon={<Wave live={false} />} title={<>Mute other audio<Soon /></>} desc="Will quiet your Mac while you talk"><Toggle on={false} onChange={noop} disabled /></Row>
       </div>
+      </>}
 
       <h3>Data and privacy</h3>
       <div className="set-card">
