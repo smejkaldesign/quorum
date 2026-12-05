@@ -1457,10 +1457,19 @@ const mcpOverlap = createOverlap({ onChange: () => toUI('mcp-overlap', null) });
 const overlapFolder = () => { const b = brain(); return { root: b?.root ?? null, vault: b?.vault ?? null }; };
 ipcMain.handle('mcp-overlap', (_e, opts) => mcpOverlap.get(overlapFolder(), { refresh: opts?.refresh === true }));
 ipcMain.handle('mcp-overlap-check', () => mcpOverlap.check(overlapFolder()));
-ipcMain.handle('mcp-add', () => agents.claude.add());
+// the agents the person added: Settings, Agents lists an agent found on this Mac only once it is added here, from
+// Connectors or onboarding, or picked for a step. Quorum CLI and providers added with a key list on their own
+const AGENT_IDS = ['claude-code', 'codex', 'antigravity', 'ollama'];
+const markAgentAdded = (id) => {
+  if (!AGENT_IDS.includes(id) || (settings.agentsAdded ?? []).includes(id)) return;
+  settings.agentsAdded = [...(settings.agentsAdded ?? []), id];
+  store.settings.save();
+  toUI('settings', settings);
+};
+ipcMain.handle('mcp-add', async () => { const r = await agents.claude.add(); if (r?.added) markAgentAdded('claude-code'); return r; });
 ipcMain.handle('mcp-remove', () => agents.claude.remove());
 ipcMain.handle('agents-status', async () => { const [claude, codex, cli] = await Promise.all([agents.claude.status(), agents.codex.status(), agents.cli.status()]); return { claude, codex, cli }; });
-ipcMain.handle('codex-add', () => agents.codex.add());
+ipcMain.handle('codex-add', async () => { const r = await agents.codex.add(); if (r?.added) markAgentAdded('codex'); return r; });
 ipcMain.handle('codex-remove', () => agents.codex.remove());
 ipcMain.handle('cli-status', () => agents.cli.status());
 ipcMain.handle('cli-add', () => agents.cli.add());
@@ -1503,8 +1512,14 @@ ipcMain.handle('set-settings', (_e, next) => {
     toUI('settings', settings);
   }
   // which provider handles each step; the legacy switch follows the model roles
+  if (Array.isArray(next.agentsAdded)) {
+    settings.agentsAdded = [...new Set(next.agentsAdded.filter((id) => AGENT_IDS.includes(id)))];
+    store.settings.save();
+    toUI('settings', settings);
+  }
   if (next.providers && typeof next.providers === 'object') {
     settings.providers = cleanProviders(next.providers, providers());
+    for (const id of Object.values(settings.providers ?? {})) markAgentAdded(id);
     settings.modelSource = sourceFromProviders(settings.providers);
     store.settings.save();
     toUI('settings', settings);

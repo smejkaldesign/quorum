@@ -16,7 +16,7 @@ import { BY_ID } from '../connectors/catalog';
 import { useSession } from './session';
 import { EmptyState, Modal, ModalActions, Row, SettingsSkeleton, Toggle, useMenu } from './controls';
 import { AccountArea, BillingArea, DeleteAccountArea, DeleteOrgArea, EDITION, KnowledgeBasesArea, KnowledgeQueueArea, MembersArea, TeamsArea, WorkspaceConnectorsArea, WorkspaceGuardrailsArea, WorkspaceVoiceArea, useHostedAccounts } from './edition';
-import { TOP_ADMIN_PAGES, canAdmin, flagHiddenPages, modeOf, resolvePage, voiceMode, workspacePages, type Page } from './settingsNav';
+import { TOP_ADMIN_PAGES, canAdmin, flagHiddenPages, resolvePage, voiceMode, workspacePages, type Page } from './settingsNav';
 import { AgentRows, ConnectionCheckButton, ConnectionCheckList, mcpLink, useAgents, useConnectionCheck } from './AgentLinks';
 import { MeetingSourcesRows } from './MeetingSources';
 import { useFlag, useNotetaker } from './flags';
@@ -43,7 +43,7 @@ const ACCOUNT: Nav[] = [
 const WORKSPACE: Nav[] = [
   { id: 'general', label: 'Account', icon: IconPerson },
   { id: 'notifications', label: 'Notifications', icon: IconBell },
-  { id: 'developers', label: 'AI tools', icon: IconCode },
+  { id: 'developers', label: 'Agents', icon: IconCode },
   { id: 'guardrails', label: 'Guardrails', icon: IconShield },
   { id: 'organization', label: 'Organization', icon: IconBuilding },
   { id: 'teams', label: 'Teams', icon: IconPeople },
@@ -62,7 +62,7 @@ export function SettingsView({ open, brain, settings, onSettings, onConnect, onD
   open?: ({ page: Page; n: number } & ConnectorsTarget) | null; brain: Brain | null; settings: Settings; onSettings: (s: Settings) => void; onConnect: () => void; onDisconnect: () => void; onBrain?: (b: Brain) => void; onBack: () => void;
 }) {
   const nt = useNotetaker();
-  const [saved, setPage] = useSession<Page>('settingsPage', 'memory');
+  const [saved, setPage] = useSession<Page>('settingsPage', 'general');
   // an open connector detail page; cleared when the page changes
   const [connectorDetail, setConnectorDetail] = useState<string | null>(null);
   // a page change clears the detail, so a connector named along with a page change waits until the page has changed
@@ -98,7 +98,6 @@ export function SettingsView({ open, brain, settings, onSettings, onConnect, onD
   const customGuardrails = useFlag('guardrails-custom');
   const hidden = flagHiddenPages(voice, guardrailsOn, customGuardrails);
   const page = resolvePage(saved, admin, listed, hidden);
-  const mode = modeOf(page);
   const quorumEmail = account?.signedIn ? account.email : null;
   const email = quorumEmail || user?.email || '';
   // in the hosted edition the identity is the Quorum account; until there is one the row holds only the photo, and the
@@ -145,25 +144,17 @@ export function SettingsView({ open, brain, settings, onSettings, onConnect, onD
   return (
     <div className="settings-shell">
       <aside className="set-side">
-        <div className="set-user">
+        {/* the profile opens Account, the page Settings opens on */}
+        <button className={`set-user${page === 'general' ? ' on' : ''}`} aria-current={page === 'general' ? 'page' : undefined} onClick={() => go('general')}>
           <span className="set-avatar">{user?.photo ? <img src={user.photo} alt="" /> : (user?.name ?? 'H')[0]}</span>
           <strong>{user?.name ?? ' '}</strong>
           <span>{email || 'Not signed in to Claude'}</span>
-        </div>
+        </button>
         <nav className="set-navs">
-          {mode === 'account' ? (
-            <>
-              {accountNav.map(navItem)}
-              {admin && <button className="set-nav admin" onClick={() => go('general')}><IconBuilding width={18} height={18} /><span>Admin</span></button>}
-            </>
-          ) : (
-            <>
-              <button className="set-menu-back" onClick={() => go('memory')}><IconChevron width={16} height={16} />Menu</button>
-              {topNav.map(navItem)}
-              {workspaceNav.length > 0 && <h4>Workspace</h4>}
-              {workspaceNav.map(navItem)}
-            </>
-          )}
+          {accountNav.map(navItem)}
+          {topNav.filter((n) => n.id !== 'general').map(navItem)}
+          {workspaceNav.length > 0 && <h4>Workspace</h4>}
+          {workspaceNav.map(navItem)}
         </nav>
         <button className="set-quit" onClick={() => window.quorum.quit()}><IconPower width={18} height={18} /> Quit Quorum</button>
       </aside>
@@ -185,7 +176,7 @@ export function SettingsView({ open, brain, settings, onSettings, onConnect, onD
           {page === 'teams' && <p className="set-lede">A workspace starts as yours alone. Turn on a team to invite members and build knowledge together.</p>}
           {page === 'billing' && <p className="set-lede">Your plan, the card it charges, and this month's usage against the hours it includes.</p>}
           {page === 'connectors' && !connectorDetail && !connLib && <p className="set-lede">The apps and MCP servers Quorum is connected to, by area.</p>}
-          {page === 'developers' && <p className="set-lede">The AI tools Quorum works with, and how it uses them.</p>}
+          {page === 'developers' && <p className="set-lede">The agents Quorum works with, and how it uses them.</p>}
           {page === 'general' ? (
             <ProfilePage settings={settings} email={showEmail ? email : ''} emailLabel={emailLabel} name={user?.name ?? ''} onSettings={onSettings} info={<AboutLines />}>
               {(nt.liveAssist || (nt.screenContext && voice !== 'dictionary')) && <>
@@ -834,13 +825,12 @@ function ScreenContextRow() {
   const [s, setS] = useState<ScreenContextStatus | null>(null);
   useEffect(() => { window.quorum.screenContextStatus().then(setS).catch(() => setS(null)); }, []);
   if (!s) return null;
-  const desc = !s.on ? 'Adds Screen to Record: the call window is read on this Mac while you record, to name who spoke'
-    : s.granted === false ? 'On, but macOS has not allowed Screen Recording for Quorum yet'
-    : 'On. Record offers Screen, off until you turn it on for a recording; nothing is read at other times';
+  const desc = s.on && s.granted === false ? 'macOS has not allowed Screen Recording for Quorum yet'
+    : 'Reads the call window while you record, to name who spoke';
   return (
-    <Row icon={<IconStack width={18} height={18} className={s.on && s.granted !== false ? 'ok' : undefined} />} title="Screen in Record" desc={desc}>
+    <Row icon={<IconStack width={18} height={18} className={s.on && s.granted !== false ? 'ok' : undefined} />} title="Contextualize what's on the screen" desc={desc}>
       {s.on && s.granted === false && <button className="pill small-pill" onClick={() => window.quorum.screenContextPrivacy()}>Open System Settings</button>}
-      <Toggle on={s.on} onChange={async (on) => setS(await window.quorum.screenContextSet(on))} />
+      <Toggle on={s.on} onChange={async (on) => setS(await window.quorum.screenContextSet(on))} label="Contextualize what's on the screen" />
     </Row>
   );
 }
@@ -1141,7 +1131,7 @@ function DevelopersPage({ settings, onSettings }: { settings: Settings; onSettin
         )} />}
         below={<>
           <div className="conn-check-head">
-            <p className="mcp-lede">Check connection makes sure your AI tools can reach Quorum's meeting notes. It changes nothing in your folder.</p>
+            <p className="mcp-lede">Check connection makes sure your agents can reach Quorum's meeting notes. It changes nothing in your folder.</p>
             <ConnectionCheckButton running={check.running} onRun={check.run} />
           </div>
           {check.result && <ConnectionCheckList result={check.result} running={check.running} onAction={check.act} />}
@@ -1288,7 +1278,7 @@ function VoicePage({ settings, onSettings, dictionaryOnly = false, screenRow = f
   );
   const dictionary = (
     <>
-      <h3>Dictionary</h3>
+      <h3>Translations</h3>
       <div className="set-card">
         <p className="set-hint">{dictionaryOnly ? 'When Quorum hears a word, write it your way instead. Applies to transcripts.' : 'When Quorum hears a word, write it your way instead. Applies to dictation and meeting transcripts.'}</p>
         {words.map((w, i) => (

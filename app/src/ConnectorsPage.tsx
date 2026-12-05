@@ -356,7 +356,7 @@ const metaLine = (x: LibraryConnector, live: Live) => {
   if (x.id === 'apple-calendar') return 'Upcoming meetings on Home';
   if (x.id === 'google-calendar') { const g = googleFor(x, live); return g?.connected ? `${g.account ?? 'Google account'} · ${plural(g.calendars, 'calendar')}` : null; }
   if (x.id === 'claude-code' || x.id === 'codex') return 'quorum MCP server added';
-  if (x.id === 'gemini') return 'Set up in AI tools';
+  if (x.id === 'gemini') return 'Set up in Agents';
   if (x.account) return accountFor(x, live)?.account ?? `${x.name} account`;
   const p = providerFor(x, live);
   if (p) { const plat = platformFor(x, live); return `${p.inCall ? 'In a call now' : 'Listening on this Mac'}${plat?.connected ? ` · ${plural(plat.notes, 'meeting')} imported` : ''}`; }
@@ -759,7 +759,7 @@ function ConnectButton({ connector: x, live, busy, act, onWrongAccount }: { conn
   const prov = providerFor(x, live);
   if (prov?.enabled && prov.installed && prov.access === false) return <button className="pill" onClick={() => window.quorum.axSettingsOpen()}>Open System Settings</button>;
   if (prov?.enabled && !prov.installed) return <button className="pill" disabled={busy} onClick={() => act(async () => { await window.quorum.meetingProviderCheck(); await new Promise((r) => setTimeout(r, 1500)); })}>{busy ? 'Checking…' : 'Check again'}</button>;
-  if (x.kind === 'ai-tool') return <button className="pill primary" onClick={() => window.dispatchEvent(new CustomEvent<OpenSettingsDetail>('quorum-open-settings', { detail: 'developers' }))}>Open AI tools</button>;
+  if (x.kind === 'ai-tool') return <button className="pill primary" onClick={() => window.dispatchEvent(new CustomEvent<OpenSettingsDetail>('quorum-open-settings', { detail: 'developers' }))}>Open Agents</button>;
   const fresh = x.kind === 'mcp-source' && !!sourceFor(x, live)?.freshNext;
   return <button className="pill primary" disabled={busy} onClick={() => act(async () => { const r = await startConnect(x, fresh); if (r.wrongAccount && r.error && onWrongAccount) { onWrongAccount(r.error); return null; } return r; })}>{busy ? connectLabel(x, true, true) : fresh ? 'Connect with a different account' : connectLabel(x, false, false)}</button>;
 }
