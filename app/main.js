@@ -387,6 +387,8 @@ ipcMain.handle('keeper-errors-open', () => { if (existsSync(KEEPER_ERRORS)) shel
 ipcMain.handle('keeper-changelog-open', () => { const f = keeper.status().changelog; if (f && existsSync(f)) shell.openPath(f); });
 ipcMain.handle('keeper-errors-clear', () => keeper.clearErrors());
 let helper;
+// the helper process is gone (exited, or never started: a development copy without its build); calls to it answer at once
+let helperDown = false;
 const asset = (name) => path.join(here, 'assets', name);
 // a meeting can have several capture segments (STOP, GO, STOP...); STOP deletes all of them
 const meeting = { armed: false, capturing: false, id: null, dirs: [], dir: null, transcript: [], title: '', participants: 0, people: new Set(), terms: [], startedAt: null, endedAt: null, notes: null, summary: emptyState(), summaryAt: 0, privateNotes: '', invitees: [], saved: null };
@@ -433,6 +435,7 @@ const helperSend = (cmd) => helper?.stdin.write(JSON.stringify(cmd) + '\n');
 const chat = (text) => { if (!meeting.solo && gate().meetingCapture && provider().chat) helperSend({ cmd: 'chatSend', text }); };
 
 function startHelper() {
+  helperDown = false;
   helper = spawn(HELPER, [], { stdio: ['pipe', 'pipe', 'pipe'] });
   createInterface({ input: helper.stdout }).on('line', (line) => {
     let evt;
@@ -441,9 +444,9 @@ function startHelper() {
     onHelperEvent(evt);
   });
   createInterface({ input: helper.stderr }).on('line', (line) => { log('helper stderr', line); toUI('log', line); });
-  helper.on('exit', (code) => { log('helper exited', code); toUI('log', `helper exited (${code})`); });
+  helper.on('exit', (code) => { helperDown = true; log('helper exited', code); toUI('log', `helper exited (${code})`); });
   // a missing or unrunnable helper (unbuilt checkout, broken install) must not take the whole app down
-  helper.on('error', (err) => { log('helper failed to start', err.message); toUI('log', `Quorum's audio helper could not start (${err.code ?? err.message}). Meetings are off until it is rebuilt.`); helper = null; });
+  helper.on('error', (err) => { helperDown = true; log('helper failed to start', err.message); toUI('log', `Quorum's audio helper could not start (${err.code ?? err.message}). Meetings are off until it is rebuilt.`); helper = null; });
 }
 
 let lastThemPartial = '';
@@ -647,11 +650,14 @@ const axWaiters = [];
 let lastAx = null;
 const pendingCal = new Map();
 // one request to the helper's calendar reader, answered by a calResult with the same id
+// the last calendar permission the helper reported on any answer, so Settings can show it without waiting on the helper
+let calStatusSeen = null;
 function calAsk(cmd) {
   const id = Math.random().toString(36).slice(2);
+  if (helperDown || !helper) return Promise.resolve({ status: 'unavailable', events: [] });
   return new Promise((resolve) => {
     const timer = setTimeout(() => { pendingCal.delete(id); resolve({ status: 'unavailable', events: [] }); }, cmd.cmd === 'calRequest' ? 120000 : 8000);
-    pendingCal.set(id, (r) => { clearTimeout(timer); resolve(r); });
+    pendingCal.set(id, (r) => { clearTimeout(timer); if (typeof r?.status === 'string' && r.status !== 'unavailable') calStatusSeen = r.status; resolve(r); });
     helperSend({ ...cmd, id });
   });
 }
@@ -5315,7 +5321,17 @@ ipcMain.handle('calendar', async () => {
   });
   return { connected: true, status, events, days: c.days, showAll: false, hidden };
 });
-ipcMain.handle('calendar-status', async () => ({ ...calSettings(), status: (await calAsk({ cmd: 'calStatus' })).status, google: gcal.status() }));
+// Settings, Calendar: the helper is asked every time, but a status it reported before answers after 1.5 seconds so the
+// page never waits on a busy helper; when the fresh answer differs, the window hears calendar-changed and reads again
+ipcMain.handle('calendar-status', async () => {
+  const known = calStatusSeen;
+  const asking = calAsk({ cmd: 'calStatus' }).then((r) => {
+    if (known && r.status !== 'unavailable' && r.status !== known) toUI('calendar-changed');
+    return r.status;
+  });
+  const quick = known ? await Promise.race([asking, new Promise((res) => setTimeout(() => res(null), 1500))]) : null;
+  return { ...calSettings(), status: quick ?? known ?? (await asking), google: gcal.status() };
+});
 // Sync on Google Calendar's page: a read past the one-minute cache, then Up next reads the calendar again
 ipcMain.handle('calendar-sync', async () => {
   const win = calendarWindow(calSettings().days);

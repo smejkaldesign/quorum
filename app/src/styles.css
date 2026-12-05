@@ -2937,3 +2937,7 @@ button.meta-pill:hover:not(:disabled), a.meta-pill:hover, .nf-toggle:hover, .nf-
 /* an error is never cut to one line */
 .set-card.one-line-desc .set-text > span:has([role="alert"]), .set-card.one-line-desc .set-text > span:has(.set-error-text) { white-space: normal; overflow: visible; }
 .set-error-text { color: var(--danger); }
+.set-row .skel-icon { width: 18px; height: 18px; border-radius: 5px; }
+.set-row .skel-line-title { display: block; width: 34%; height: 12px; margin: 3px 0 8px; }
+.set-row .skel-line-desc { display: block; width: 62%; height: 10px; }
+.set-skeleton .skel-h { margin-top: 0; }

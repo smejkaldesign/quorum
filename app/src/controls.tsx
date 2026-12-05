@@ -86,3 +86,20 @@ export function Segmented<T extends string>({ options, value, onChange, kind, la
     </Wrap>
   );
 }
+
+// a settings page or card while its first read is out: a heading bar and rows of bars in the page's own layout
+export function SettingsSkeleton({ rows = 3, heading = true }: { rows?: number; heading?: boolean }) {
+  return (
+    <div className="set-skeleton" aria-busy="true" aria-label="Loading">
+      {heading && <span className="skel skel-h" />}
+      <div className="set-card">
+        {Array.from({ length: rows }, (_, i) => (
+          <div key={i} className="set-row skel-row">
+            <span className="skel skel-icon" />
+            <div className="set-text"><span className="skel skel-line-title" /><span className="skel skel-line-desc" /></div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

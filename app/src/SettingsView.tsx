@@ -13,7 +13,7 @@ import { ConnectHint } from './ConnectHint';
 import { connectorsScroll, openConnectors, type ConnectorsTarget } from './connectorsNav';
 import { BY_ID } from '../connectors/catalog';
 import { useSession } from './session';
-import { EmptyState, Modal, ModalActions, Row, Toggle, useMenu } from './controls';
+import { EmptyState, Modal, ModalActions, Row, SettingsSkeleton, Toggle, useMenu } from './controls';
 import { AccountArea, BillingArea, DeleteAccountArea, DeleteOrgArea, EDITION, KnowledgeBasesArea, KnowledgeQueueArea, MembersArea, TeamsArea, WorkspaceConnectorsArea, WorkspaceGuardrailsArea, WorkspaceVoiceArea, useHostedAccounts } from './edition';
 import { TOP_ADMIN_PAGES, canAdmin, flagHiddenPages, modeOf, resolvePage, voiceMode, workspacePages, type Page } from './settingsNav';
 import { AgentRows, ConnectionCheckButton, ConnectionCheckList, mcpLink, useAgents, useConnectionCheck } from './AgentLinks';
@@ -850,8 +850,13 @@ const noop = () => {};
 function CalendarPage({ onConnector }: { onConnector: (id: string) => void }) {
   const [cal, setCal] = useState<CalendarSettings | null>(null);
   const [busy, setBusy] = useState(false);
-  useEffect(() => { window.quorum.calendarStatus().then(setCal); }, []);
-  if (!cal) return null;
+  useEffect(() => {
+    const read = () => window.quorum.calendarStatus().then(setCal).catch(() => {});
+    read();
+    // the Mac's answer can land after the first read, which uses the last one Quorum heard
+    return window.quorum.onCalendarChanged(read);
+  }, []);
+  if (!cal) return <SettingsSkeleton rows={3} />;
   const on = !!cal.enabled && cal.status === 'granted';
   const connect = async () => { setBusy(true); setCal(await window.quorum.calendarConnect()); setBusy(false); };
   const macDesc = on ? 'Connected · upcoming meetings show on Home'

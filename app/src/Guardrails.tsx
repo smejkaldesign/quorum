@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { GuardrailRule, GuardrailsState } from './quorum';
-import { Modal, ModalActions, Row, Toggle, useMenu } from './controls';
+import { Modal, ModalActions, Row, Toggle, useMenu, SettingsSkeleton } from './controls';
 import { useFlag } from './flags';
 import { IconCheck, IconClose, IconFolder, IconLock, IconMore, IconPlus, IconSearch, IconShield, IconTrash } from './icons';
 
@@ -29,7 +29,7 @@ export function GuardrailsPage() {
   // opening the page scans the Agent OS again, so a rule added to CLAUDE.md or a newly tagged folder shows up here
   const refresh = (fresh = false) => window.quorum.guardrailsGet(fresh ? { fresh: true } : undefined).then((s) => { if (s) setSt(s); }).catch(() => {});
   useEffect(() => { refresh(true); }, []);
-  if (!st) return null;
+  if (!st) return <SettingsSkeleton rows={4} />;
   const act = async (fn: () => Promise<{ ok?: boolean; error?: string } | null>) => { setError(''); const r = await fn(); if (r?.error) setError(r.error); await refresh(); };
   const builtIns = st.rules.filter((r) => r.source === 'built-in');
   const fromOs = st.rules.filter((r) => r.source === 'agent-os');
