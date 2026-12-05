@@ -1233,7 +1233,7 @@ h3 .soon, .set-zero strong .soon { font-size: 11px; margin-left: 8px; vertical-a
 .conn-alt-row { display: flex; align-items: center; gap: 10px; }
 .conn-alt-row code { font: 12px/1.4 var(--mono); color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
 
-.conn-alert { display: flex; flex-direction: column; gap: 3px; margin: 22px 0 6px; padding: 14px 16px; border-radius: 12px; border: 1px solid rgba(var(--issue-rgb), 0.35); background: rgba(var(--issue-rgb), 0.08); font-size: 13px; line-height: 1.45; }
+.conn-alert { display: flex; flex-direction: column; gap: 3px; margin: 22px 0 6px; padding: 14px 16px; border-radius: 12px; border: 1px solid rgba(var(--issue-rgb), 0.35); background: linear-gradient(0deg, rgba(var(--issue-rgb), 0.12) 0%, rgba(var(--issue-rgb), 0.02) 100%), #0d0d0e; font-size: 13px; line-height: 1.45; }
 .conn-alert strong { color: #ff6961; font-weight: 600; }
 .conn-alert span { color: var(--text); }
 .conn-alert .pill { align-self: flex-start; margin-top: 8px; }
@@ -1249,8 +1249,11 @@ h3 .soon, .set-zero strong .soon { font-size: 11px; margin-left: 8px; vertical-a
 .skel-title { width: 140px; height: 14px; }
 .skel-meta { width: 180px; height: 12px; margin-left: auto; }
 
-.conn-jobcard.on { border-color: rgba(52, 199, 89, 0.55); background: linear-gradient(180deg, rgba(255, 255, 255, 0.03) 0%, rgba(0, 0, 0, 0.25) 100%); }
-.conn-jobcard .conn-badge { display: inline-flex; align-items: center; gap: 6px; margin: 0 0 10px; font-size: 13px; font-weight: 600; color: #34c759; }
+/* connected and alert cards: near-black with a tint that rises from the bottom, green when connected, red on an alert */
+.conn-jobcard.on { border-color: rgba(52, 199, 89, 0.45); background: linear-gradient(0deg, rgba(52, 199, 89, 0.12) 0%, rgba(52, 199, 89, 0.02) 100%), #0d0d0e; }
+.conn-jobcard .conn-badge { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: 13px; font-weight: 600; color: #34c759; }
+/* the Connected row: the badge left and Cancel right, with the same space below as the card has above */
+.conn-jobhead { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 26px; margin-bottom: 16px; }
 
 .conn-tabs { display: flex; gap: 4px; margin: 20px 0 8px; border-bottom: 1px solid var(--line-2); }
 .conn-tabs button { padding: 8px 12px; margin-bottom: -1px; font-size: 13px; font-weight: 600; color: var(--muted); border-bottom: 2px solid transparent; letter-spacing: 0.02em; }
@@ -2921,3 +2924,13 @@ button.meta-pill:hover:not(:disabled), a.meta-pill:hover, .nf-toggle:hover, .nf-
 
 /* Home's Today: a call that ended with no note yet; a call whose notes are late or not coming reads in the muted color */
 .hist-waiting.late .hist-sub-text, .hist-waiting.none .hist-sub-text { color: var(--muted); }
+
+/* one line of description, cut with an ellipsis; the full text is in the title */
+.connect-hint.one-line .connect-hint-text { min-width: 0; }
+.connect-hint.one-line .connect-hint-text em, .set-row .one-line, .src-status.one-line { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.agent-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.agent-line .src-status { margin: 0; min-width: 0; }
+
+/* Memory, Maintenance: one line of description per row; the full text shows on hover */
+.set-card.one-line-desc .set-text { min-width: 0; }
+.set-card.one-line-desc .set-text > span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
