@@ -1,3 +1,4 @@
+import { useCatchupControl } from './Catchup';
 import { ConfirmModal } from './ConfirmModal';
 import { ErrorBoundary } from './ErrorBoundary';
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
@@ -27,7 +28,7 @@ import { LocalModelsCard } from './LocalModels';
 import {
   IconBell, IconBrain, IconBuilding, IconCalendar, IconChat, IconFolder, IconGrid, IconKeyboard, IconLock,
   IconChevron, IconCode, IconExternal, IconGlobe, ProviderMark, IconMic, IconMore, IconNotes, IconPeople, IconPerson, IconPlus, IconPower, IconReset, IconSliders, IconStack, IconCheck, IconCopy, IconShield, IconSearch, IconClose, Wave,
-  IconInfo, IconQuorum, IconUpload, IconScale,
+  IconInfo, IconQuorum, IconUpload, IconScale, IconListCheck,
 } from './icons';
 
 type Nav = { id: Page; label: string; icon: (p: { width?: number; height?: number }) => ReactNode; soon?: boolean };
@@ -210,7 +211,7 @@ export function SettingsView({ open, brain, settings, onSettings, onConnect, onD
             <BillingArea />
           ) : page === 'memory' ? (
             <>
-              <SecondBrain part="folder" brain={brain} onConnect={onConnect} onDisconnect={onDisconnect} onBrain={onBrain} onViewConnector={goConnector} />
+              <SecondBrain part="folder" brain={brain} onConnect={onConnect} onDisconnect={onDisconnect} onBrain={onBrain} onViewConnector={goConnector} health={<HealthRow drafts={settings.memoryDrafts === true} />} />
               {brain && <MemoryUpdatesCard settings={settings} onSettings={onSettings} advanced={<><MemoryRulesCard /><LocalModelsCard /></>}
                 extra={<><KeeperRows brain={brain} /><ModelPassRow compact /></>} />}
             </>
@@ -254,7 +255,7 @@ function OrgVoiceLocal({ onGo }: { onGo: (p: Page) => void }) {
 }
 
 // the Agent OS, where Quorum saves notes, and meeting notes from other apps; Add takes a folder by hand when there's no connector for that app
-function SecondBrain({ part, brain, onConnect, onDisconnect, onBrain, onViewConnector, extra }: { extra?: ReactNode; part: 'folder' | 'meetings'; brain: Brain | null; onConnect: () => void; onDisconnect: () => void; onBrain?: (b: Brain) => void; onViewConnector: (id: string) => void }) {
+function SecondBrain({ part, brain, onConnect, onDisconnect, onBrain, onViewConnector, extra, health }: { extra?: ReactNode; health?: ReactNode; part: 'folder' | 'meetings'; brain: Brain | null; onConnect: () => void; onDisconnect: () => void; onBrain?: (b: Brain) => void; onViewConnector: (id: string) => void }) {
   // the setup interview again, on a folder Quorum built: prefilled with the saved answers
   const [setup, setSetup] = useState<SetupDraft | null>(null);
   const [applying, setApplying] = useState(false);
@@ -362,6 +363,7 @@ function SecondBrain({ part, brain, onConnect, onDisconnect, onBrain, onViewConn
               </span>
             )}
         </Row>
+        {brain && health}
       </div>
       {brain?.made === 'quorum' && <AgentOsCard brain={brain} onSetup={openSetup} />}
       {applied && <p className="setup-note" role="status">{applied}</p>}
@@ -517,6 +519,12 @@ function ProfilePage({ settings, email, emailLabel, name, onSettings, children, 
 // one zip of every note, meeting note and chat, saved where the person picks. The notes are already plain markdown
 // files in the vault; the archive also holds the chats, which only Quorum's own folder has
 type ExportState = { phase: 'idle' | 'running' | 'done' | 'error'; done?: number; total?: number; path?: string; files?: number; skipped?: number; error?: string };
+// under the memory folder: Check everything now, which reads every note the agent has not read yet in one pass
+function HealthRow({ drafts }: { drafts: boolean }) {
+  const catchup = useCatchupControl(drafts);
+  return <Row icon={<IconListCheck width={18} height={18} />} title="Current health of the memory" desc={null}>{catchup.control}</Row>;
+}
+
 // Export, as a line of the Account card: the state in one line, then Show in Finder and Export
 function ExportLine() {
   const [state, setState] = useState<ExportState>({ phase: 'idle' });

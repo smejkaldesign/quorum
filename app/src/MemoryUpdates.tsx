@@ -3,7 +3,6 @@ import { useEffect, useState, type ReactNode } from 'react';
 import type { LiveRun, MemoryReview, MemoryVersion, Settings } from './quorum';
 import { Row, Segmented, Toggle } from './controls';
 import { Section } from './NoteTools';
-import { useCatchupControl } from './Catchup';
 import { IconArrowDown, IconArrowUp, IconChevron, IconClock, IconHighlight, IconListCheck, IconStop } from './icons';
 
 // Review of the changes Quorum's agents make to vault notes (memoryVersions.js) and of the issues Memory health finds
@@ -139,7 +138,6 @@ export function MemoryUpdatesCard({ settings, onSettings, advanced, extra }: { s
     const n = Math.round(Number(el.value));
     if (Number.isFinite(n) && n >= 1 && n <= 6) { el.value = String(n); if (n !== parallel) save({ memoryCatchupParallel: n }); } else el.value = String(parallel);
   };
-  const catchup = useCatchupControl(settings.memoryDrafts === true);
   return (
     <>
       <h3>Maintenance</h3>
@@ -148,9 +146,6 @@ export function MemoryUpdatesCard({ settings, onSettings, advanced, extra }: { s
         <Row icon={<IconListCheck width={18} height={18} />} title="Check memory in the background"
           hint="Memory health looks for out-of-date, duplicate, oversized and unlinked notes, frontmatter that does not fit its folder, misplaced confidential marks and written secrets. It checks every 3.5 hours and once a day while you are away. Turn this off to pause those checks; notes you save are still checked." desc="Checks for stale, duplicate and unlinked notes every few hours.">
           <Toggle on={settings.memorySweeps !== false} onChange={(v) => save({ memorySweeps: v })} />
-        </Row>
-        <Row icon={<IconListCheck width={18} height={18} />} title="Check everything now" desc={catchup.desc}>
-          {catchup.control}
         </Row>
         <Row icon={<IconListCheck width={18} height={18} />} title="Auto-approve memory updates"
           hint="Changes Quorum's agents make to your notes count as approved when they are made. Turn this off to accept each change in the Memory tab." desc="Changes Quorum's agents make count as approved.">
