@@ -2941,3 +2941,4 @@ button.meta-pill:hover:not(:disabled), a.meta-pill:hover, .nf-toggle:hover, .nf-
 .set-row .skel-line-title { display: block; width: 34%; height: 12px; margin: 3px 0 8px; }
 .set-row .skel-line-desc { display: block; width: 62%; height: 10px; }
 .set-skeleton .skel-h { margin-top: 0; }
+.set-line-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }

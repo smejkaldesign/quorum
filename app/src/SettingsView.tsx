@@ -190,16 +190,16 @@ export function SettingsView({ open, brain, settings, onSettings, onConnect, onD
           {page === 'connectors' && !connectorDetail && !connLib && <p className="set-lede">The apps and MCP servers Quorum is connected to, by area.</p>}
           {page === 'developers' && <p className="set-lede">The AI tools Quorum works with, and how it uses them.</p>}
           {page === 'preferences' ? (
-            <ProfilePage settings={settings} email={showEmail ? email : ''} emailLabel={emailLabel} name={user?.name ?? ''} onSettings={onSettings}>
+            <ProfilePage settings={settings} email={showEmail ? email : ''} emailLabel={emailLabel} name={user?.name ?? ''} onSettings={onSettings} info={<AboutLines />}>
+              {(nt.liveAssist || (nt.screenContext && voice !== 'dictionary')) && <>
               <h3>General</h3>
               <div className="set-card">
                 {nt.liveAssist && <Row icon={<IconChat width={18} height={18} />} title="Suggest answers from my notes" desc="Offers your notes when someone asks you a question">
                   <Toggle on={settings.suggestions !== false} onChange={(v) => set({ suggestions: v })} />
                 </Row>}
                 {nt.screenContext && voice !== 'dictionary' && <ScreenContextRow />}
-                <Row icon={<IconLock width={18} height={18} />} title="Data" desc="Transcribed on this Mac, answered by Claude Enterprise" />
               </div>
-              <AboutCard />
+              </>}
             </ProfilePage>
           ) : page === 'knowledge' ? (
             <KnowledgePage />
@@ -485,7 +485,7 @@ function Field({ value, placeholder, onSave }: { value: string; placeholder?: st
   );
 }
 
-function ProfilePage({ settings, email, emailLabel, name, onSettings, children }: { settings: Settings; email: string; emailLabel: string; name: string; onSettings: (s: Settings) => void; children?: ReactNode }) {
+function ProfilePage({ settings, email, emailLabel, name, onSettings, children, info }: { settings: Settings; email: string; emailLabel: string; name: string; onSettings: (s: Settings) => void; children?: ReactNode; info?: ReactNode }) {
   const p = settings.profile ?? {};
   const save = async (patch: Partial<Profile>) => onSettings(await window.quorum.setSettings({ profile: patch }));
   // one name for both uses: the profile shown in Settings and settings.userName, which names the recorder in every note
@@ -507,6 +507,7 @@ function ProfilePage({ settings, email, emailLabel, name, onSettings, children }
         <div className="set-line"><div className="set-label"><strong>Your name</strong><span>How Quorum names you in notes and transcripts</span></div><Field value={settings.userName || p.name || name} placeholder={name} onSave={saveName} /></div>
         <div className="set-line"><strong>Job title</strong><Field value={p.title ?? ''} onSave={(v) => save({ title: v })} /></div>
         <div className="set-line"><strong>LinkedIn URL</strong><Field value={p.linkedin ? `linkedin.com/in/${p.linkedin}` : ''} placeholder="linkedin.com/in/username" onSave={(v) => save({ linkedin: v.trim().replace(/^.*linkedin\.com\/in\//, '').replace(/[/?#].*$/, '') })} /></div>
+        {info}
       </div>
       {children}
 
@@ -903,33 +904,33 @@ function CalendarPage({ onConnector }: { onConnector: (id: string) => void }) {
   );
 }
 
-// the version this is, whether a newer one is ready, and a check on request; a failure shows here, never as a popup
-function AboutCard() {
+// read-only lines at the end of the Account card: where data is handled, the version with its update state (and the
+// update action when one is ready), and the beta line. A failed check shows here, never as a popup
+function AboutLines() {
   const [u, setU] = useState<UpdateState | null>(null);
   useEffect(() => { window.quorum.updateStatus().then((s) => setU(s ?? null)).catch(() => {}); return window.quorum.onUpdate(setU); }, []);
   // the beta line: what this install reports and under which id, as long as the gate is part of the build
   const [beta, setBeta] = useState<BetaState | null>(null);
   useEffect(() => { Promise.resolve(window.quorum.betaStatus?.()).then((b) => setBeta(b ?? null)).catch(() => {}); }, []);
-  if (!u) return null;
-  const when = u.checkedAt ? new Date(u.checkedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : null;
-  const desc = u.status === 'off' ? (u.current ? 'A development copy; updates come with the installed app' : 'No update feed for this build')
+  const when = u?.checkedAt ? new Date(u.checkedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : null;
+  const desc = !u ? '' : u.status === 'off' ? (u.current ? 'Development copy' : 'No update feed for this build')
     : u.status === 'checking' ? 'Checking for updates…'
     : u.status === 'downloading' ? `Downloading ${u.version ?? 'the update'}${u.percent ? ` · ${u.percent}%` : ''}`
-    : u.status === 'ready' ? `Quorum ${u.version} is downloaded and installs when you choose Update`
-    : u.status === 'failed' ? `Could not check for updates${u.error ? `: ${u.error}` : ''}`
-    : `Up to date${when ? ` · checked at ${when}` : ''}`;
+    : u.status === 'ready' ? `${u.version} is ready`
+    : u.status === 'failed' ? `Update check failed${u.error ? `: ${u.error}` : ''}`
+    : `Up to date${when ? ` · checked ${when}` : ''}`;
   return (
     <>
-      <h3>About</h3>
-      <div className="set-card">
-        <Row icon={<IconQuorum width={18} height={18} />} title={`Quorum ${u.current}`} desc={desc}>
-          {u.status === 'ready' ? <button className="pill primary" onClick={() => window.quorum.updateInstall()}>Update and restart</button>
-            : u.status !== 'off' && <button className="pill" disabled={u.status === 'checking' || u.status === 'downloading'} onClick={() => window.quorum.updateCheck()}>Check for updates</button>}
-        </Row>
-        {beta?.on && (
-          <Row icon={<IconInfo width={18} height={18} />} title="Beta" desc={`This install reports its access code${beta.code ? ` (${beta.code})` : ''}, an anonymous machine id and the app version to Quorum once a day, so active installs can be counted while the beta lasts. Machine id: ${beta.machineId ?? 'not assigned yet'}.`} />
-        )}
-      </div>
+      <div className="set-line"><strong>Data</strong><span className="muted set-line-value">Transcribed on this Mac, answered by Claude Enterprise</span></div>
+      {u && (
+        <div className="set-line"><strong>Version</strong>
+          <div className="set-line-end">
+            <span className="muted set-line-value">{`Quorum ${u.current}`} · {desc}</span>
+            {u.status === 'ready' && <button className="pill small-pill primary" onClick={() => window.quorum.updateInstall()}>Update and restart</button>}
+          </div>
+        </div>
+      )}
+      {beta?.on && <div className="set-line"><strong>Beta</strong><span className="muted set-line-value" title={`This install reports its access code, an anonymous machine id and the app version to Quorum once a day.`}>{beta.code ? `Access code ${beta.code}` : 'Beta install'}</span></div>}
     </>
   );
 }
