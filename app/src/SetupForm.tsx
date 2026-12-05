@@ -1,13 +1,13 @@
 import type { SetupAnswers, SetupInput, SetupPack, SetupTemplate } from './quorum';
-import { ADDONS, PACKS, TEMPLATES, routinesOf } from '../agentPacks.js';
+import { ADDONS, PACKS, TEMPLATES } from '../agentPacks.js';
 import { Segmented, Toggle } from './controls';
+import { IconCheck } from './icons';
 
 // the setup interview: a template, the add-ons it presets (agentPacks.js) and a few short answers that shape a
 // Quorum-built Agent OS. Shared by onboarding (first creation) and Settings, Memory (run again). Lists are typed as
 // comma-separated text and split on save
 const TEMPLATE_IDS: SetupTemplate[] = ['personal', 'founder', 'team-lead'];
 export const TEMPLATE_INFO = TEMPLATE_IDS.map((id) => ({ id, name: TEMPLATES[id].name, desc: TEMPLATES[id].desc }));
-const CORE_ROUTINES = routinesOf(['core']).join(', ');
 
 export type SetupDraft = { template: SetupTemplate; role: string; goals: string; projects: string; people: string; organize: 'areas' | 'plain'; packs: SetupPack[]; autoPeople: boolean };
 export const emptyDraft = (): SetupDraft => ({ template: 'personal', role: '', goals: '', projects: '', people: '', organize: 'areas', packs: [...TEMPLATES.personal.packs], autoPeople: true });
@@ -29,7 +29,7 @@ export function SetupForm({ draft, onChange, note, lockOrganize = false }: { dra
       {note && <p className="setup-note">{note}</p>}
       <div className="setup-tiles" role="radiogroup" aria-label="Template">
         {TEMPLATE_INFO.map((t) => (
-          <button key={t.id} type="button" role="radio" aria-checked={draft.template === t.id} className={`onb-tile setup-tile ${draft.template === t.id ? 'on' : ''}`} onClick={() => onChange({ ...draft, template: t.id, packs: [...TEMPLATES[t.id].packs] })}>
+          <button key={t.id} type="button" role="radio" aria-checked={draft.template === t.id} className={`onb-tile setup-tile ${draft.template === t.id ? 'on' : ''}`} onClick={() => { if (t.id !== draft.template) onChange({ ...draft, template: t.id, packs: [...TEMPLATES[t.id].packs] }); }}>
             <span><strong>{t.name}</strong><em>{t.desc}</em></span>
           </button>
         ))}
@@ -38,20 +38,21 @@ export function SetupForm({ draft, onChange, note, lockOrganize = false }: { dra
       <label className="set-field wide onb-field"><span className="onb-label">Working toward</span><input value={draft.goals} placeholder="Ship the first version this quarter" onChange={(e) => set('goals', e.target.value)} /></label>
       <label className="set-field wide onb-field"><span className="onb-label">Projects</span><input value={draft.projects} placeholder="Names, separated by commas" onChange={(e) => set('projects', e.target.value)} /></label>
       <label className="set-field wide onb-field"><span className="onb-label">People</span><input value={draft.people} placeholder="Who you work with, separated by commas" onChange={(e) => set('people', e.target.value)} /></label>
-      <div className="setup-addons-head"><span className="onb-label">Add-ons</span><span className="setup-example">Core is always included: daily notes, people, projects, session logs and the routines {CORE_ROUTINES}.</span></div>
+      <div className="setup-addons-head"><span className="onb-label">Add-ons</span><span className="setup-example">Always included: inbox, daily notes, people, projects, knowledge, meetings and session logs, with routines to start the day, capture, recall, sort the inbox, prep and follow up meetings, and save a session. Pick any number of add-ons.</span></div>
       <div className="setup-addons" role="group" aria-label="Add-ons">
         {ADDONS.map((id) => {
           const on = draft.packs.includes(id);
           return (
-            <button key={id} type="button" role="checkbox" aria-checked={on} className={`onb-tile setup-tile setup-addon ${on ? 'on' : ''}`} title={PACKS[id].desc}
+            <button key={id} type="button" role="checkbox" aria-checked={on} className={`onb-tile setup-tile setup-addon ${on ? 'on' : ''}`}
               onClick={() => set('packs', on ? draft.packs.filter((x) => x !== id) : [...draft.packs, id])}>
+              <span className="setup-check" aria-hidden="true">{on && <IconCheck width={12} height={12} />}</span>
               <span><strong>{PACKS[id].name}</strong><em>{PACKS[id].desc}</em></span>
             </button>
           );
         })}
       </div>
       <div className="onb-row setup-auto">
-        <span className="setup-auto-text"><strong>Notes for people you meet often</strong><em>Quorum adds a note for anyone in 3 or more of your meetings in two months, and keeps every person and project note listing its meetings, people and decisions.</em></span>
+        <span className="setup-auto-text"><strong>Notes for people you meet often</strong><em id="setup-auto-desc">Quorum adds a note for anyone in three or more of your meetings in the last two months.</em></span>
         <Toggle on={draft.autoPeople} onChange={(v) => set('autoPeople', v)} label="Notes for people you meet often" />
       </div>
       <div className="onb-row setup-organize">

@@ -15,7 +15,7 @@ export const AREA = {
   career: { n: '09', plain: 'career', title: 'Career', desc: 'Your job search: applications, companies, interview prep and the stories you tell.' },
   content: { n: '10', plain: 'content', title: 'Content', desc: 'Ideas, drafts and published pieces.' },
   learning: { n: '11', plain: 'learning', title: 'Learning', desc: 'One note per book, course, article or video: what it says and how it applies to you.' },
-  life: { n: '12', plain: 'life', title: 'Life', desc: 'Personal life: health, home, money, goals. Every note here is marked `confidential: personal`.' },
+  life: { n: '12', plain: 'life', title: 'Life', desc: 'Personal life: health, home, money, goals. Add `confidential: personal` to the frontmatter of every note here.' },
   decisions: { n: null, plain: 'decisions', title: 'Decisions', desc: 'One entry per decision: Context, Options, Choice, Outcome.' },
   sessions: { n: null, plain: 'sessions', title: 'Sessions', desc: 'One log per day of work with your AI: what was done, decided and left open.' },
   reviews: { n: null, plain: 'reviews', title: 'Reviews', desc: 'One weekly review per week, named `YYYY-Www.md`.' },
@@ -81,9 +81,10 @@ Quorum adds a line under **Meetings** for every meeting note it saves that day. 
    - ...
    \`\`\`
 
-2. File what was learned where it belongs. A fact about a person goes in their note in \`${f('people')}/\`, a project's status or next step in its note in \`${f('projects')}/\`, anything that stays true in \`${f('knowledge')}/\`. Edit the existing note; create one only when none exists.
-${has('decisions') ? `3. Record each real decision with the log-decision routine (\`.claude/skills/log-decision/SKILL.md\`).\n4.` : '3.'} Add one line to \`index.md\` for every note you created: \`- [[note-name]] - what it is\`.
-${has('decisions') ? '5.' : '4.'} Answer with the list of files you changed. Never write secrets, passwords or keys into any note.
+2. In today's daily note (\`${f('daily')}/YYYY-MM-DD.md\`), add one line under **Notes** linking the session log, and mark finished **Focus** items done.
+3. File what was learned where it belongs. A fact about a person goes in their note in \`${f('people')}/\`, a project's status or next step in its note in \`${f('projects')}/\`, anything that stays true in \`${f('knowledge')}/\`. Edit the existing note; create one only when none exists.
+${has('decisions') ? `4. Record each real decision with the log-decision routine (\`.claude/skills/log-decision/SKILL.md\`).\n5.` : '4.'} Add one line to \`index.md\` for every note you created: \`- [[note-name]] - what it is\`.
+${has('decisions') ? '6.' : '5.'} Answer with the list of files you changed. Never write secrets, passwords or keys into any note.
 `),
   },
   recall: {
@@ -108,9 +109,43 @@ For each file in \`${f('inbox')}/\` other than README.md:
 2. Before you create a note, search for one that already covers it. Merging beats a near-duplicate.
 3. Give a moved note a short, plain file name, a \`## Related\` section with 2 to 8 \`[[links]]\`, and one line in \`index.md\`.
 4. When you cannot tell where something goes, leave it in the inbox and ask.
-5. Never delete a capture. After merging one, move the original to the folder it was merged into or ask the person.
+5. Never delete a capture. After merging one, move the original to \`${f('inbox')}/done/\`.
 
 Answer with a short table: capture, where it went.
+`),
+  },
+  capture: {
+    summary: 'write a thought, link or task to the inbox to sort later',
+    file: (f) => skill('capture', 'Capture something quickly. Writes a thought, link, idea or task to the inbox with the date and where it came from. Use when the person says note this, remember this, capture or jot down.', `
+# Capture
+
+1. Write \`${f('inbox')}/YYYY-MM-DD-<short-name>.md\`:
+
+   \`\`\`
+   ---
+   captured: YYYY-MM-DD
+   source: where it came from (a meeting, a link, a conversation)
+   ---
+   # <one line>
+
+   <the capture in the person's words>
+   \`\`\`
+
+2. Keep the person's wording. Do not sort or merge it now; the sort-inbox routine does that later.
+3. Answer with one line naming the file.
+`),
+  },
+  'follow-up-meeting': {
+    summary: 'turn a finished meeting into action items, decisions and updated notes',
+    file: (f, has) => skill('follow-up-meeting', 'Follow up on a meeting that just ended. Moves its action items, decisions and new facts into the right notes. Use when the person says follow up, process this meeting, or asks what came out of a meeting.', `
+# Follow up a meeting
+
+1. Read the meeting note (\`get_meeting\` when the Quorum tools are available, else the note in \`${f('meetings')}/\`).
+2. Put each action item in the note of the project or person it belongs to, with the owner and a date when one was said.
+3. ${has('decisions') ? 'Record each decision with the log-decision routine.' : 'Add each decision under `## Decisions` in its project note.'}
+4. Add new facts about people to their notes in \`${f('people')}/\`.
+5. Add the person's own open items to today's daily note under **Focus** or **Carried over**.
+6. Answer with the action items by owner. Do not edit the meeting note itself.
 `),
   },
   'prep-meeting': {
@@ -121,7 +156,7 @@ Answer with a short table: capture, where it went.
 1. Work out who and what the meeting is about. Ask when it is not clear.
 2. ${TOOLS}
 3. For each person and project, use \`entity\` (or their notes in \`${f('people')}/\` and \`${f('projects')}/\`): the last two or three meetings, what was promised, what is still open, recent decisions.
-4. Write the prep under the meeting's line in today's daily note (\`${f('daily')}/YYYY-MM-DD.md\`):
+4. Write the prep under the meeting's line in the daily note for the meeting's day (\`${f('daily')}/YYYY-MM-DD.md\`). Create the note or the meeting line when it is missing:
 
    \`\`\`
    - Last time: ...
@@ -179,7 +214,7 @@ Answer with a short table: capture, where it went.
    \`\`\`
 
 3. Link every item to the note it came from. Keep each section to five lines or fewer.
-4. Ask the person to confirm the top three, then copy them into Monday's daily note under **Focus**.
+4. Ask the person to confirm the top three, then copy them into next Monday's daily note under **Focus**. Create that note when it is missing.
 `),
   },
   'account-brief': {
@@ -223,7 +258,7 @@ Each report has one file: \`${f('oneOnOnes')}/<name>.md\`, newest meeting at the
 
 **After**
 1. Under the same section, record what was discussed, what each person committed to, and anything to follow up.
-2. Move personal or sensitive details into a note marked \`confidential: people\`.
+2. Add \`confidential: people\` to the frontmatter of this file before it holds anything personal or sensitive.
 `),
   },
   'track-application': {
@@ -292,33 +327,33 @@ Each report has one file: \`${f('oneOnOnes')}/<name>.md\`, newest meeting at the
 export const PACKS = {
   core: {
     name: 'Core', always: true, version: 1,
-    desc: 'Inbox, daily notes, people, projects, knowledge, meetings and session logs, with routines to start the day, save a session, recall, sort the inbox and prep meetings.',
+    desc: 'Inbox, daily notes, people, projects, knowledge, meetings and session logs, with routines to start the day, capture, recall, sort the inbox, prep and follow up meetings, and save a session.',
     areas: ['inbox', 'daily', 'people', 'projects', 'knowledge', 'meetings', 'sessions'],
-    routines: ['start-day', 'save-session', 'recall', 'sort-inbox', 'prep-meeting'],
+    routines: ['start-day', 'save-session', 'capture', 'recall', 'sort-inbox', 'prep-meeting', 'follow-up-meeting'],
     confidential: ['personal'],
   },
-  decisions: { name: 'Decisions log', version: 1, desc: 'A log of decisions with context, options and outcome, and a routine to record one.', areas: ['decisions'], routines: ['log-decision'] },
-  'weekly-review': { name: 'Weekly review', version: 1, desc: 'A weekly review of what moved and what is stuck, and the top three for next week.', areas: ['reviews'], routines: ['weekly-review'] },
+  decisions: { name: 'Decisions log', version: 1, desc: 'Log decisions and their outcomes', areas: ['decisions'], routines: ['log-decision'] },
+  'weekly-review': { name: 'Weekly review', version: 1, desc: 'A weekly recap and next week\'s top three', areas: ['reviews'], routines: ['weekly-review'] },
   company: {
-    name: 'Company', version: 1, desc: 'How the company runs: a plan with goals, metrics and bets.', areas: ['company'], routines: [], confidential: ['finance'],
+    name: 'Company', version: 1, desc: 'A company plan: goals, metrics, bets', areas: ['company'], routines: [], confidential: ['finance'],
     starters: (f) => ({ [`${f('company')}/plan.md`]: '---\ntype: plan\n---\n# Company plan\n\n## Goals this quarter\n\n## Metrics\n\n## Bets\n\n## Related\n' }),
   },
-  customers: { name: 'Customers', version: 1, desc: 'A note per customer and a routine that briefs you on an account.', areas: ['customers'], routines: ['account-brief'] },
-  'one-on-ones': { name: 'One-on-ones', version: 1, desc: 'A running agenda per report and a routine to prep and record each one-on-one.', areas: ['oneOnOnes'], routines: ['prep-one-on-one'], confidential: ['people'] },
+  customers: { name: 'Customers', version: 1, desc: 'A note and a brief per customer', areas: ['customers'], routines: ['account-brief'] },
+  'one-on-ones': { name: 'One-on-ones', version: 1, desc: 'A running agenda per report', areas: ['oneOnOnes'], routines: ['prep-one-on-one'], confidential: ['people'] },
   'job-search': {
-    name: 'Job search', version: 1, desc: 'An applications tracker, your stories, and routines to track applications and prep interviews.', areas: ['career'], routines: ['track-application', 'interview-prep'],
+    name: 'Job search', version: 1, desc: 'Applications, stories and interview prep', areas: ['career'], routines: ['track-application', 'interview-prep'],
     starters: (f) => ({
       [`${f('career')}/applications.md`]: '# Applications\n\n| Company | Role | Stage | Next step | Updated |\n|---|---|---|---|---|\n',
       [`${f('career')}/stories.md`]: '# Stories\n\nOne story per heading: the situation, what you did, the result, with numbers when you have them.\n',
     }),
   },
   content: {
-    name: 'Writing and content', version: 1, desc: 'An ideas list, drafts, and a routine that drafts a post from your notes.', areas: ['content'], routines: ['draft-post'],
+    name: 'Writing and content', version: 1, desc: 'Ideas, drafts and posts from your notes', areas: ['content'], routines: ['draft-post'],
     starters: (f) => ({ [`${f('content')}/ideas.md`]: '# Ideas\n\nOne line per idea. Add a link to the draft once there is one.\n\n' }),
   },
-  learning: { name: 'Learning', version: 1, desc: 'A note per book, course or article, and a routine to capture one.', areas: ['learning'], routines: ['capture-source'] },
+  learning: { name: 'Learning', version: 1, desc: 'A note per book, course or article', areas: ['learning'], routines: ['capture-source'] },
   life: {
-    name: 'Personal life', version: 1, desc: 'A private area for health, home, money and goals, kept out of anything shared.', areas: ['life'], routines: [],
+    name: 'Personal life', version: 1, desc: 'A private area for health, home and money', areas: ['life'], routines: [],
     starters: (f) => ({ [`${f('life')}/goals.md`]: '---\nconfidential: personal\n---\n# Personal goals\n\n## This year\n\n## This quarter\n' }),
   },
 };
@@ -326,9 +361,9 @@ export const PACKS = {
 export const ADDONS = Object.keys(PACKS).filter((id) => !PACKS[id].always);
 
 export const TEMPLATES = {
-  personal: { name: 'Personal', desc: 'Your notes, learning and personal life, with a weekly review.', packs: ['weekly-review', 'learning', 'life'] },
-  founder: { name: 'Founder', desc: 'Adds a company area, customers and a decisions log.', packs: ['company', 'customers', 'decisions', 'weekly-review'] },
-  'team-lead': { name: 'Team lead', desc: 'Adds one-on-ones and a decisions log.', packs: ['one-on-ones', 'decisions', 'weekly-review'] },
+  personal: { name: 'Personal', desc: 'Adds decisions, a weekly review, learning and a private life area.', packs: ['decisions', 'weekly-review', 'learning', 'life'] },
+  founder: { name: 'Founder', desc: 'Adds a company area, customers, decisions and a weekly review.', packs: ['company', 'customers', 'decisions', 'weekly-review'] },
+  'team-lead': { name: 'Team lead', desc: 'Adds one-on-ones, decisions and a weekly review.', packs: ['one-on-ones', 'decisions', 'weekly-review'] },
 };
 
 // the installed packs, core first and in catalog order; unknown ids are dropped

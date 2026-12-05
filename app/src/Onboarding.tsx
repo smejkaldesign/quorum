@@ -216,7 +216,7 @@ function AgentOsStep({ brain, status, onBrain, onBack, onNext, catchup, onCatchu
             <button className="pill" onClick={async () => { const d = await window.quorum.onboardingPickDir(); if (d) setDir(d); }}>Choose…</button>
           </div>
           <div className="onb-or"><span>Shape it around you</span></div>
-          <SetupForm draft={draft} onChange={setDraft} note={suggest === 'asking' ? 'Asking your AI what it already knows about you…' : suggest === 'filled' ? 'Prefilled from what your AI already knows about you. Edit anything.' : null} />
+          <SetupForm draft={draft} onChange={setDraft} note={suggest === 'asking' ? 'Asking your AI what it already knows about you…' : suggest === 'filled' ? 'Prefilled from your AI and your meetings. Edit anything.' : null} />
           <div className="onb-row end"><button className="link-btn onb-skip" disabled={busy} onClick={() => create(false)}>Skip the questions</button><button className="pill primary" disabled={busy} onClick={() => create(true)}>{busy ? 'Creating…' : 'Create folder'}</button></div>
         </div>
       )}
