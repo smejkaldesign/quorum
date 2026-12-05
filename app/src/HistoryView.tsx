@@ -293,8 +293,8 @@ export function HistoryView({ brain, focusAsk, onAsk, onOpenChat, onFiltered, on
       </div>
 
       {!filtered && !calView.connected && calView.status && calView.status !== 'unavailable' && !calHintHidden && (
-        <ConnectHint connector="apple-calendar" title="See what is up next" desc="Connect a calendar and Home shows your upcoming calls, with the app each one is on." compact className="hist-hint">
-          <button className="pill small-pill primary" onClick={() => openConnectors({ library: 'calendar' })}>Connect a calendar</button>
+        <ConnectHint connector="apple-calendar" title="Connect a calendar to see your upcoming calls" compact className="hist-hint">
+          <button className="pill small-pill primary" onClick={() => openConnectors({ library: 'calendar' })}>Connect</button>
           <button className="icon-btn" aria-label="Hide this" onClick={() => setCalHintHidden(true)}><IconClose width={14} height={14} /></button>
         </ConnectHint>
       )}

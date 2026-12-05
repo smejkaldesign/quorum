@@ -852,8 +852,23 @@ function CalLogo({ id }: { id: string }) {
 // Settings, Meetings, Meetings: how a recorded note is named (always after something: the invite, the call's topic, or a
 // title written from what was said), whether everyone invited joins its participants, and the meeting prep rows
 const TITLE_LABEL = { calendar: 'Calendar invite', topic: 'Meeting topic', generated: 'Generated title' } as const;
+// whether a calendar is connected (the Mac's calendar on and allowed, or Google Calendar); null while the first answer
+// is on its way
+function useCalendarConnected() {
+  const [on, setOn] = useState<boolean | null>(null);
+  useEffect(() => {
+    const read = () => window.quorum.calendarStatus().then((c) => setOn((!!c.enabled && c.status === 'granted') || !!c.google?.connected)).catch(() => {});
+    read();
+    return window.quorum.onCalendarChanged(read);
+  }, []);
+  return on;
+}
+const NEEDS_CALENDAR = 'Needs a connected calendar';
 function MeetingSettings({ settings, onSettings }: { settings: Settings; onSettings: (s: Settings) => void }) {
-  const from = settings.notes?.titleFrom ?? 'calendar';
+  const calendar = useCalendarConnected() !== false;
+  const saved = settings.notes?.titleFrom ?? 'calendar';
+  // without a calendar there is no invite to name a note after, so a note takes the meeting topic (callEvent.js noteTitle)
+  const from = !calendar && saved === 'calendar' ? 'topic' : saved;
   const save = async (notes: NonNullable<Settings['notes']>) => onSettings(await window.quorum.setSettings({ notes }));
   return (
     <>
@@ -861,14 +876,14 @@ function MeetingSettings({ settings, onSettings }: { settings: Settings; onSetti
       <div className="set-card">
         <Row icon={<IconNotes width={18} height={18} />} title="Name notes after" desc={from === 'calendar' ? 'The calendar event the call ran in' : from === 'topic' ? "The meeting's topic in Zoom, Meet or Teams" : 'A short title written from what was said'}>
           <select className="set-select" aria-label="Name notes after" value={from} onChange={(e) => save({ titleFrom: e.target.value as keyof typeof TITLE_LABEL })}>
-            {(Object.keys(TITLE_LABEL) as (keyof typeof TITLE_LABEL)[]).map((k) => <option key={k} value={k}>{TITLE_LABEL[k]}</option>)}
+            {(Object.keys(TITLE_LABEL) as (keyof typeof TITLE_LABEL)[]).map((k) => <option key={k} value={k} disabled={k === 'calendar' && !calendar}>{TITLE_LABEL[k]}{k === 'calendar' && !calendar ? ' (no calendar)' : ''}</option>)}
           </select>
           <Toggle on disabled onChange={noop} label="Name notes after" />
         </Row>
-        <Row icon={<IconPeople width={18} height={18} />} title="Add attendees to notes" desc="Lists everyone invited, even if they don't speak">
-          <Toggle on={settings.notes?.attendees !== false} onChange={(v) => save({ attendees: v })} label="Add attendees to notes" />
+        <Row icon={<IconPeople width={18} height={18} />} title="Add attendees to notes" desc={calendar ? "Lists everyone invited, even if they don't speak" : NEEDS_CALENDAR}>
+          <Toggle on={calendar && settings.notes?.attendees !== false} disabled={!calendar} onChange={(v) => save({ attendees: v })} label="Add attendees to notes" />
         </Row>
-        <MeetingPrepRows />
+        <MeetingPrepRows calendar={calendar} />
       </div>
     </>
   );
