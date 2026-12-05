@@ -6,7 +6,7 @@ import { SetupForm, answersFrom, draftFrom, draftIsEmpty, emptyDraft, type Setup
 import { brainPlace } from './brainPlace';
 import type { AccountState, BetaState, Brain, CalendarSettings, DecisionProvider, DecisionsStatus, KeeperStatus, OptOut, Profile, ScreenContextStatus, Settings, TeamVault, Transcription, UpdateState, Voice, Workspace } from './quorum';
 import { PersonalConnectors } from './Connectors';
-import { ConnectorsPage, connectorDetailName } from './ConnectorsPage';
+import { AgentImportRows, ConnectorsPage, connectorDetailName } from './ConnectorsPage';
 import { GuardrailsPage } from './Guardrails';
 import { CONNECTORS, CONNECTOR_BY_ID } from '../connectors/library';
 import { ConnectHint } from './ConnectHint';
@@ -21,9 +21,8 @@ import { MeetingSourcesRows } from './MeetingSources';
 import { useFlag, useNotetaker } from './flags';
 import { MemoryUpdatesCard } from './MemoryUpdates';
 import { MeetingPrepCard } from './MeetingPrepSettings';
-import { MemorySetupCard } from './MemorySetup';
+import { ModelPassRow } from './MemorySetup';
 import { MemoryRulesCard } from './MemoryRules';
-import { MemoryTopicsCard } from './MemoryTopics';
 import { LocalModelsCard } from './LocalModels';
 import {
   IconBell, IconBrain, IconBuilding, IconCalendar, IconChat, IconFolder, IconGrid, IconKeyboard, IconLock,
@@ -215,9 +214,8 @@ export function SettingsView({ open, brain, settings, onSettings, onConnect, onD
           ) : page === 'memory' ? (
             <>
               <SecondBrain part="folder" brain={brain} onConnect={onConnect} onDisconnect={onDisconnect} onBrain={onBrain} onViewConnector={goConnector} />
-              {brain && <MemorySetupCard />}
-              {brain && <MemoryTopicsCard settings={settings} onSettings={onSettings} />}
-              {brain && <MemoryUpdatesCard settings={settings} onSettings={onSettings} advanced={<><MemoryRulesCard /><LocalModelsCard /></>} />}
+              {brain && <MemoryUpdatesCard settings={settings} onSettings={onSettings} advanced={<><MemoryRulesCard /><LocalModelsCard /></>}
+                extra={<><KeeperRows brain={brain} title="Update the vault after each meeting" /><ModelPassRow compact /></>} />}
             </>
           ) : page === 'members' ? <MembersArea />
             : page === 'org-connectors' ? <WorkspaceConnectorsArea local={<OrgConnectorsLocal onGo={go} />} />
@@ -226,7 +224,7 @@ export function SettingsView({ open, brain, settings, onSettings, onConnect, onD
             : page === 'guardrails' ? <GuardrailsPage />
             : page === 'calendar' ? <CalendarPage onConnector={goConnector} />
             : page === 'meetings' ? <MeetingsPage settings={settings} onSettings={onSettings} onConnector={goConnector} teamMeetings={EDITION === 'cloud' && account?.workspace?.teamEnabled === true}
-                folders={<><SecondBrain part="meetings" brain={brain} onConnect={onConnect} onDisconnect={onDisconnect} onBrain={onBrain} onViewConnector={goConnector} />{brain && <KeeperCard brain={brain} />}</>} />
+                folders={(extra) => <SecondBrain part="meetings" brain={brain} onConnect={onConnect} onDisconnect={onDisconnect} onBrain={onBrain} onViewConnector={goConnector} extra={<>{extra}{brain && <KeeperRows brain={brain} />}</>} />} />
             : page === 'developers' ? <DevelopersPage settings={settings} onSettings={onSettings} />
             : page === 'notifications' ? <NotificationsPage settings={settings} set={set} />
             : page === 'connectors' ? <ConnectorsPage detail={connectorDetail} onDetail={setConnectorDetail} library={connLib} onLibrary={setConnLib} brain={brain} onFolder={onConnect} onNotes={() => go('memory')} focus={connectorsFocus} />
@@ -259,7 +257,7 @@ function OrgVoiceLocal({ onGo }: { onGo: (p: Page) => void }) {
 }
 
 // the Agent OS, where Quorum saves notes, and meeting notes from other apps; Add takes a folder by hand when there's no connector for that app
-function SecondBrain({ part, brain, onConnect, onDisconnect, onBrain, onViewConnector }: { part: 'folder' | 'meetings'; brain: Brain | null; onConnect: () => void; onDisconnect: () => void; onBrain?: (b: Brain) => void; onViewConnector: (id: string) => void }) {
+function SecondBrain({ part, brain, onConnect, onDisconnect, onBrain, onViewConnector, extra }: { extra?: ReactNode; part: 'folder' | 'meetings'; brain: Brain | null; onConnect: () => void; onDisconnect: () => void; onBrain?: (b: Brain) => void; onViewConnector: (id: string) => void }) {
   // the setup interview again, on a folder Quorum built: prefilled with the saved answers
   const [setup, setSetup] = useState<SetupDraft | null>(null);
   const [applying, setApplying] = useState(false);
@@ -312,7 +310,7 @@ function SecondBrain({ part, brain, onConnect, onDisconnect, onBrain, onViewConn
   if (part === 'meetings') return (
     <>
       <div className="set-head">
-        <h3>Meeting notes folders</h3>
+        <h3>Meeting notes</h3>
         <span className="set-head-actions menu-wrap" onClick={(e) => e.stopPropagation()}>
           <button className="pill small-pill with-icon" aria-haspopup="menu" aria-expanded={adding} onClick={() => setAdding((o) => !o)}><IconPlus width={15} height={15} />Add</button>
           {adding && (
@@ -342,6 +340,7 @@ function SecondBrain({ part, brain, onConnect, onDisconnect, onBrain, onViewConn
             <button className="pill small-pill" onClick={() => openConnectors({ library: 'meeting-notes' })}>Browse connectors</button>
           </ConnectHint>
         )}
+        {extra}
       </div>
     </>
   );
@@ -776,9 +775,9 @@ function KnowledgePage() {
 }
 
 // Auto maintain memories from new meetings: the keeper (keeper.js) files each new meeting into the notes Quorum created
-// (its meetings index, daily notes and learned facts) with the jobs' saved defaults. Quorum leaves the rest of the
-// folder to the person's own setup, so the jobs themselves are not shown
-function KeeperCard({ brain }: { brain: Brain }) {
+// (its meetings index, daily notes and learned facts) with the jobs' saved defaults. Rows in the Meeting notes section;
+// the folder Quorum writes into follows a rename in Finder or the notes tree, so it has no field here
+function KeeperRows({ brain, title = 'Auto maintain memories from new meetings' }: { brain: Brain; title?: string }) {
   const [k, setK] = useState<KeeperStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const load = () => window.quorum.keeperStatus().then(setK).catch(() => setK(null));
@@ -791,33 +790,23 @@ function KeeperCard({ brain }: { brain: Brain }) {
     : k.lastRunAt ? `Last run ${when(k.lastRunAt)}${last ? `: ${last}` : ''}` : `After each meeting, updates the notes Quorum created: its meetings index, daily notes and the learned facts in ${k.folder ?? 'its Quorum folder'}.`;
   return (
     <>
-      <h3>Memory</h3>
-      <div className="set-card">
-        <Row icon={<IconReset width={18} height={18} className={k.on ? 'ok' : undefined} />} title="Auto maintain memories from new meetings" desc={desc}>
-          {k.on && k.lastRunAt && <button className="pill small-pill" onClick={() => window.quorum.keeperChangelogOpen()}>Changelog</button>}
-          {k.on && <button className="pill small-pill" disabled={busy || k.running} onClick={() => run()}>{busy || k.running ? 'Running…' : 'Run now'}</button>}
-          <Toggle on={k.on} onChange={async (on) => setK(await window.quorum.keeperSet({ on }))} />
+      <Row icon={<IconReset width={18} height={18} className={k.on ? 'ok' : undefined} />} title={title} desc={desc}>
+        {k.on && <button className="pill small-pill" disabled={busy || k.running} onClick={() => run()}>{busy || k.running ? 'Running…' : 'Run now'}</button>}
+        <Toggle on={k.on} onChange={async (on) => setK(await window.quorum.keeperSet({ on }))} label={title} />
+      </Row>
+      {k.errors.count > 0 && (
+        <Row icon={<IconInfo width={18} height={18} />} title={`${k.errors.count} upkeep ${k.errors.count === 1 ? 'error' : 'errors'}`}
+          desc={k.errors.last ? `Last: ${k.errors.last.where}, ${k.errors.last.message}` : 'Logged under Application Support'}>
+          <button className="pill small-pill" onClick={() => window.quorum.keeperErrorsOpen()}>Open log</button>
+          <button className="pill small-pill" onClick={async () => setK(await window.quorum.keeperErrorsClear())}>Clear</button>
         </Row>
-        {k.folder && (
-          <Row icon={<IconFolder width={18} height={18} />} title="Quorum folder"
-            desc="The one folder in your vault Quorum writes into: learned facts, and repair plans you save as notes. Your own notes, CLAUDE.md and AGENTS.md stay as you wrote them">
-            <Field value={k.folder} placeholder="Quorum" onSave={async (folder) => setK(await window.quorum.keeperSet({ folder }))} />
-          </Row>
-        )}
-        {k.errors.count > 0 && (
-          <Row icon={<IconInfo width={18} height={18} />} title={`${k.errors.count} upkeep ${k.errors.count === 1 ? 'error' : 'errors'}`}
-            desc={k.errors.last ? `Last: ${k.errors.last.where}, ${k.errors.last.message}` : 'Logged under Application Support'}>
-            <button className="pill small-pill" onClick={() => window.quorum.keeperErrorsOpen()}>Open log</button>
-            <button className="pill small-pill" onClick={async () => setK(await window.quorum.keeperErrorsClear())}>Clear</button>
-          </Row>
-        )}
-        {k.on && k.held && (
-          <Row icon={<IconInfo width={18} height={18} />} title={`Waiting to create ${k.held.count} new files`}
-            desc={`The last run would have added ${k.held.count} files, such as ${k.held.sample.slice(0, 3).join(', ')}. Nothing was written.`}>
-            <button className="pill small-pill" disabled={busy || k.running} onClick={() => run(true)}>Create them</button>
-          </Row>
-        )}
-      </div>
+      )}
+      {k.on && k.held && (
+        <Row icon={<IconInfo width={18} height={18} />} title={`Waiting to create ${k.held.count} new files`}
+          desc={`The last run would have added ${k.held.count} files, such as ${k.held.sample.slice(0, 3).join(', ')}. Nothing was written.`}>
+          <button className="pill small-pill" disabled={busy || k.running} onClick={() => run(true)}>Create them</button>
+        </Row>
+      )}
     </>
   );
 }
@@ -1051,14 +1040,32 @@ const ECHO_DESC: Record<NonNullable<Transcription['echo']>, string> = {
   off: 'Call audio can show as you on speakers',
 };
 
-function MeetingsPage({ settings, onSettings, onConnector, teamMeetings, folders }: { settings: Settings; onSettings: (s: Settings) => void; onConnector: (id: string) => void; teamMeetings: boolean; folders: ReactNode }) {
+const CLOUD_DESC = "Zoom's cloud recordings and transcripts import through the Zoom connector in Quorum Cloud. Google Meet and Teams recordings are next.";
+
+function MeetingsPage({ settings, onSettings, onConnector, teamMeetings, folders }: { settings: Settings; onSettings: (s: Settings) => void; onConnector: (id: string) => void; teamMeetings: boolean; folders: (extra: ReactNode) => ReactNode }) {
   const t = settings.transcription ?? {};
   const saveTx = async (patch: Transcription) => onSettings(await window.quorum.setSettings({ transcription: patch }));
   // call detection and auto-listen follow meeting-capture; the transcription rows follow manual-listen (flags.ts)
   const nt = useNotetaker();
+  // one Meeting notes section: the folders, cloud recordings, imports through an agent, team sharing and the keeper
+  const extra = (
+    <>
+      <ConnectHint connector="zoom" title="Cloud recordings" className="one-line" desc={<span title={CLOUD_DESC}>{CLOUD_DESC}</span>}>
+        <button className="pill small-pill" onClick={() => onConnector('zoom')}>Open Zoom connector</button>
+      </ConnectHint>
+      <AgentImportRows />
+      {teamMeetings && (
+        <Row icon={<IconNotes width={18} height={18} />} title="Save meeting notes to the team's meetings knowledge base"
+          desc="New notes you record with Record or Start listening are shared with your team, one folder per month. Each meeting-notes account asks first, below. Confidential notes stay private, and Keep private on any note takes it out.">
+          <Toggle on={settings.meetingsKb?.autoSave !== false} onChange={async (on) => onSettings(await window.quorum.setSettings({ meetingsKb: { autoSave: on } }))} />
+        </Row>
+      )}
+      {teamMeetings && <MeetingSourcesRows />}
+    </>
+  );
   return (
     <>
-      {folders}
+      {folders(extra)}
       {nt.meetingCapture && <>
       <h3>Listening</h3>
       <div className="set-card">
@@ -1068,19 +1075,6 @@ function MeetingsPage({ settings, onSettings, onConnector, teamMeetings, folders
       </div>
       <MeetingProviders onConnector={onConnector} />
       </>}
-      <h3>Meeting notes</h3>
-      <div className="set-card">
-        <ConnectHint connector="zoom" title="Cloud recordings" desc="Zoom's cloud recordings and transcripts import through the Zoom connector in Quorum Cloud. Google Meet and Teams recordings are next.">
-          <button className="pill small-pill" onClick={() => onConnector('zoom')}>Open Zoom connector</button>
-        </ConnectHint>
-        {teamMeetings && (
-          <Row icon={<IconNotes width={18} height={18} />} title="Save meeting notes to the team's meetings knowledge base"
-            desc="New notes you record with Record or Start listening are shared with your team, one folder per month. Each meeting-notes account asks first, below. Confidential notes stay private, and Keep private on any note takes it out.">
-            <Toggle on={settings.meetingsKb?.autoSave !== false} onChange={async (on) => onSettings(await window.quorum.setSettings({ meetingsKb: { autoSave: on } }))} />
-          </Row>
-        )}
-        {teamMeetings && <MeetingSourcesRows />}
-      </div>
       {nt.manualListen && <>
       <h3>Transcribing</h3>
       <p className="mcp-lede">How Quorum turns what it hears into text when you start listening.</p>
