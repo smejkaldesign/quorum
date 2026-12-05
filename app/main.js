@@ -4887,7 +4887,13 @@ function relinkMoves(moves) {
   for (const m of moves) log('moved outside the app', m.from, '->', m.to);
   if (done.links) log(`rewrote ${done.links} links in ${done.files} notes after an outside move`);
 }
-ipcMain.handle('vault-rename', (_e, rel, name) => relocate(String(rel), () => renameItem(brain().vault, String(rel), String(name))));
+ipcMain.handle('vault-rename', async (_e, rel, name) => {
+  const was = keeper.folder();
+  const r = await relocate(String(rel), () => renameItem(brain().vault, String(rel), String(name)));
+  // renaming the Quorum folder in the notes tree moves Quorum's setting with it
+  if (was && String(rel) === was && r?.rel) keeper.set({ folder: r.rel });
+  return r;
+});
 ipcMain.handle('vault-move', (_e, rel, folder) => relocate(String(rel), () => moveItem(brain().vault, String(rel), String(folder))));
 // deletes go to the macOS Trash after a native confirm, so they can always be put back
 ipcMain.handle('vault-trash', async (_e, rel) => {

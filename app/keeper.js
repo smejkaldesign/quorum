@@ -34,7 +34,7 @@ import path from 'node:path';
 import { parseFrontmatter } from './linkparse.js';
 import { writeAtomic } from './relink.js';
 import { SETUP_FILE, folderName, plan, readSetup, slug } from './starter.js';
-import { CITE_RE, FACTS_NAME, KEEP_RE, LEARNED_CLOSE, LEARNED_HEADER, LEARNED_OPEN, LEGACY_LEARNED, QUORUM_FOLDER, VAULT_FILE, blockAt, bodyText, dropBlock, factKey, isFactsFile, isMarked, keeperHome, learnedLines, withMark } from './cli/learned.mjs';
+import { CITE_RE, FACTS_NAME, KEEP_RE, LEARNED_CLOSE, LEARNED_HEADER, LEARNED_OPEN, LEGACY_LEARNED, QUORUM_FOLDER, VAULT_FILE, blockAt, bodyText, dropBlock, factKey, isFactsFile, isMarked, keeperHome, learnedFileIn, learnedLines, withMark } from './cli/learned.mjs';
 import { junkOf } from './noteJunk.js';
 import { citeProblem, factProblem, stripInvisible } from './cli/factGuard.mjs';
 import { DAILY_DEFAULT, choose, dailyName, dailyPattern, isGenerated, owns, resolvePlugins } from './plugins.js';
@@ -106,6 +106,13 @@ export function quorumFolder(vault, pick = null) {
   let names = [];
   try { names = readdirSync(vault).filter((n) => !n.startsWith('.')).sort(); } catch {}
   return names.find((n) => /^quorum$/i.test(n.replace(/^\d+[-_ ]*/, '')) && isDir(path.join(vault, n))) ?? QUORUM_FOLDER;
+}
+// the top-level folder that holds Quorum's marked facts file, or null: where the Quorum folder went when the person
+// renamed it in Finder or another app
+export function movedFolder(vault) {
+  let names = [];
+  try { names = readdirSync(vault).filter((n) => !n.startsWith('.')).sort(); } catch {}
+  return names.find((n) => { if (!isDir(path.join(vault, n))) return false; const t = read(path.join(vault, n, FACTS_NAME)); return t != null && isMarked(t); }) ?? null;
 }
 const read =(p) => { try { return readFileSync(p, 'utf8'); } catch { return null; } };
 
@@ -304,7 +311,17 @@ export function createKeeper({ onStep = () => {}, brain, settings, saveSettings 
   // the list's budget: the user's pick, else LEARNED_BUDGET
   const budgetFor = () => ({ budget: conf().factsBudget ?? LEARNED_BUDGET, maxLines: Infinity });
   // the facts file, vault-relative: learned-facts.md in the Quorum folder
-  const factsFor = (vault) => `${quorumFolder(vault, conf().folder)}/${FACTS_NAME}`;
+  // a Quorum folder renamed outside Quorum: the facts file is gone from where the keeper last wrote it and sits in another
+  // top-level folder, so the setting follows it there
+  const followRename = (vault) => {
+    try {
+      const was = learnedFileIn(loadState(vault));
+      if (!was || existsSync(path.join(vault, was))) return;
+      const to = movedFolder(vault);
+      if (to && to !== conf().folder) { settings.keeper = { ...(settings.keeper ?? {}), folder: to }; saveSettings(); }
+    } catch { /* the state is unreadable; the saved folder stays */ }
+  };
+  const factsFor = (vault) => { followRename(vault); return `${quorumFolder(vault, conf().folder)}/${FACTS_NAME}`; };
   // where an earlier version put the facts note by default: the knowledge folder (05-knowledge or knowledge), else the
   // root. A list there moves into the facts file once saveFacts proves the note Quorum's, also with no state
   const oldNotes = (vault) => {
@@ -1092,7 +1109,7 @@ export function createKeeper({ onStep = () => {}, brain, settings, saveSettings 
   };
   // the Quorum folder and the facts file of the connected vault, vault-relative, for main (the repair plan note) and the
   // keeper lines rule
-  const folder = () => { const b = brain(); return b ? quorumFolder(b.vault, conf().folder) : null; };
+  const folder = () => { const b = brain(); if (b) followRename(b.vault); return b ? quorumFolder(b.vault, conf().folder) : null; };
   const factsFile = () => { const b = brain(); return b ? factsFor(b.vault) : null; };
   return { run, schedule, halt, status, set, setPlugin, conf, folder, factsFile, clearErrors, errorLog, noteTrail, trails, junk, keepJunk, trashedJunk, heldFacts, answerFact };
 }
