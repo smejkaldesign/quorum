@@ -1,6 +1,7 @@
 import { ConfirmModal } from './ConfirmModal';
 import { ErrorBoundary } from './ErrorBoundary';
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
+import { AgentOsCard } from './AgentOsCard';
 import { SetupForm, answersFrom, draftFrom, draftIsEmpty, emptyDraft, type SetupDraft } from './SetupForm';
 import { brainPlace } from './brainPlace';
 import type { AccountState, BetaState, Brain, CalendarSettings, DecisionProvider, DecisionsStatus, KeeperStatus, OptOut, Profile, ScreenContextStatus, Settings, TeamVault, Transcription, UpdateState, Voice, Workspace } from './quorum';
@@ -262,6 +263,8 @@ function SecondBrain({ part, brain, onConnect, onDisconnect, onBrain, onViewConn
   // the setup interview again, on a folder Quorum built: prefilled with the saved answers
   const [setup, setSetup] = useState<SetupDraft | null>(null);
   const [applying, setApplying] = useState(false);
+  // what the last Set up again did, shown under the card until the next one
+  const [applied, setApplied] = useState('');
   const openSetup = async () => { setCreating(false); let rec = null; try { rec = await window.quorum.setupRead(); } catch {} setSetup(draftFrom(rec?.answers)); };
   // the same form creates a folder for someone who skipped it in onboarding: name, location, the interview
   const [creating, setCreating] = useState(false);
@@ -272,14 +275,24 @@ function SecondBrain({ part, brain, onConnect, onDisconnect, onBrain, onViewConn
   const openCreate = async () => {
     setCreating(true); setSetupError(''); setSetup(emptyDraft());
     window.quorum.onboardingStatus().then((st) => setDefaultDir(st.defaultVaultDir)).catch(() => {});
-    window.quorum.onboardingSetupSuggest().then((r) => { if (r.suggestion) setSetup((d) => (d && draftIsEmpty(d) ? draftFrom(r.suggestion) : d)); }).catch(() => {});
+    window.quorum.onboardingSetupSuggest().then((r) => {
+      if (r.suggestion) setSetup((d) => (d && draftIsEmpty(d) ? draftFrom(r.suggestion) : d));
+      if (r.frequent?.length) setSetup((d) => (d && !d.people.trim() ? { ...d, people: r.frequent!.join(', ') } : d));
+    }).catch(() => {});
   };
   const applySetup = async () => {
     if (!setup) return;
     setApplying(true); setSetupError('');
     try {
-      const b = creating ? await window.quorum.onboardingCreateVault(newDir, newName.trim() || 'My memory', answersFrom(setup)) : await window.quorum.setupRerun(answersFrom(setup));
-      onBrain?.(b); setSetup(null);
+      if (creating) { onBrain?.(await window.quorum.onboardingCreateVault(newDir, newName.trim() || 'My memory', answersFrom(setup))); setApplied(''); }
+      else {
+        const r = await window.quorum.setupRerun(answersFrom(setup));
+        onBrain?.(r);
+        const n = (k: number, w: string) => (k ? [`${w} ${k} ${k === 1 ? 'file' : 'files'}`] : []);
+        const parts = [...n(r.written.length, 'Added'), ...n(r.updated.length, 'updated'), ...n(r.removed.length, 'removed')];
+        setApplied(`${parts.length ? parts.join(', ') : 'Nothing to change'}.${r.kept.length ? ` Skipped ${r.kept.length} you edited.` : ''}`);
+      }
+      setSetup(null);
     } catch (e) { setSetupError(String((e as Error).message || e)); } finally { setApplying(false); }
   };
   const [connecting, setConnecting] = useMenu();
@@ -354,11 +367,13 @@ function SecondBrain({ part, brain, onConnect, onDisconnect, onBrain, onViewConn
             )}
         </Row>
       </div>
+      {brain?.made === 'quorum' && <AgentOsCard brain={brain} onSetup={openSetup} />}
+      {applied && <p className="setup-note" role="status">{applied}</p>}
       {setup && (
         <div className="palette-scrim" onClick={() => setSetup(null)}>
           <div className="modal setup-modal" role="dialog" aria-label="Set up QuorumBrain again" onClick={(e) => e.stopPropagation()}>
             <h2>{creating ? 'Create your QuorumBrain' : 'Set up QuorumBrain again'}</h2>
-            <p>{creating ? 'A folder of markdown notes Quorum and your AI read and write, shaped around you. Every answer is optional.' : 'Applying adds new folders and notes, replaces the section Quorum generated in CLAUDE.md, and adds missing lines to index.md. No other file you wrote changes.'}</p>
+            <p>{creating ? 'A folder of markdown notes Quorum and your AI read and write, shaped around you. Every answer is optional.' : 'Applying adds new folders, notes and routines. It updates routines and READMEs you have not edited. It removes unedited files from add-ons you turned off. It rewrites only Quorum\'s section of CLAUDE.md and adds missing lines to index.md.'}</p>
             {creating && (
               <div className="setup-form setup-where">
                 <label className="set-field wide onb-field"><span className="onb-label">Name</span><input value={newName} aria-label="Name of your memory" onChange={(e) => setNewName(e.target.value)} /></label>

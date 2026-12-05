@@ -33,7 +33,7 @@ import { appendFileSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, 
 import path from 'node:path';
 import { parseFrontmatter } from './linkparse.js';
 import { writeAtomic } from './relink.js';
-import { SETUP_FILE, plan, readSetup, slug } from './starter.js';
+import { SETUP_FILE, folderName, plan, readSetup, slug } from './starter.js';
 import { CITE_RE, FACTS_NAME, KEEP_RE, LEARNED_CLOSE, LEARNED_HEADER, LEARNED_OPEN, LEGACY_LEARNED, QUORUM_FOLDER, VAULT_FILE, blockAt, bodyText, dropBlock, factKey, isFactsFile, isMarked, keeperHome, learnedLines, withMark } from './cli/learned.mjs';
 import { junkOf } from './noteJunk.js';
 import { citeProblem, factProblem, stripInvisible } from './cli/factGuard.mjs';
@@ -468,6 +468,9 @@ export function createKeeper({ onStep = () => {}, brain, settings, saveSettings 
     const setup = readSetup(b.root);
     let files = {};
     try { if (setup?.answers) files = plan({ name: setup.name, answers: setup.answers }).files; } catch {}
+    // person notes the seed made for people met often (seed.js) are Quorum's too
+    const people = folderName('people', setup?.answers?.organize ?? 'areas');
+    for (const s of Array.isArray(setup?.autoMade) ? setup.autoMade : []) files[`${people}/${s}.md`] = '';
     starterCache = { key, made: new Set(Object.keys(files).map((rel) => posix(path.relative(b.vault, path.join(b.root, rel))))) };
     return starterCache.made;
   };

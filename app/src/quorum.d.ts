@@ -106,7 +106,9 @@ export type OnboardingStatus = { firstRun: boolean; defaultVaultDir: string };
 export type OnboardingChecks = { permissions: { microphone: string; audio: string; accessibility: string; calendar: string }; claude: { installed: boolean; loggedIn?: boolean; email?: string; org?: string; plan?: string; version?: string; pending?: boolean }; model?: ModelSourceStatus | null };
 // the setup interview: a template plus a few answers that shape a Quorum-built Agent OS (starter.js)
 export type SetupTemplate = 'personal' | 'founder' | 'team-lead';
-export type SetupAnswers = { template: SetupTemplate; role: string; goals: string; projects: string[]; people: string[]; organize: 'areas' | 'plain' };
+// the add-ons a folder can carry on top of core (agentPacks.js); autoPeople: a note for each person met often
+export type SetupPack = 'decisions' | 'weekly-review' | 'company' | 'customers' | 'one-on-ones' | 'job-search' | 'content' | 'learning' | 'life';
+export type SetupAnswers = { template: SetupTemplate; role: string; goals: string; projects: string[]; people: string[]; organize: 'areas' | 'plain'; packs: SetupPack[]; autoPeople: boolean };
 // what the form sends: the lists as typed, parsed in the main process
 export type SetupInput = Omit<SetupAnswers, 'projects' | 'people'> & { projects: string | string[]; people: string | string[] };
 // the keeper: what maintains a Quorum-built folder after each note (keeper.js)
@@ -124,7 +126,10 @@ export type KeeperLearned = { file: string; linked: boolean; indexGenerated: boo
 export type KeeperErrors = { count: number; last: { at: string; where: string; message: string } | null; file: string | null };
 // screen context: on-screen text as spelling hints; granted is the Screen Recording permission, null when unknown
 export type ScreenContextStatus = { available?: boolean; on: boolean; granted: boolean | null };
-export type SetupRecord = { version: number; name: string; answers: SetupAnswers; createdAt: string; updatedAt?: string };
+export type SetupRecord = { version: number; name: string; answers: SetupAnswers; packs: string[] | null; createdAt: string; updatedAt?: string };
+// the Agent OS Quorum built (agentOs.js): its packs, the managed files the person edited (kept as they are), and the
+// last seed from meetings. legacy: set up before packs, so Set up again adds the routines
+export type AgentOsStatus = { built: false } | { built: true; legacy: boolean; packs: { id: string; name: string }[]; autoPeople: boolean; kept: string[]; seededAt: string | null; notes: number; made: number };
 // the workspace vault: where teammates' shared notes land on this Mac, with their provenance bonds
 export type TeamVault = { root: string; notes: number; behind: number; last: { written: number; behind: number; removed: number; skipped: number } };
 // memory setup (memorySetup.js): the scan's phases and progress, and its report
@@ -754,9 +759,12 @@ declare global {
       onboardingChecks(): Promise<OnboardingChecks>;
       onboardingPermissions(): Promise<Pick<OnboardingChecks, 'permissions'>>;
       onboardingCreateVault(dir: string | null, name: string, answers?: SetupInput | null): Promise<Brain>;
-      onboardingSetupSuggest(): Promise<{ available: boolean; suggestion?: SetupAnswers | null }>;
+      onboardingSetupSuggest(): Promise<{ available: boolean; suggestion?: SetupAnswers | null; frequent?: string[] }>;
       setupRead(): Promise<SetupRecord | null>;
-      setupRerun(answers: SetupInput): Promise<Brain & { written: string[] }>;
+      setupRerun(answers: SetupInput): Promise<Brain & { written: string[]; updated: string[]; removed: string[]; kept: string[] }>;
+      agentosStatus(): Promise<AgentOsStatus>;
+      agentosSeed(): Promise<AgentOsStatus>;
+      onAgentOsChanged(cb: () => void): () => void;
       keeperStatus(): Promise<KeeperStatus>;
       // memory setup (memorySetup.js): the scan on connect and from Settings, Memory
       memorySetupStatus(): Promise<MemorySetupStatus | null>;
