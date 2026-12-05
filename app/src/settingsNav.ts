@@ -27,10 +27,12 @@ export const canAdmin = (_edition: 'local' | 'cloud', _role: Role | null | undef
 // the admin pages a build lists. The Local edition has no workspace: the top pages alone. A Cloud build adds
 // Organization, Teams and Billing for owners and admins once they are signed in to a hosted account, and the team-level pages only while the workspace
 // has a team enabled. A member gets the top pages alone
-export const workspacePages = (edition: 'local' | 'cloud', hosted: boolean | null, teamEnabled = false, role?: Role | null, signedIn = true): WorkspacePage[] =>
+// workspaces false (the workspaces flag off, and not the platform owner) leaves Billing as the only Cloud page
+export const workspacePages = (edition: 'local' | 'cloud', hosted: boolean | null, teamEnabled = false, role?: Role | null, signedIn = true, workspaces = true): WorkspacePage[] =>
   WORKSPACE_PAGES.filter((p) => {
     if (TOP_ADMIN_PAGES.includes(p)) return true;
     if (edition !== 'cloud' || hosted !== true || !signedIn || role === 'member') return false;
+    if (!workspaces && p !== 'billing') return false;
     return TEAM_PAGES.includes(p) ? teamEnabled : true;
   });
 

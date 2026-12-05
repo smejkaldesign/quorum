@@ -9,7 +9,8 @@ import { hours } from './WorkspaceVoice';
 
 const api = billingApi();
 const onDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
-const monthOf = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+// the month starts at midnight UTC, so it is read in UTC; local time would name the month before
+const monthOf = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' });
 export { hasService };
 
 // Settings › Admin › Billing: the plan with seats and packs, the card on file, usage this month against the
@@ -101,10 +102,34 @@ function CardOnFile({ subscribed, busy, onPortal }: { subscribed: boolean; busy:
 }
 const brandName = (b: string) => ({ visa: 'Visa', mastercard: 'Mastercard', amex: 'American Express', discover: 'Discover' } as Record<string, string>)[b] ?? (b ? b[0].toUpperCase() + b.slice(1) : 'Card');
 
-// managed hours used this month, per seat, against seats plus packs
+// usage this month. On Cloud, Quorum's managed hours come first (per seat, against seats plus packs) and the person's
+// own AI (their key, or on this Mac) carries the rest. On the free plan there are no managed hours, so only the own AI
+// shows, counted on this Mac (main.js tallyUse)
 function UsageCard({ b, wsId }: { b: Billing; wsId: string }) {
+  const managed = hasService(b.plan);
   const [usage, setUsage] = useState<WorkspaceUsage | null | undefined>(undefined);
-  useEffect(() => { let live = true; api.workspaceUsage().then((r) => { if (live) setUsage(r.usage ?? null); }).catch(() => { if (live) setUsage(null); }); return () => { live = false; }; }, [wsId]);
+  const [own, setOwn] = useState(0);
+  useEffect(() => {
+    let live = true;
+    if (managed) api.workspaceUsage().then((r) => { if (live) setUsage(r.usage ?? null); }).catch(() => { if (live) setUsage(null); });
+    window.quorum.getSettings().then((st) => {
+      const d = new Date(); const month = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      if (live) setOwn((st?.usage?.[month]?.own ?? 0) / 3600);
+    }).catch(() => {});
+    return () => { live = false; };
+  }, [wsId, managed]);
+  const thisMonth = new Date().toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+  const ownRow = (desc: string) => (
+    <Row icon={<IconClock width={18} height={18} />} title={`${hours(own)} hours on your own AI`} desc={desc} />
+  );
+  if (!managed) return (
+    <>
+      <h3>Usage this month</h3>
+      <div className="set-card">
+        {ownRow(`${thisMonth}. Transcribed with your own keys or on this Mac. Cloud adds ${INCLUDED_HOURS} managed hours per seat.`)}
+      </div>
+    </>
+  );
   const sum = usageSummary({ seats: b.seats, hourPacks: b.hourPacks, managedHours: usage?.managedHours ?? 0 });
   const seats = (usage?.seats ?? []).slice().sort((x, y) => y.managedHours - x.managedHours);
   return (
@@ -112,9 +137,10 @@ function UsageCard({ b, wsId }: { b: Billing; wsId: string }) {
       <h3>Usage this month</h3>
       <div className="set-card">
         <Row icon={<IconClock width={18} height={18} />} title={usage === undefined ? 'Reading usage…' : `${hours(sum.used)} of ${sum.cap} managed hours`}
-          desc={usage ? `${monthOf(usage.period)}. ${hours(usage.hours)} hours transcribed in all, ${hours(sum.used)} on Quorum's models.${sum.overBy ? ` ${hours(sum.overBy)} hours over the allowance; add a pack or a seat.` : ''}` : usage === null ? 'Usage could not be read right now.' : ''}>
+          desc={usage ? `${monthOf(usage.period)}. Quorum's models run first.${sum.overBy ? ` ${hours(sum.overBy)} hours over; add a pack or a seat.` : ''}` : usage === null ? 'Usage could not be read right now.' : ''}>
           <span className="bill-meter" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={sum.percent} aria-label="Managed hours used"><i style={{ width: `${sum.percent}%` }} className={sum.overBy ? 'over' : sum.percent >= 80 ? 'warn' : ''} /></span>
         </Row>
+        {ownRow('Once the managed hours run out, your own keys or this Mac carry on. Counted on this Mac.')}
         {seats.map((s) => (
           <div key={s.userId} className="bill-seat"><span>{s.name || s.email || 'A member'}</span><em>{hours(s.managedHours)} h managed · {hours(s.hours)} h in all</em></div>
         ))}
