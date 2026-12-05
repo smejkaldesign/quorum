@@ -38,7 +38,7 @@ import { createIssueReports, createLogTail, encodeCapture } from './issueReports
 import { createViews } from './views.js';
 import { defaultVaultDir, registerOnboarding } from './onboarding.js';
 import { createAgentOs } from './agentOs.js';
-import { TITLE_FROM, attendeeNames, eventForCall, noteTitle } from './callEvent.js';
+import { TITLE_FROM, attendeeNames, eventForCall, noteTitle as callNoteTitle } from './callEvent.js';
 import { frequentPeople } from './seed.js';
 import { KEPT_BY_DEFAULT, checkReset, deleteMyData, forgetKeychain, protectedPaths, resetData } from './dataReset.js';
 import { gateOn, registerBeta } from './beta.js';
@@ -1168,7 +1168,7 @@ async function endMeeting() {
     const mine = [userCache?.email, gcal.status?.().account].map((x) => String(x ?? '').toLowerCase()).filter(Boolean);
     for (const n of attendeeNames(meeting.event, { known: [...meeting.people, USER_NAME], isSelf: (a) => mine.includes(String(a.email ?? '').toLowerCase()) })) meeting.people.add(n);
   }
-  const fallbackTitle = noteTitle({ from: settings.notes?.titleFrom, event: meeting.event, topic: meeting.title, generic: genericTitle, fallback: meeting.solo ? 'Untitled note' : 'Untitled meeting' });
+  const fallbackTitle = callNoteTitle({ from: settings.notes?.titleFrom, event: meeting.event, topic: meeting.title, generic: genericTitle, fallback: meeting.solo ? 'Untitled note' : 'Untitled meeting' });
   if (!meeting.transcript.length) {
     meeting.notes = { ...notesFromState(emptyState(), fallbackTitle), summary: '', empty: true };
     toUI('state', { phase: 'review', notes: meeting.notes, meta: meetingMeta(meeting.notes.title) });
@@ -1215,7 +1215,7 @@ async function summarizeSessionRun(fallbackTitle) {
   try {
     const raw = await runNotesModel('notes', { turns, state: meeting.summary, label, outline: meeting.privateNotes, onDelta: (text) => toUI('notes-delta', { text, partial: partialNotes(text, turns, fallbackTitle) }) });
     notes = finalNotes(extractJson(raw), turns, fallbackTitle);
-    notes.title = noteTitle({ from: settings.notes?.titleFrom, event: meeting.event, topic: meeting.title, generated: notes.title, generic: genericTitle, fallback: fallbackTitle });
+    notes.title = callNoteTitle({ from: settings.notes?.titleFrom, event: meeting.event, topic: meeting.title, generated: notes.title, generic: genericTitle, fallback: fallbackTitle });
   } catch (err) {
     log('final notes failed, saving the running summary:', err.message.split('\n')[0]);
     notes = notesFromState(meeting.summary, fallbackTitle, err.message);
