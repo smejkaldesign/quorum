@@ -957,6 +957,7 @@ export function createKeeper({ onStep = () => {}, brain, settings, saveSettings 
         if (indexed || fill) logIndexSkip(vault, reg, st, result.marked);
         if (st.left && !Object.keys(st.left).length) delete st.left;
         st.lastRunAt = result.at;
+        if (result.changed) st.lastWriteAt = result.at;
         st.last = result;
       } catch (e) {
         if (e?.stopped) result.stopped = true;
@@ -983,12 +984,25 @@ export function createKeeper({ onStep = () => {}, brain, settings, saveSettings 
   // a note just written: filed shortly, once the burst of writes settles
   const schedule = (reason = 'note') => { clearTimeout(timer); timer = setTimeout(() => { timer = null; run({ reason }).catch(() => {}); }, 2500); };
 
+  // the steps the keeper does not run, and why, so a keeper that is on never stops writing without saying so
+  const skippedSteps = (reg, st) => {
+    if (!reg) return [];
+    const out = [];
+    const last = st.last ?? lastRun;
+    if (owns(reg.rows, 'facts') && !(runText && hasModel())) out.push({ step: 'facts', why: 'Learned facts are paused: no model source is set in Settings, Connectors.' });
+    if (!owns(reg.rows, 'index')) out.push({ step: 'index', why: 'Another tool keeps index.md, so the keeper leaves it alone.' });
+    if (!owns(reg.rows, 'daily')) out.push({ step: 'daily', why: 'Another tool keeps the daily notes, so the keeper adds no meeting lines there.' });
+    if (!owns(reg.rows, 'links')) out.push({ step: 'links', why: 'Another tool keeps the people and project notes, so the keeper adds no meeting lines there.' });
+    const left = last?.left?.length ?? 0;
+    if (left) out.push({ step: 'left', why: `${left} ${left === 1 ? 'note is' : 'notes are'} yours, so the keeper left ${left === 1 ? 'it' : 'them'} as ${left === 1 ? 'it is' : 'they are'}: ${last.left.slice(0, 3).join(', ')}${left > 3 ? ', and more' : ''}.` });
+    return out;
+  };
   const status = () => {
     const b = brain();
     const c = conf();
     const st = b ? loadState(b.vault) : { done: {} };
     const reg = b ? registry(b) : null;
-    return { on: c.on, meetingsIndex: c.meetingsIndex, facts: reg ? owns(reg.rows, 'facts') : false, running: !!running, lastRunAt: st.lastRunAt ?? null, filed: Object.keys(st.done ?? {}).length, last: st.last ?? lastRun, held: st.held ?? null, folders: reg?.f ?? {}, folder: b ? quorumFolder(b.vault, c.folder) : null, model: hasModel(), plugins: reg?.rows ?? [], learned: reg ? learnedStatus(b.vault, reg) : null, errors: errors(), changelog: b ? changelogFile(b.vault) : null };
+    return { lastWriteAt: st.lastWriteAt ?? null, skipped: c.on ? skippedSteps(reg, st) : [], on: c.on, meetingsIndex: c.meetingsIndex, facts: reg ? owns(reg.rows, 'facts') : false, running: !!running, lastRunAt: st.lastRunAt ?? null, filed: Object.keys(st.done ?? {}).length, last: st.last ?? lastRun, held: st.held ?? null, folders: reg?.f ?? {}, folder: b ? quorumFolder(b.vault, c.folder) : null, model: hasModel(), plugins: reg?.rows ?? [], learned: reg ? learnedStatus(b.vault, reg) : null, errors: errors(), changelog: b ? changelogFile(b.vault) : null };
   };
   // the learned list's size against its budget and its share of the file it lives in
   const learnedStatus = (vault, reg) => {
