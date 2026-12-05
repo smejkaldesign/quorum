@@ -110,3 +110,17 @@ describe('the guardrails flags', () => {
     expect(resolvePage('org-guardrails', true, undefined, flagHiddenPages('voice', true, false))).toBe('general');
   });
 });
+
+describe('the workspaces gate', () => {
+  it('leaves Billing as the only Cloud page while workspaces are off', async () => {
+    const { workspacePages, TOP_ADMIN_PAGES } = await import('../src/settingsNav.ts');
+    expect(workspacePages('cloud', true, true, 'owner', true, false)).toEqual([...TOP_ADMIN_PAGES, 'billing']);
+    expect(workspacePages('cloud', true, true, 'owner', true, true)).toContain('organization');
+  });
+  it('hides the Knowledge tab while workspaces are off', async () => {
+    const { mainTabs } = await import('../src/mainTabs.ts');
+    const account = { signedIn: true, workspace: { id: 'w' } };
+    expect(mainTabs('cloud', account, false)).toEqual(['home', 'memory']);
+    expect(mainTabs('cloud', account, true)).toEqual(['home', 'memory', 'knowledge']);
+  });
+});

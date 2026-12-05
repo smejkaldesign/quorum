@@ -15,6 +15,7 @@ const KnowledgeView = lazy(() => import('./KnowledgeView').then((m) => ({ defaul
 const SettingsView = lazy(() => import('./SettingsView').then((m) => ({ default: m.SettingsView })));
 import { AccountArea, EDITION, GateSignIn, isCloud, KnowledgeTabArea } from './edition';
 import { MAIN_TAB_LABEL, keepTab, mainTabs, showsKnowledge, type MainTab } from './mainTabs';
+import { useWorkspacesOn } from './workspacesOn';
 import markProd from '../assets/quorum-mark.png';
 import markDev from '../assets/quorum-mark-dev.png';
 
@@ -190,10 +191,11 @@ export function App() {
     const off = window.quorum.onAccount?.(setAccount);
     return () => { live = false; off?.(); };
   }, []);
-  const tabs = mainTabs(EDITION, account);
+  const workspacesOn = useWorkspacesOn();
+  const tabs = mainTabs(EDITION, account, workspacesOn);
   // a remembered Knowledge tab waits for the account, shows once it allows the tab, and closes when it does not
-  const knowledgeOpen = tab === 'knowledge' && showsKnowledge(EDITION, account);
-  useEffect(() => { if (tab === 'knowledge' && account && !showsKnowledge(EDITION, account)) setTab('home'); }, [tab, account, setTab]);
+  const knowledgeOpen = tab === 'knowledge' && showsKnowledge(EDITION, account, workspacesOn);
+  useEffect(() => { if (tab === 'knowledge' && account && !showsKnowledge(EDITION, account, workspacesOn)) setTab('home'); }, [tab, account, setTab, workspacesOn]);
   // off a call, chat lives inside Home as a conversation opened from Ask anything or a saved chat
   const [convoOpen, setConvoOpen] = useState(false);
   // a meeting page opens on Home, from Up next on any tab

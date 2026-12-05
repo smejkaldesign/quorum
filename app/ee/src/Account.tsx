@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { AccountState, Member, MemberInvite, Result, Role } from '../../src/quorum';
 import { Row, Toggle, useMenu } from '../../src/controls';
+import { useWorkspacesOn } from '../../src/workspacesOn';
 import { GoogleMark, IconBack, IconBuilding, IconMail, IconMore, IconPower, IconReset, IconTrash } from '../../src/icons';
 import { accountApi } from './accountMock';
 import { PhraseConfirm, useDataResetInfo } from '../../src/DeleteData';
@@ -253,9 +254,26 @@ function PickOrg({ account }: { account: AccountState }) {
   const [join, setJoin] = useState(!!domain);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState('');
+  // with the workspaces flag off, a person makes one workspace for themselves: no organizations to join, no domain sign-up
+  const orgs = useWorkspacesOn();
   const run = async (key: string, fn: () => Promise<Result>) => { setBusy(key); setError(''); const r = await fn(); setBusy(null); if (r.error) setError(r.error); };
-  const create = () => { if (name.trim() && !busy) run('create', () => api.orgCreate(name.trim(), domain, !!domain && join)); };
+  const create = () => { if (name.trim() && !busy) run('create', () => api.orgCreate(name.trim(), orgs ? domain : null, orgs && !!domain && join)); };
   const none = !account.invites.length && !account.domainMatches.length;
+  if (!orgs) return (
+    <div className="set-card form acct">
+      <div className="set-line">
+        <div className="set-label"><strong>Signed in as {email}</strong><span>Create your workspace to use Quorum Cloud.</span></div>
+        <SignOutMenu />
+      </div>
+      <div className="set-line stacked">
+        <div className="org-form">
+          <label className="set-field wide"><input aria-label="Workspace name" placeholder="Workspace name" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') create(); }} /></label>
+          <button className="pill primary" disabled={!name.trim() || busy === 'create'} onClick={create}>{busy === 'create' ? 'Creating…' : 'Create'}</button>
+        </div>
+      </div>
+      {error && <p className="set-error">{error}</p>}
+    </div>
+  );
   return (
     <div className="set-card form acct">
       <div className="set-line">
@@ -294,6 +312,7 @@ function PickOrg({ account }: { account: AccountState }) {
 
 function OrgCard({ account }: { account: AccountState }) {
   const ws = account.workspace!;
+  const orgs = useWorkspacesOn();
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
@@ -317,7 +336,7 @@ function OrgCard({ account }: { account: AccountState }) {
   return (
     <div className="set-card">
       <Row icon={<IconBuilding width={18} height={18} className="ok" />} title={<>{ws.name}<em className="stub">{ROLE[ws.role]}</em></>} desc={account.email}>
-        {account.workspaces.length > 1 && (
+        {orgs && account.workspaces.length > 1 && (
           <select className="set-select" aria-label="Switch organization" value={ws.id} onChange={(e) => api.orgSwitch(e.target.value)}>
             {account.workspaces.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
           </select>

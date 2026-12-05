@@ -24,6 +24,8 @@ export const DEFAULTS = Object.freeze({
   'memory-advanced': false,
   // settings rows for features that are planned and not built yet
   'soon-features': false,
+  // Cloud's workspace, organization and team pages and the Knowledge tab; the platform owner sees them with it off
+  workspaces: false,
 });
 // the parent each flag needs, as 0021 seeds it; the relay's answer adds or replaces entries. A flag whose parent is
 // off reads as off, whatever its own switch says

@@ -789,7 +789,22 @@ async function sessionTerms({ calendar = true, participants = [], screen = false
 // relay refuses (signed out, hours used up) or drops mid-call; a drop starts a fresh local segment so no audio file is reused.
 let relay = null;
 const stopRelay = () => { const r = relay; relay = null; r?.close(); };
-const stopCapture = () => { stopRelay(); helperSend({ cmd: 'stop' }); };
+// transcription time on this Mac by month, split into Quorum's managed models and the person's own (their key, or
+// on-device), for Settings' usage card. Kept for 13 months
+let segUse = null;
+const tallyUse = () => {
+  const u = segUse; segUse = null;
+  if (!u) return;
+  const secs = Math.max(0, (Date.now() - u.at) / 1000);
+  const d = new Date(); const month = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  const all = { ...(settings.usage ?? {}) };
+  const m = { managed: 0, own: 0, ...(all[month] ?? {}) };
+  m[u.kind] += secs;
+  all[month] = m;
+  settings.usage = Object.fromEntries(Object.entries(all).sort(([a], [b]) => b.localeCompare(a)).slice(0, 13));
+  store.settings.save();
+};
+const stopCapture = () => { tallyUse(); stopRelay(); helperSend({ cmd: 'stop' }); };
 async function startRelay(segmentId) {
   if (EDITION !== 'cloud' || !account.client?.()) return null;
   const mod = await loadEE('relay.js');
@@ -864,9 +879,12 @@ async function beginSegment({ local = false } = {}) {
   const cmd = { cmd: 'start', sessionDir: meeting.dir, echoCancel: aecOn(), locale: settings.voice?.locale || 'en-US', tapBundles: only, terms: meeting.terms };
   const dir = meeting.dir;
   stopRelay();
-  relay = local ? null : (await startRelay(dir)) ?? (await startByok(dir));
+  const managed = local ? null : await startRelay(dir);
+  relay = managed ?? (local ? null : await startByok(dir));
   // STOP or the end of the call can land while the relay handshake runs
   if (!meeting.capturing || meeting.dir !== dir) { stopRelay(); return; }
+  tallyUse();
+  segUse = { kind: managed ? 'managed' : 'own', at: Date.now() };
   helperSend(relay ? { ...cmd, streamPcm: true } : cmd);
   writeState();
 }
