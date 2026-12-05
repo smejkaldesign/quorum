@@ -656,10 +656,10 @@ function ConnectorDetail({ connector: x, icon, live, onChange, initialError = ''
       {(on || (prov && !cloudOnly(x)) || (!!src?.job && src.job.status === 'running') || (accountProblem && x.kind === 'mcp-source')) && <>
       <h4>Connectivity</h4>
       <div className={`set-card conn-jobcard${on ? ' on' : ''}`}>
-        {on && !prov && (
+        {!prov && (on || src?.job?.status === 'running') && (
           <div className="conn-jobhead">
-            <span className="conn-ok conn-badge"><i />Connected{src && !src.syncNotes ? ' · sync off' : ''}</span>
-            {src?.job?.status === 'running' && <button className="pill small-pill" onClick={() => window.quorum.sourceCancel(src.id)}>Cancel</button>}
+            {on ? <span className="conn-ok conn-badge"><i />Connected{src && !src.syncNotes ? ' · sync off' : ''}</span> : <span />}
+            {src?.job?.status === 'running' && <button className="pill small-pill" disabled={!!src.job.cancelling} onClick={() => window.quorum.sourceCancel(src.id)}>{src.job.cancelling ? 'Cancelling…' : 'Cancel import'}</button>}
           </div>
         )}
         {prov || cloudOnly(x)
@@ -785,16 +785,17 @@ function AgentImport({ source: src }: { source: MeetingSourceInfo }) {
 
 const scheduleText = (src: MeetingSourceInfo) => ({ off: 'only when you ask', 'after-calls': `after each ${src.name} call`, hourly: 'every hour', daily: 'once a day' } as Record<string, string>)[src.agent?.schedule ?? 'off'] ?? 'only when you ask';
 
-// Settings, Meetings, Meeting notes: one row per source an agent on this Mac imports, with the agent, how often and
-// Import now. Shown for a source that imports only through an agent once it is connected, and for any other source
-// whose agent import is on
+// Settings, Meetings, Meeting notes: one row per source an agent on this Mac can import, with the agent, how often, the
+// first date to import from before the first run, and Import now or Cancel import. An error the import returns stays on
+// the row in full
 export function AgentImportRows() {
   const [list, setList] = useState<MeetingSourceInfo[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
+  const [errors, setErrors] = useState<Record<string, string>>({});
   const load = () => window.quorum.sourcesList().then(setList).catch(() => {});
   useEffect(() => { load(); return window.quorum.onSourceJob(() => load()); }, []);
   const icons = useLibraryIcons();
-  const shown = list.filter((src) => agentHas(src) && (agentOnly(src) ? src.connected : src.agent!.schedule !== 'off'));
+  const shown = list.filter((src) => agentHas(src));
   const set = async (id: string, patch: Parameters<typeof window.quorum.sourceSetOption>[1]) => { await window.quorum.sourceSetOption(id, patch); load(); };
   return (
     <>
@@ -802,10 +803,11 @@ export function AgentImportRows() {
         const agent = src.agent!;
         const runner = agent.runners.find((r) => r.id === agent.runner) ?? agent.runners[0];
         const running = src.job?.status === 'running';
-        const desc = running ? 'Importing now' : agent.lastRunAt ? `Last run ${ago(agent.lastRunAt)}${agent.lastResult ? `: ${agent.lastResult}` : ''}` : runner?.note ?? 'Not run yet';
+        const problem = errors[src.id] || (src.job?.status === 'failed' ? src.job.error : '') || (runner && !runner.writable ? runner.note ?? `${runner.name} cannot write notes back yet.` : '');
+        const desc = running ? (src.job?.cancelling ? 'Cancelling' : 'Importing now') : agent.lastRunAt ? `${runner?.name ?? 'Your agent'} · last run ${ago(agent.lastRunAt)}${agent.lastResult ? `: ${agent.lastResult}` : ''}` : `${runner?.name ?? 'Your agent'} · not run yet`;
         return (
           <Row key={src.id} icon={icons[src.id] ? <img className="set-app-icon" src={icons[src.id]!} alt="" /> : <IconGrid width={18} height={18} />}
-            title={`${src.name} through your agent`} desc={<span className="one-line" title={desc}>{desc}</span>}>
+            title={`${src.name} through your agent`} desc={problem ? <span className="set-error-text" role="alert">{problem}</span> : <span className="one-line" title={desc}>{desc}</span>}>
             {agent.runners.length > 1 && (
               <select className="set-select" aria-label="Agent" value={runner?.id} onChange={(e) => set(src.id, { agentRunner: e.target.value })}>
                 {agent.runners.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
@@ -814,7 +816,18 @@ export function AgentImportRows() {
             <select className="set-select" aria-label={`How often ${src.name} imports`} value={agent.schedule} disabled={!runner?.writable} onChange={(e) => set(src.id, { agentSchedule: e.target.value as AgentSchedule, agentRunner: runner?.id })}>
               <option value="off">When I ask</option>{agent.afterCalls && <option value="after-calls">After each call</option>}<option value="hourly">Every hour</option><option value="daily">Once a day</option>
             </select>
-            <button className="pill small-pill" disabled={!!busy || running || !runner?.writable} onClick={async () => { setBusy(src.id); try { await window.quorum.sourceAgentImport(src.id, runner!.id); } finally { setBusy(null); load(); } }}>{running ? 'Importing…' : 'Import now'}</button>
+            {!agent.lastRunAt && !running && (
+              <input type="date" className="set-select" aria-label={`Import ${src.name} meetings since`} title="Import meetings since" value={agent.since?.slice(0, 10) ?? ''} max={new Date().toISOString().slice(0, 10)}
+                onChange={(e) => set(src.id, { agentSince: e.target.value ? new Date(`${e.target.value}T00:00:00`).toISOString() : null })} />
+            )}
+            {running
+              ? <button className="pill small-pill" disabled={!!src.job?.cancelling} onClick={() => window.quorum.sourceCancel(src.id)}>{src.job?.cancelling ? 'Cancelling…' : 'Cancel import'}</button>
+              : <button className="pill small-pill" disabled={!!busy || !runner?.writable} onClick={async () => {
+                setBusy(src.id); setErrors((e) => ({ ...e, [src.id]: '' }));
+                try { const r = await window.quorum.sourceAgentImport(src.id, runner!.id); if (r && 'error' in r && r.error) setErrors((e) => ({ ...e, [src.id]: r.error! })); }
+                catch (e) { setErrors((x) => ({ ...x, [src.id]: String((e as Error).message || e) })); }
+                finally { setBusy(null); load(); }
+              }}>Import now</button>}
           </Row>
         );
       })}

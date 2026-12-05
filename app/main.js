@@ -4887,14 +4887,24 @@ function relinkMoves(moves) {
   for (const m of moves) log('moved outside the app', m.from, '->', m.to);
   if (done.links) log(`rewrote ${done.links} links in ${done.files} notes after an outside move`);
 }
+// renaming or moving the Quorum folder, or a folder it sits in, in the notes tree moves Quorum's setting with it
+const followQuorumFolder = (was, from, r) => {
+  if (!was || !r?.rel) return;
+  if (was === from) keeper.set({ folder: r.rel });
+  else if (was.startsWith(`${from}/`)) keeper.set({ folder: r.rel + was.slice(from.length) });
+};
 ipcMain.handle('vault-rename', async (_e, rel, name) => {
   const was = keeper.folder();
   const r = await relocate(String(rel), () => renameItem(brain().vault, String(rel), String(name)));
-  // renaming the Quorum folder in the notes tree moves Quorum's setting with it
-  if (was && String(rel) === was && r?.rel) keeper.set({ folder: r.rel });
+  followQuorumFolder(was, String(rel), r);
   return r;
 });
-ipcMain.handle('vault-move', (_e, rel, folder) => relocate(String(rel), () => moveItem(brain().vault, String(rel), String(folder))));
+ipcMain.handle('vault-move', async (_e, rel, folder) => {
+  const was = keeper.folder();
+  const r = await relocate(String(rel), () => moveItem(brain().vault, String(rel), String(folder)));
+  followQuorumFolder(was, String(rel), r);
+  return r;
+});
 // deletes go to the macOS Trash after a native confirm, so they can always be put back
 ipcMain.handle('vault-trash', async (_e, rel) => {
   const abs = vaultPath(brain().vault, String(rel));

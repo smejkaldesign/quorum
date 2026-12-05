@@ -215,7 +215,7 @@ export function SettingsView({ open, brain, settings, onSettings, onConnect, onD
             <>
               <SecondBrain part="folder" brain={brain} onConnect={onConnect} onDisconnect={onDisconnect} onBrain={onBrain} onViewConnector={goConnector} />
               {brain && <MemoryUpdatesCard settings={settings} onSettings={onSettings} advanced={<><MemoryRulesCard /><LocalModelsCard /></>}
-                extra={<><KeeperRows brain={brain} title="Update the vault after each meeting" /><ModelPassRow compact /></>} />}
+                extra={<><KeeperRows brain={brain} /><ModelPassRow compact /></>} />}
             </>
           ) : page === 'members' ? <MembersArea />
             : page === 'org-connectors' ? <WorkspaceConnectorsArea local={<OrgConnectorsLocal onGo={go} />} />
@@ -777,7 +777,7 @@ function KnowledgePage() {
 // Auto maintain memories from new meetings: the keeper (keeper.js) files each new meeting into the notes Quorum created
 // (its meetings index, daily notes and learned facts) with the jobs' saved defaults. Rows in the Meeting notes section;
 // the folder Quorum writes into follows a rename in Finder or the notes tree, so it has no field here
-function KeeperRows({ brain, title = 'Auto maintain memories from new meetings' }: { brain: Brain; title?: string }) {
+function KeeperRows({ brain, title = 'Update the vault after each meeting' }: { brain: Brain; title?: string }) {
   const [k, setK] = useState<KeeperStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const load = () => window.quorum.keeperStatus().then(setK).catch(() => setK(null));
@@ -790,13 +790,13 @@ function KeeperRows({ brain, title = 'Auto maintain memories from new meetings' 
     : k.lastRunAt ? `Last run ${when(k.lastRunAt)}${last ? `: ${last}` : ''}` : `After each meeting, updates the notes Quorum created: its meetings index, daily notes and the learned facts in ${k.folder ?? 'its Quorum folder'}.`;
   return (
     <>
-      <Row icon={<IconReset width={18} height={18} className={k.on ? 'ok' : undefined} />} title={title} desc={desc}>
+      <Row icon={<IconReset width={18} height={18} className={k.on ? 'ok' : undefined} />} title={title} desc={k.on && k.last?.error ? <span className="set-error-text" role="alert">{desc}</span> : desc}>
         {k.on && <button className="pill small-pill" disabled={busy || k.running} onClick={() => run()}>{busy || k.running ? 'Running…' : 'Run now'}</button>}
         <Toggle on={k.on} onChange={async (on) => setK(await window.quorum.keeperSet({ on }))} label={title} />
       </Row>
       {k.errors.count > 0 && (
         <Row icon={<IconInfo width={18} height={18} />} title={`${k.errors.count} upkeep ${k.errors.count === 1 ? 'error' : 'errors'}`}
-          desc={k.errors.last ? `Last: ${k.errors.last.where}, ${k.errors.last.message}` : 'Logged under Application Support'}>
+          desc={<span className="set-error-text">{k.errors.last ? `Last: ${k.errors.last.where}, ${k.errors.last.message}` : 'Logged under Application Support'}</span>}>
           <button className="pill small-pill" onClick={() => window.quorum.keeperErrorsOpen()}>Open log</button>
           <button className="pill small-pill" onClick={async () => setK(await window.quorum.keeperErrorsClear())}>Clear</button>
         </Row>

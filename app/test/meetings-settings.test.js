@@ -21,6 +21,10 @@ describe('source job cancel', () => {
     await Promise.resolve();
     expect(jobs.cancel('zoom')).toBe(true);
     expect(aborted).toBe(true);
+    // still running until the work stops, so a second run cannot start beside it
+    expect(jobs.running('zoom')).toBe(true);
+    expect(jobs.snapshot('zoom').cancelling).toBe(true);
+    expect(jobs.cancel('zoom')).toBe(false);
     release();
     await p.catch(() => {});
     expect(jobs.snapshot('zoom').status).toBe('cancelled');
@@ -38,5 +42,9 @@ describe('quorum folder', () => {
     mkdirSync(path.join(vault, 'My Quorum'));
     writeFileSync(path.join(vault, 'My Quorum', FACTS_NAME), withMark('# Learned facts\n'));
     expect(movedFolder(vault)).toBe('My Quorum');
+    // a Finder copy makes two candidates: no guess
+    mkdirSync(path.join(vault, 'My Quorum copy'));
+    writeFileSync(path.join(vault, 'My Quorum copy', FACTS_NAME), withMark('# Learned facts\n'));
+    expect(movedFolder(vault)).toBeNull();
   });
 });

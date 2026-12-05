@@ -34,7 +34,7 @@ import path from 'node:path';
 import { parseFrontmatter } from './linkparse.js';
 import { writeAtomic } from './relink.js';
 import { SETUP_FILE, folderName, plan, readSetup, slug } from './starter.js';
-import { CITE_RE, FACTS_NAME, KEEP_RE, LEARNED_CLOSE, LEARNED_HEADER, LEARNED_OPEN, LEGACY_LEARNED, QUORUM_FOLDER, VAULT_FILE, blockAt, bodyText, dropBlock, factKey, isFactsFile, isMarked, keeperHome, learnedFileIn, learnedLines, withMark } from './cli/learned.mjs';
+import { CITE_RE, FACTS_NAME, KEEP_RE, LEARNED_CLOSE, LEARNED_HEADER, LEARNED_OPEN, LEGACY_LEARNED, QUORUM_FOLDER, VAULT_FILE, blockAt, bodyText, dropBlock, factKey, isFactsFile, isMarked, keeperHome, learnedLines, withMark } from './cli/learned.mjs';
 import { junkOf } from './noteJunk.js';
 import { citeProblem, factProblem, stripInvisible } from './cli/factGuard.mjs';
 import { DAILY_DEFAULT, choose, dailyName, dailyPattern, isGenerated, owns, resolvePlugins } from './plugins.js';
@@ -107,12 +107,13 @@ export function quorumFolder(vault, pick = null) {
   try { names = readdirSync(vault).filter((n) => !n.startsWith('.')).sort(); } catch {}
   return names.find((n) => /^quorum$/i.test(n.replace(/^\d+[-_ ]*/, '')) && isDir(path.join(vault, n))) ?? QUORUM_FOLDER;
 }
-// the top-level folder that holds Quorum's marked facts file, or null: where the Quorum folder went when the person
-// renamed it in Finder or another app
+// the one top-level folder that holds Quorum's marked facts file: where the Quorum folder went when the person renamed it
+// in Finder or another app. Null when none does, or when two do (a Finder copy), so a guess never moves the setting
 export function movedFolder(vault) {
   let names = [];
   try { names = readdirSync(vault).filter((n) => !n.startsWith('.')).sort(); } catch {}
-  return names.find((n) => { if (!isDir(path.join(vault, n))) return false; const t = read(path.join(vault, n, FACTS_NAME)); return t != null && isMarked(t); }) ?? null;
+  const hits = names.filter((n) => { if (!isDir(path.join(vault, n))) return false; const t = read(path.join(vault, n, FACTS_NAME)); return t != null && isMarked(t); });
+  return hits.length === 1 ? hits[0] : null;
 }
 const read =(p) => { try { return readFileSync(p, 'utf8'); } catch { return null; } };
 
@@ -313,12 +314,14 @@ export function createKeeper({ onStep = () => {}, brain, settings, saveSettings 
   // the facts file, vault-relative: learned-facts.md in the Quorum folder
   // a Quorum folder renamed outside Quorum: the facts file is gone from where the keeper last wrote it and sits in another
   // top-level folder, so the setting follows it there
+  // Only when the keeper recorded where it wrote the facts, that file is gone, and the current folder has no facts file
   const followRename = (vault) => {
     try {
-      const was = learnedFileIn(loadState(vault));
-      if (!was || existsSync(path.join(vault, was))) return;
+      const was = loadState(vault)?.factsNoteAt;
+      if (typeof was !== 'string' || !was || existsSync(path.join(vault, was))) return;
+      if (existsSync(path.join(vault, quorumFolder(vault, conf().folder), FACTS_NAME))) return;
       const to = movedFolder(vault);
-      if (to && to !== conf().folder) { settings.keeper = { ...(settings.keeper ?? {}), folder: to }; saveSettings(); }
+      if (to && to !== conf().folder) set({ folder: to });
     } catch { /* the state is unreadable; the saved folder stays */ }
   };
   const factsFor = (vault) => { followRename(vault); return `${quorumFolder(vault, conf().folder)}/${FACTS_NAME}`; };
@@ -567,7 +570,7 @@ export function createKeeper({ onStep = () => {}, brain, settings, saveSettings 
     const abs = path.join(vault, file);
     const cur = read(abs);
     if (cur != null && isGenerated(cur)) { fail('facts', `${file} is marked as generated, so learned facts were not written`); return; }
-    if (!mayEdit(reg, st, file, cur)) { fail('facts', `${file} was not made by Quorum, so learned facts were not written. Pick another Quorum folder in Settings`); return; }
+    if (!mayEdit(reg, st, file, cur)) { fail('facts', `${file} was not made by Quorum, so learned facts were not written. Rename that file, or rename the Quorum folder in your notes`); return; }
     const olds = [...new Set([LEGACY_LEARNED, st.factsNoteAt, ...oldNotes(vault)])].filter((rel) => rel && rel !== file)
       .map((rel) => ({ rel, text: read(path.join(vault, rel)) }))
       .filter((o) => o.text != null && !isGenerated(o.text) && !!blockAt(o.text) && quorumMade(reg, st, o.rel, o.text));

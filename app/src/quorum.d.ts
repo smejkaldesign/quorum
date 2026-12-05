@@ -220,7 +220,7 @@ export type AccountDeleteStatus = { email: string | null; platformOwner: boolean
 
 // Settings › Sources (sources/catalog.js, sources/jobs.js)
 export type SourceMethod = 'connect' | 'folder' | 'agent';
-export type SourceJob = { id: string; label: string; status: 'running' | 'done' | 'failed' | 'cancelled'; phase?: 'list' | 'import'; phaseStartedAt?: number; done: number; total: number | null; message: string | null; error: string | null; failed: { id: string; title: string; error: string }[]; result: { listed: number; imported: number; skipped: number } | null; startedAt: number; finishedAt: number | null };
+export type SourceJob = { id: string; label: string; status: 'running' | 'done' | 'failed' | 'cancelled'; cancelling?: boolean; phase?: 'list' | 'import'; phaseStartedAt?: number; done: number; total: number | null; message: string | null; error: string | null; failed: { id: string; title: string; error: string }[]; result: { listed: number; imported: number; skipped: number } | null; startedAt: number; finishedAt: number | null };
 // a platform account (Zoom first) connected through the relay for cloud recordings; hosted edition only
 // syncTranscripts: transcript filing, off by default; vaultRemote: the host the vault's git repository pushes to; missing:
 // the Zoom scopes Quorum's Zoom app lacks; myNotes: when Quorum last imported a My Notes note and when the user said both settings are on;

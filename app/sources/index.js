@@ -119,7 +119,10 @@ export function createSources({ settings, saveSettings, toUI = () => {}, log = (
       const s = stateOf(id);
       progress({ message: `Reading ${src.name}, and importing your existing notes.`, total: null });
       // a project-scoped server is reachable only from its project folder; the listing narrows to new meetings only once a run has caught up
-      const result = await importer({ runnerId: r.id, server: r.server, source: src, since: opts.since ?? (s.agentCaughtUp ? s.agentLastRunAt ?? null : s.agentSince ?? null), calls: opts.calls ?? [], quorum: agentRuntime, dir, cwd: r.project ?? null, transcripts: !!s.syncTranscripts, signal });
+      // a cancelled run counts as a run, so the schedule waits its full gap before trying again
+      let result;
+      try { result = await importer({ runnerId: r.id, server: r.server, source: src, since: opts.since ?? (s.agentCaughtUp ? s.agentLastRunAt ?? null : s.agentSince ?? null), calls: opts.calls ?? [], quorum: agentRuntime, dir, cwd: r.project ?? null, transcripts: !!s.syncTranscripts, signal }); }
+      catch (e) { if (signal.aborted) { s.agentLastRunAt = new Date().toISOString(); s.agentLastResult = 'Cancelled'; saveSettings(); } throw e; }
       s.agentRunner = r.id; s.agentLastRunAt = new Date().toISOString(); s.agentCaughtUp = !!result.caughtUp;
       s.agentLastResult = `${result.imported} imported, ${result.skipped} skipped`;
       saveSettings();
