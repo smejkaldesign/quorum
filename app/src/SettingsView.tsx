@@ -10,7 +10,7 @@ import { PersonalConnectors } from './Connectors';
 import { AgentImportRows, ConnectorsPage, connectorDetailName } from './ConnectorsPage';
 import { GuardrailsPage } from './Guardrails';
 import { CONNECTORS, CONNECTOR_BY_ID } from '../connectors/library';
-import { ConnectHint } from './ConnectHint';
+import { ConnectHint, useLibraryIcons } from './ConnectHint';
 import { connectorsScroll, openConnectors, type ConnectorsTarget } from './connectorsNav';
 import { BY_ID } from '../connectors/catalog';
 import { useSession } from './session';
@@ -21,8 +21,7 @@ import { AgentRows, ConnectionCheckButton, ConnectionCheckList, mcpLink, useAgen
 import { MeetingSourcesRows } from './MeetingSources';
 import { useFlag, useNotetaker } from './flags';
 import { MemoryUpdatesCard } from './MemoryUpdates';
-import { MeetingPrepCard } from './MeetingPrepSettings';
-import { ModelPassRow } from './MemorySetup';
+import { MeetingPrepRows } from './MeetingPrepSettings';
 import { MemoryRulesCard } from './MemoryRules';
 import { LocalModelsCard } from './LocalModels';
 import {
@@ -213,7 +212,7 @@ export function SettingsView({ open, brain, settings, onSettings, onConnect, onD
             <>
               <SecondBrain part="folder" brain={brain} onConnect={onConnect} onDisconnect={onDisconnect} onBrain={onBrain} onViewConnector={goConnector} health={<HealthRow drafts={settings.memoryDrafts === true} />} />
               {brain && <MemoryUpdatesCard settings={settings} onSettings={onSettings} advanced={<><MemoryRulesCard /><LocalModelsCard /></>}
-                extra={<><KeeperRows brain={brain} /><ModelPassRow compact /></>} />}
+                extra={<KeeperRows brain={brain} />} />}
             </>
           ) : page === 'members' ? <MembersArea />
             : page === 'org-connectors' ? <WorkspaceConnectorsArea local={<OrgConnectorsLocal onGo={go} />} />
@@ -852,9 +851,14 @@ function ScreenContextRow() {
 const noop = () => {};
 
 // the source is the Calendar app on this Mac for now; Google Calendar comes later as a second source
+// a calendar connector's logo, from the Connectors library
+function CalLogo({ id }: { id: string }) {
+  const icons = useLibraryIcons();
+  return icons[id] ? <img className="set-app-icon" src={icons[id]!} alt="" /> : <IconCalendar width={18} height={18} className="ok" />;
+}
+
 function CalendarPage({ onConnector }: { onConnector: (id: string) => void }) {
   const [cal, setCal] = useState<CalendarSettings | null>(null);
-  const [busy, setBusy] = useState(false);
   useEffect(() => {
     const read = () => window.quorum.calendarStatus().then(setCal).catch(() => {});
     read();
@@ -863,43 +867,31 @@ function CalendarPage({ onConnector }: { onConnector: (id: string) => void }) {
   }, []);
   if (!cal) return <SettingsSkeleton rows={3} />;
   const on = !!cal.enabled && cal.status === 'granted';
-  const connect = async () => { setBusy(true); setCal(await window.quorum.calendarConnect()); setBusy(false); };
-  const macDesc = on ? 'Connected · upcoming meetings show on Home'
-    : cal.status === 'denied' ? 'Access is off for Quorum in System Settings'
-    : 'Reads the calendars you already have in the Calendar app';
   return (
     <>
       <h3>Calendars</h3>
       <div className="set-card">
-        <Row icon={<IconCalendar width={18} height={18} className={on ? 'ok' : undefined} />} title="Calendar app on this Mac" desc={macDesc}>
-          {on ? <button className="pill" onClick={async () => setCal({ ...(await window.quorum.calendarSet({ enabled: false })), status: cal.status })}>Disconnect</button>
-            : cal.status === 'denied' ? <button className="pill" onClick={() => window.quorum.calendarPrivacy()}>Open System Settings</button>
-            : <button className="pill" disabled={busy} onClick={connect}>{busy ? 'Waiting for macOS' : 'Connect'}</button>}
-        </Row>
-        {CONNECTORS.filter((x) => x.category === 'calendar' && x.id !== 'apple-calendar').map((x) => {
-          const g = x.id === 'google-calendar' ? cal.google ?? null : null;
-          return (
-            <Row key={x.id} icon={<IconGlobe width={18} height={18} className={g?.connected ? 'ok' : undefined} />} title={<>{x.name}{x.status === 'soon' && <Soon />}</>} desc={g?.connected ? `Connected · ${g.account ?? 'Google account'} · upcoming meetings show on Home` : x.description}>
-              <button className="pill" onClick={() => onConnector(x.id)}>{g?.connected ? 'Manage' : x.status === 'soon' ? 'Details' : 'Connect'}</button>
-            </Row>
-          );
-        })}
+        {on && (
+          <Row icon={<CalLogo id="apple-calendar" />} title="Calendar app on this Mac" desc="Connected">
+            <button className="pill" onClick={async () => setCal({ ...(await window.quorum.calendarSet({ enabled: false })), status: cal.status })}>Disconnect</button>
+          </Row>
+        )}
+        {cal.google?.connected && (
+          <Row icon={<CalLogo id="google-calendar" />} title="Google Calendar" desc={`Connected · ${cal.google.account ?? 'Google account'}`}>
+            <button className="pill" onClick={() => onConnector('google-calendar')}>Manage</button>
+          </Row>
+        )}
+        {!on && !cal.google?.connected && (
+          <ConnectHint icon={<IconCalendar width={18} height={18} />} title="No calendar connected" desc={cal.status === 'denied' ? 'Calendar access is off for Quorum in System Settings.' : 'Connect a calendar to see upcoming meetings on Home.'}>
+            {cal.status === 'denied' ? <button className="pill small-pill" onClick={() => window.quorum.calendarPrivacy()}>Open System Settings</button>
+              : <button className="pill small-pill" onClick={() => openConnectors({ library: 'calendar' })}>Browse calendars</button>}
+          </ConnectHint>
+        )}
       </div>
-
-      <h3>Home</h3>
-      <div className="set-card">
-        <Row icon={<IconCalendar width={18} height={18} />} title="Up next" desc="How far ahead Home shows your meetings">
-          <select className="set-select" disabled={!on} value={cal.days} onChange={async (e) => setCal({ ...(await window.quorum.calendarSet({ days: e.target.value === 'week' ? 'week' : Number(e.target.value) })), status: cal.status })}>
-            {[1, 2, 3, 4, 5].map((d) => <option key={d} value={d}>{d === 1 ? 'Next 1 day' : `Next ${d} days`}</option>)}
-            <option value="week">Weekly</option>
-          </select>
-        </Row>
-      </div>
-
-      <MeetingPrepCard />
 
       <h3>Meetings</h3>
       <div className="set-card">
+        <MeetingPrepRows />
         <Row icon={<IconNotes width={18} height={18} />} title={<>Name notes after the event<Soon /></>} desc="Will use the calendar title instead of the Zoom topic"><Toggle on onChange={noop} disabled /></Row>
         <Row icon={<IconPeople width={18} height={18} />} title={<>Add attendees to notes<Soon /></>} desc="Will list everyone invited, even if they don't speak"><Toggle on onChange={noop} disabled /></Row>
         <Row icon={<Wave live={false} />} title={<>Only listen to my meetings<Soon /></>} desc="Will skip events you weren't invited to"><Toggle on={false} onChange={noop} disabled /></Row>

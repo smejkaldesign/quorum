@@ -128,7 +128,6 @@ export function MemorySetupView({ s, failed = '', error = '', offerKeeper = fals
 }
 
 const MODEL_TITLE = 'Read the prose of your notes with your model';
-const MODEL_SHORT = 'Read notes with your model';
 const CAPS = [50000, 200000, 500000, 1000000, 3000000];
 // in onboarding the switch only selects: Finish turns the pass on (Onboarding.tsx takePendingModel), as the keeper does
 let pendingModel: { on: boolean; cap: number } | null = null;
@@ -136,8 +135,7 @@ export function takePendingModel() { const p = pendingModel; pendingModel = null
 
 // The model pass (memoryModelPass.js): off until the person turns it on for this vault, after the estimate computed from
 // the vault and the token cap per run are on screen. Turning it on starts a run; a new model source asks again
-// compact: one line of description for Settings, Memory, Maintenance, with the full text on hover
-export function ModelPassRow({ defer = false, compact = false }: { defer?: boolean; compact?: boolean }) {
+export function ModelPassRow({ defer = false }: { defer?: boolean }) {
   const [m, setM] = useState<ModelPassStatus | null>(null);
   const [error, setError] = useState('');
   const [pending, setPending] = useState(() => pendingModel?.on ?? false);
@@ -167,29 +165,6 @@ export function ModelPassRow({ defer = false, compact = false }: { defer?: boole
     if (m?.on) act(() => window.quorum.memoryModelSet({ cap: c }));
   };
   const state = m ? (m.sourceChanged ? 'Your model source changed since you turned this on. Check the new estimate and confirm to go on.' : modelStateText({ ...m, cap: capNow })) : '';
-  const estimate = m ? modelEstimateText(m.estimate ? { ...m.estimate, cap: capNow, runs: m.estimate.tokens ? Math.ceil(m.estimate.tokens / capNow) : 0 } : null) : 'Estimating…';
-  const line = error || (m?.running ? modelPhaseText(m) : '') || state || estimate;
-  const controls = (
-    <>
-      {error && !m && <button className="pill" onClick={() => { setError(''); setTries((t) => t + 1); }}>Try again</button>}
-      {r.needsProvider && m && <button className="pill" onClick={() => openConnectors()}>Choose a model provider</button>}
-      {m && (
-        <select className="set-select" aria-label="Tokens per run" value={capNow} disabled={r.capDisabled} onChange={(e) => chooseCap(Number(e.target.value))}>
-          {CAPS.map((c) => <option key={c} value={c}>{`${c.toLocaleString('en-US')} tokens a run`}</option>)}
-        </select>
-      )}
-      {r.confirm && <button className="pill primary" onClick={() => act(() => window.quorum.memoryModelSet({ on: true, cap: capNow }))}>Confirm</button>}
-      {r.action && <button className="pill" onClick={() => act(() => (r.action === 'cancel' ? window.quorum.memoryModelCancel() : window.quorum.memoryModelRun()))}>{r.action === 'cancel' ? 'Cancel' : 'Run now'}</button>}
-      <Toggle on={r.on} disabled={r.toggleDisabled} onChange={toggle} label={compact ? MODEL_SHORT : MODEL_TITLE} />
-    </>
-  );
-  if (compact) return (
-    <Row icon={<IconSliders width={18} height={18} />} title={MODEL_SHORT} busy={!!m?.running}
-      hint="Finds people, projects, relations and decisions that links and frontmatter do not show. Private, confidential and opted-out notes never go to the model."
-      desc={<span aria-live="polite" role={error ? 'alert' : undefined}>{line}</span>}>
-      {controls}
-    </Row>
-  );
   return (
     <Row icon={<IconSliders width={18} height={18} />} title={MODEL_TITLE} busy={!!m?.running}
       desc={<>
