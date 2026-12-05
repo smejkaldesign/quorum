@@ -252,8 +252,8 @@ const MCP_PATHS = {
   github: { rows: { writes: ['Soon: repositories as knowledge bases', 'No'], features: ['Read-only access to the repositories you choose', 'None'], live: ['No', 'Yes: issues, pull requests and code'] } },
   linear: { rows: { writes: ['No', 'No'], features: ['Soon: turns action items into issues', 'None'], live: ['No', 'Yes: search and change issues'] } },
 };
-export const MCP_EXPLAIN_INGEST = 'Quorum keeps your meeting memory local. It brings notes from each connector into your vault, then files, links and tidies them so your agent recalls quickly. Your agent uses the provider\'s MCP only when it needs a transcript or a live lookup. Switching note apps means signing in to the new one here; your vault and your agent stay the same.';
-export const MCP_RECOMMEND_INGEST = 'Recommended: keep the connector on for ingestion and upkeep, and keep the provider MCP for depth.';
+export const MCP_EXPLAIN_INGEST = 'The connector brings your notes into your vault. Your agent can also use the app\'s own MCP for full transcripts.';
+export const MCP_RECOMMEND_INGEST = 'Keep the connector on; add the MCP if you want transcripts in your agent.';
 export const MCP_ALONE = 'With no provider MCP, the connector covers both.';
 const MCP_EXPLAIN_ACCOUNT = (n) => `Quorum's ${n} connection runs Quorum's own features; your agent uses ${n}'s MCP for live lookups.`;
 const MCP_RECOMMEND_ACCOUNT = 'Recommended: keep both on.';

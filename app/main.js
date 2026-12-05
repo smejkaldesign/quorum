@@ -3139,7 +3139,7 @@ ipcMain.handle('vault-tree', () => { const b = brain(); return b ? treeCache.get
 // sync never pushes and the index never holds
 const { isPrivatePath, isSecretPath, isConfidentialText } = createPredicates({ guardrails, brain: () => brain() });
 const account = EDITION === 'cloud'
-  ? (await loadEE('account.js')).registerAccount({ ipcMain, settings, saveSettings, toUI, log, brain, meetingIndex, isExcluded: (rel) => excludedPath(rel) || isPrivatePath(rel) || isSecretPath(rel), isExcludedText: (t) => suggester.isExcluded(t) || isConfidentialText(t), openExternal: (u) => shell.openExternal(u), oauthRedirect: () => (app.isPackaged ? 'quorum://auth/callback' : 'http://127.0.0.1:47831/auth/callback'), memoryGraph: () => memoryGraph })
+  ? (await loadEE('account.js')).registerAccount({ ipcMain, settings, saveSettings, toUI, log, brain, meetingIndex, isExcluded: (rel) => excludedPath(rel) || isPrivatePath(rel) || isSecretPath(rel), isExcludedText: (t) => suggester.isExcluded(t) || isConfidentialText(t), openExternal: (u) => shell.openExternal(u), oauthRedirect: () => (app.isPackaged ? `${accountRelayBase()}/v1/auth/callback` : 'http://127.0.0.1:47831/auth/callback'), memoryGraph: () => memoryGraph })
   : { sync: { pushNote() {}, pushMeetingNote() {}, pullNow() {}, live() {} }, meetingsKb: null };
 // the installed app owns the quorum:// scheme (package.json build.protocols); Google sign-in comes back on it. A
 // development copy takes quorum-dev:// (declared in its Info.plist by dev-app.cjs) for its connector links

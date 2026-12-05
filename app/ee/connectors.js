@@ -32,7 +32,7 @@ export function createConnectors({ account, log = () => {} }) {
     if (!account.client()) return { error: 'Hosted accounts are not set up in this build.' };
     const s = account.state();
     if (!s.signedIn) return { error: 'Sign in first.' };
-    if (!s.workspace) return { error: 'Pick a workspace first.' };
+    if (!s.workspace) return { error: 'Connecting needs a workspace. Create one in Settings, Account.' };
     return null;
   };
   const ws = () => account.state().workspace.id;

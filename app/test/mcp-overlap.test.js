@@ -271,9 +271,9 @@ describe('what each path gives', () => {
       ['Live lookups', 'No', 'Yes: search, participant filters, screenshots'],
     ]);
     expect(p.explain).toBe(MCP_EXPLAIN_INGEST);
-    expect(p.explain).toMatch(/^Quorum keeps your meeting memory local\./);
+    expect(p.explain).toMatch(/^The connector brings your notes into your vault\./);
     expect(p.recommend).toBe(MCP_RECOMMEND_INGEST);
-    expect(p.recommend).toMatch(/keep the connector on for ingestion and upkeep, and keep the provider MCP for depth/);
+    expect(p.recommend).toMatch(/^Keep the connector on; add the MCP if you want transcripts in your agent\./);
     expect(p.alone).toBe(MCP_ALONE);
   });
   it('gives account connectors their own wording and every row both answers', () => {

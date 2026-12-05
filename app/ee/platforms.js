@@ -149,7 +149,7 @@ export function createPlatforms({ account, clients = {}, settings, saveSettings 
     if (!account.client()) return 'Hosted accounts are not set up in this build.';
     const s = account.state();
     if (!s.signedIn) return 'Sign in first.';
-    if (!s.workspace) return 'Pick a workspace first.';
+    if (!s.workspace) return 'Connecting needs a workspace. Create one in Settings, Account.';
     return null;
   };
 

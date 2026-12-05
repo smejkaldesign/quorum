@@ -622,17 +622,21 @@ function ConnectorDetail({ connector: x, icon, live, onChange, initialError = ''
   const reconnect = checkFailed?.reconnect && personal
     ? <button className="pill" disabled={busy} onClick={() => act(async () => { const r = await startConnect(x); if (!r.error) check.clear(); return r; })}>{busy ? connectLabel(x, true, true) : 'Reconnect'}</button>
     : null;
+  // a source only an agent can reach, with no agent on this Mac that has it: shown as not available yet, never as an error
+  const needsAgent = !on && x.kind === 'mcp-source' && !!src && agentOnly(src) && !agentHas(src);
   rows.push(['Website', <button className="link-btn plain" onClick={() => window.quorum.openExternal(`https://${x.domain}`)}>{x.domain}<IconExternal width={13} height={13} /></button>]);
   return (
     <div className="conn-detail">
       <div className="set-card conn-detail-card">
         <Logo id={x.id} icon={icon} size={44} />
         <div className="conn-detail-title">
-          <h3>{x.name}{on && <Dot on />}{soon && <em className="soon grey">Soon</em>}</h3>
+          <h3>{x.name}{on && <Dot on />}{soon && <em className="soon grey">Soon</em>}{needsAgent && <em className="soon grey">Local only</em>}</h3>
           <p>{aboutFor(x, capture(x))}</p>
+          {needsAgent && <p className="hint left" role="status">Connect to your AI provider to enable this connector: add the {src!.name} connector in Claude Code or on claude.ai.</p>}
         </div>
         <div className="conn-detail-cta">
           {on ? <Actions connector={x} live={live} busy={busy} act={act} syncButton onSync={onCheck} lead={checkButton} manageLabel={installed ? 'Change repositories' : 'Choose repositories'} />
+            : needsAgent ? <span data-tip={`Add the ${src!.name} connector to your AI provider first`}><button className="pill primary" disabled>Connect</button></span>
             : !soon && !off && personal && !(accountProblem && x.kind === 'mcp-source') ? <ConnectButton connector={x} live={live} busy={busy} act={act} />
             : <span data-tip={soon || off ? 'Coming soon' : refusal ?? 'Not available'}><button className="pill primary" disabled>Connect</button></span>}
         </div>
