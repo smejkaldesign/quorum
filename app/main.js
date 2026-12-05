@@ -4670,6 +4670,8 @@ async function runBatch(run, step, keep, release = () => {}) {
     plan = { ...plan, steps: plan.steps.filter((s) => s.item !== bad.item) };
     items = items.filter((i) => i.id !== bad.item);
     if (!items.length) throw new Error(`The plan cannot run in order: ${bad.why}`);
+    // the labels the run shows and its outcome line name only the items still in it
+    run.groups = buildPlan(items).groups.map((g) => ({ id: g.id, label: g.label, count: g.count }));
   }
   const touched = new Set(plan.steps.flatMap((s) => opRels(s.op)));
   const movedTo = new Map(plan.steps.filter((s) => s.op.op === 'move').map((s) => [s.op.to, s.op.rel]));

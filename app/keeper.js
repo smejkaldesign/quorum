@@ -990,9 +990,9 @@ export function createKeeper({ onStep = () => {}, brain, settings, saveSettings 
     const out = [];
     const last = st.last ?? lastRun;
     if (owns(reg.rows, 'facts') && !(runText && hasModel())) out.push({ step: 'facts', why: 'Learned facts are paused: no model source is set in Settings, Connectors.' });
-    if (!owns(reg.rows, 'index')) out.push({ step: 'index', why: 'Another tool keeps index.md, so the keeper leaves it alone.' });
-    if (!owns(reg.rows, 'daily')) out.push({ step: 'daily', why: 'Another tool keeps the daily notes, so the keeper adds no meeting lines there.' });
-    if (!owns(reg.rows, 'links')) out.push({ step: 'links', why: 'Another tool keeps the people and project notes, so the keeper adds no meeting lines there.' });
+    if (!owns(reg.rows, 'index')) out.push({ step: 'index', why: 'Your own setup keeps index.md (Settings, Memory), so the keeper leaves it alone.' });
+    if (!owns(reg.rows, 'daily')) out.push({ step: 'daily', why: 'Your own setup keeps the daily notes (Settings, Memory), so the keeper adds no meeting lines there.' });
+    if (!owns(reg.rows, 'links')) out.push({ step: 'links', why: 'Your own setup keeps the people and project notes (Settings, Memory), so the keeper adds no meeting lines there.' });
     const left = last?.left?.length ?? 0;
     if (left) out.push({ step: 'left', why: `${left} ${left === 1 ? 'note is' : 'notes are'} yours, so the keeper left ${left === 1 ? 'it' : 'them'} as ${left === 1 ? 'it is' : 'they are'}: ${last.left.slice(0, 3).join(', ')}${left > 3 ? ', and more' : ''}.` });
     return out;
