@@ -306,7 +306,7 @@ export function App() {
   const openSettings = (page: SettingsPageId, target: ConnectorsTarget = {}) => { nav.mark(); setSettingsPage({ page, ...target, n: Date.now() }); setView('settings'); };
   // the composer sits in three views, so its "Choose a model source" button asks for Settings through a window event
   useEffect(() => {
-    const open = (e: Event) => { const d = (e as CustomEvent<OpenSettingsDetail>).detail; if (!d || typeof d === 'string') openSettings(d ?? 'preferences'); else openSettings(d.page, { connector: d.connector, library: d.library }); };
+    const open = (e: Event) => { const d = (e as CustomEvent<OpenSettingsDetail>).detail; if (!d || typeof d === 'string') openSettings(d ?? 'memory'); else openSettings(d.page, { connector: d.connector, library: d.library }); };
     window.addEventListener('quorum-open-settings', open);
     return () => window.removeEventListener('quorum-open-settings', open);
   }, []);
@@ -572,7 +572,7 @@ export function App() {
   // the place on screen, as the history records it
   function herePlace(): Place {
     if (view === 'notifications') return { kind: 'notifications' };
-    if (view === 'settings') return { kind: 'settings', page: readSession<string>('settingsPage') ?? settingsPage?.page ?? 'preferences' };
+    if (view === 'settings') return { kind: 'settings', page: readSession<string>('settingsPage') ?? settingsPage?.page ?? 'memory' };
     if (showLive) return { kind: 'live' };
     if (note) return { kind: 'note', file: note.file };
     if (tab === 'memory') return { kind: 'memory', rel: shownMemoryNote() };
@@ -704,7 +704,7 @@ export function App() {
             <span className="rec-sep" aria-hidden="true" />
           </div>
           <NotificationBell active={view === 'notifications'} onOpen={() => { nav.clear(); setView('notifications'); }} />
-          <AppMenu brain={brain} me={me} active={view === 'settings'} onMemory={() => openSettings('memory')} onSettings={() => openSettings('preferences')} onReport={() => openReport({ context: { view: viewId } })} onSignOut={isCloud && account?.signedIn ? () => { window.quorum.accountSignOut().catch(() => {}); } : undefined} next={closeRef} />
+          <AppMenu brain={brain} me={me} active={view === 'settings'} onMemory={() => openSettings('memory')} onSettings={() => openSettings('memory')} onReport={() => openReport({ context: { view: viewId } })} onSignOut={isCloud && account?.signedIn ? () => { window.quorum.accountSignOut().catch(() => {}); } : undefined} next={closeRef} />
           <button ref={closeRef} className="icon-btn close-win" aria-label="Close window" onClick={() => window.quorum.hideWindow()}>
             <IconClose width={17} height={17} />
           </button>

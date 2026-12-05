@@ -14,7 +14,7 @@ describe('the Admin button', () => {
 describe('which nav shows', () => {
   it('follows from the page: workspace pages open the Admin nav, the rest the account nav', () => {
     for (const p of WORKSPACE_PAGES) expect(modeOf(p)).toBe('admin');
-    for (const p of ['preferences', 'memory', 'calendar', 'meetings', 'voice']) expect(modeOf(p)).toBe('account');
+    for (const p of ['memory', 'calendar', 'meetings', 'voice']) expect(modeOf(p)).toBe('account');
     for (const p of ['developers', 'guardrails']) expect(modeOf(p)).toBe('admin');
     expect(modeOf('connectors')).toBe('account');
   });
@@ -50,7 +50,7 @@ describe('which nav shows', () => {
 describe('resolving a remembered page', () => {
   it('puts Notifications behind the Admin button', () => {
     expect(modeOf('notifications')).toBe('admin');
-    expect(resolvePage('notifications', false)).toBe('preferences');
+    expect(resolvePage('notifications', false)).toBe('memory');
     expect(resolvePage('notifications', true, ['general', 'notifications'])).toBe('notifications');
   });
 
@@ -59,7 +59,7 @@ describe('resolving a remembered page', () => {
     expect(voiceMode(false, true)).toBe('dictionary');
     expect(voiceMode(false, false)).toBe(null);
     expect(flagHiddenPages('dictionary')).toEqual([]);
-    expect(resolvePage('voice', true, undefined, flagHiddenPages(null))).toBe('preferences');
+    expect(resolvePage('voice', true, undefined, flagHiddenPages(null))).toBe('memory');
     expect(resolvePage('voice', true, undefined, flagHiddenPages('dictionary'))).toBe('voice');
     expect(resolvePage('org-voice', true, undefined, flagHiddenPages(null))).toBe('org-voice');
   });
@@ -79,9 +79,9 @@ describe('resolving a remembered page', () => {
     expect(resolvePage('billing', true, ['general', 'teams', 'billing'])).toBe('billing');
   });
 
-  it('sends a member who remembered a workspace page back to Preferences', () => {
-    expect(resolvePage('general', false)).toBe('preferences');
-    expect(resolvePage('org-connectors', false)).toBe('preferences');
+  it('sends a member who remembered a workspace page back to Memory', () => {
+    expect(resolvePage('general', false)).toBe('memory');
+    expect(resolvePage('org-connectors', false)).toBe('memory');
   });
 
   it('lands a remembered team page on General once the team is off or the build stops listing it', () => {
@@ -92,10 +92,11 @@ describe('resolving a remembered page', () => {
     expect(resolvePage('connectors', true, ['general', 'notifications', 'developers', 'guardrails'])).toBe('connectors');
   });
 
-  it('maps the retired Profile and Platform pages and anything unknown to Preferences', () => {
-    expect(resolvePage('profile', true)).toBe('preferences');
-    expect(resolvePage('platform', true)).toBe('preferences');
-    expect(resolvePage('nope', true)).toBe('preferences');
+  it('maps the retired Profile and Platform pages and anything unknown to Memory or Account', () => {
+    expect(resolvePage('profile', true)).toBe('general');
+    expect(resolvePage('preferences', true)).toBe('general');
+    expect(resolvePage('platform', true)).toBe('memory');
+    expect(resolvePage('nope', true)).toBe('memory');
     expect(WORKSPACE_PAGES).not.toContain('platform');
   });
 });

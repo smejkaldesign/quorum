@@ -33,7 +33,6 @@ import {
 type Nav = { id: Page; label: string; icon: (p: { width?: number; height?: number }) => ReactNode; soon?: boolean };
 
 const ACCOUNT: Nav[] = [
-  { id: 'preferences', label: 'Preferences', icon: IconSliders },
   { id: 'memory', label: 'Memory', icon: IconBrain },
   { id: 'calendar', label: 'Calendar', icon: IconCalendar },
   { id: 'meetings', label: 'Meetings', icon: IconMic },
@@ -43,7 +42,7 @@ const ACCOUNT: Nav[] = [
 // the pages behind the Admin button; settingsNav.workspacePages decides which of them a build lists. The first two are
 // about the person; the rest sit under the Workspace heading
 const WORKSPACE: Nav[] = [
-  { id: 'general', label: 'General', icon: IconGlobe },
+  { id: 'general', label: 'Account', icon: IconPerson },
   { id: 'notifications', label: 'Notifications', icon: IconBell },
   { id: 'developers', label: 'AI tools', icon: IconCode },
   { id: 'guardrails', label: 'Guardrails', icon: IconShield },
@@ -64,7 +63,7 @@ export function SettingsView({ open, brain, settings, onSettings, onConnect, onD
   open?: ({ page: Page; n: number } & ConnectorsTarget) | null; brain: Brain | null; settings: Settings; onSettings: (s: Settings) => void; onConnect: () => void; onDisconnect: () => void; onBrain?: (b: Brain) => void; onBack: () => void;
 }) {
   const nt = useNotetaker();
-  const [saved, setPage] = useSession<Page>('settingsPage', 'preferences');
+  const [saved, setPage] = useSession<Page>('settingsPage', 'memory');
   // an open connector detail page; cleared when the page changes
   const [connectorDetail, setConnectorDetail] = useState<string | null>(null);
   // a page change clears the detail, so a connector named along with a page change waits until the page has changed
@@ -160,7 +159,7 @@ export function SettingsView({ open, brain, settings, onSettings, onConnect, onD
             </>
           ) : (
             <>
-              <button className="set-menu-back" onClick={() => go('preferences')}><IconChevron width={16} height={16} />Menu</button>
+              <button className="set-menu-back" onClick={() => go('memory')}><IconChevron width={16} height={16} />Menu</button>
               {topNav.map(navItem)}
               {workspaceNav.length > 0 && <h4>Workspace</h4>}
               {workspaceNav.map(navItem)}
@@ -181,15 +180,14 @@ export function SettingsView({ open, brain, settings, onSettings, onConnect, onD
                 {connLib && !connectorDetail && <span className="crumb-actions" id="conn-title-actions" />}
               </h1>
             : <h1 className={`set-title${page === 'connectors' ? ' crumbs' : ''}`}>{current.label}{current.soon && <Soon />}{page === 'connectors' && <span className="crumb-actions" id="conn-title-actions" />}</h1>}
-          {page === 'preferences' && <p className="set-lede">Quorum works best knowing a little about you. Quorum uses this when it writes your meeting notes and answers questions.</p>}
           {page === 'knowledge' && <p className="set-lede">Company knowledge for your whole workspace, chosen by admins.</p>}
-          {page === 'general' && <p className="set-lede">{(listed as string[]).includes('organization') ? 'Your Quorum account.' : 'Your Quorum account, and the company context Quorum gives every meeting summary and answer.'}</p>}
+          {page === 'general' && <p className="set-lede">Quorum works best knowing a little about you. Quorum uses this when it writes your meeting notes and answers questions.</p>}
           {page === 'organization' && <p className="set-lede">Your company, the words that stop and start Quorum in a call, and the people Quorum never records. Quorum uses this for everyone in the workspace.</p>}
           {page === 'teams' && <p className="set-lede">A workspace starts as yours alone. Turn on a team to invite members and build knowledge together.</p>}
           {page === 'billing' && <p className="set-lede">Your plan, the card it charges, and this month's usage against the hours it includes.</p>}
           {page === 'connectors' && !connectorDetail && !connLib && <p className="set-lede">The apps and MCP servers Quorum is connected to, by area.</p>}
           {page === 'developers' && <p className="set-lede">The AI tools Quorum works with, and how it uses them.</p>}
-          {page === 'preferences' ? (
+          {page === 'general' ? (
             <ProfilePage settings={settings} email={showEmail ? email : ''} emailLabel={emailLabel} name={user?.name ?? ''} onSettings={onSettings} info={<AboutLines />}>
               {(nt.liveAssist || (nt.screenContext && voice !== 'dictionary')) && <>
               <h3>General</h3>
@@ -200,11 +198,10 @@ export function SettingsView({ open, brain, settings, onSettings, onConnect, onD
                 {nt.screenContext && voice !== 'dictionary' && <ScreenContextRow />}
               </div>
               </>}
+              <WorkspacePage settings={settings} onSettings={onSettings} onGo={go} billing={(listed as string[]).includes('billing')} organization={(listed as string[]).includes('organization')} />
             </ProfilePage>
           ) : page === 'knowledge' ? (
             <KnowledgePage />
-          ) : page === 'general' ? (
-            <WorkspacePage settings={settings} onSettings={onSettings} onGo={go} billing={(listed as string[]).includes('billing')} organization={(listed as string[]).includes('organization')} />
           ) : page === 'organization' ? (
             <OrganizationPage settings={settings} onSettings={onSettings} />
           ) : page === 'teams' ? (
@@ -492,7 +489,7 @@ function ProfilePage({ settings, email, emailLabel, name, onSettings, children, 
   const saveName = async (v: string) => onSettings(await window.quorum.setSettings({ userName: v, profile: { name: v } }));
   return (
     <>
-      <h3>Account</h3>
+      <h3>Profile</h3>
       <div className="set-card form">
         <div className="set-line">
           <strong>{emailLabel}</strong>
@@ -507,14 +504,10 @@ function ProfilePage({ settings, email, emailLabel, name, onSettings, children, 
         <div className="set-line"><div className="set-label"><strong>Your name</strong><span>How Quorum names you in notes and transcripts</span></div><Field value={settings.userName || p.name || name} placeholder={name} onSave={saveName} /></div>
         <div className="set-line"><strong>Job title</strong><Field value={p.title ?? ''} onSave={(v) => save({ title: v })} /></div>
         <div className="set-line"><strong>LinkedIn URL</strong><Field value={p.linkedin ? `linkedin.com/in/${p.linkedin}` : ''} placeholder="linkedin.com/in/username" onSave={(v) => save({ linkedin: v.trim().replace(/^.*linkedin\.com\/in\//, '').replace(/[/?#].*$/, '') })} /></div>
+        <ExportLine />
         {info}
       </div>
       {children}
-
-      <h3>Account management</h3>
-      <div className="set-card form">
-        <ExportRow />
-      </div>
 
       <DeleteAccountArea />
     </>
@@ -524,7 +517,8 @@ function ProfilePage({ settings, email, emailLabel, name, onSettings, children, 
 // one zip of every note, meeting note and chat, saved where the person picks. The notes are already plain markdown
 // files in the vault; the archive also holds the chats, which only Quorum's own folder has
 type ExportState = { phase: 'idle' | 'running' | 'done' | 'error'; done?: number; total?: number; path?: string; files?: number; skipped?: number; error?: string };
-function ExportRow() {
+// Export, as a line of the Account card: the state in one line, then Show in Finder and Export
+function ExportLine() {
   const [state, setState] = useState<ExportState>({ phase: 'idle' });
   useEffect(() => window.quorum.onExportProgress((p) => setState((s) => (s.phase === 'running' ? { ...s, done: p.done, total: p.total } : s))), []);
   const run = async () => {
@@ -538,12 +532,15 @@ function ExportRow() {
   const desc = state.phase === 'running' ? (state.total ? `Writing ${n(state.done, 'file')} of ${state.total.toLocaleString()}` : 'Gathering your notes')
     : state.phase === 'done' ? `Saved ${n(state.files, 'file')}${state.skipped ? `; ${n(state.skipped, 'file')} could not be read` : ''}`
     : state.phase === 'error' ? state.error ?? 'The export could not be written.'
-    : 'Saves every note, meeting note and chat as one zip archive. Your notes are also plain files in your memory folder';
+    : 'Every note, meeting note and chat as one zip';
   return (
-    <Row icon={<IconStack width={18} height={18} />} title="Export your notes" desc={desc}>
-      {state.phase === 'done' && state.path && <button className="pill" onClick={() => window.quorum.exportReveal(state.path!)}>Show in Finder</button>}
-      <button className="pill" disabled={state.phase === 'running'} onClick={run}>{state.phase === 'running' ? <><span className="spinner tiny" /> Exporting</> : 'Export'}</button>
-    </Row>
+    <div className="set-line"><strong>Export your notes</strong>
+      <div className="set-line-end">
+        <span className={`set-line-value ${state.phase === 'error' ? 'set-error-text' : 'muted'}`} role={state.phase === 'error' ? 'alert' : undefined} aria-live="polite">{desc}</span>
+        {state.phase === 'done' && state.path && <button className="pill small-pill" onClick={() => window.quorum.exportReveal(state.path!)}>Show in Finder</button>}
+        <button className="pill small-pill" disabled={state.phase === 'running'} onClick={run}>{state.phase === 'running' ? <><span className="spinner tiny" /> Exporting</> : 'Export'}</button>
+      </div>
+    </div>
   );
 }
 
@@ -607,8 +604,7 @@ export function CompanyCard({ settings, onSettings }: { settings: Settings; onSe
 function WorkspacePage({ settings, onSettings, onGo, billing, organization }: { settings: Settings; onSettings: (s: Settings) => void; onGo: (p: Page) => void; billing: boolean; organization: boolean }) {
   return (
     <>
-      <AccountArea local={<><h3>Account</h3><p className="muted">Local edition. Your meetings and notes stay on this Mac.</p></>}
-        unconfigured={<><h3>Account</h3><p className="muted">Hosted accounts are not set up in this build</p></>} />
+      <AccountArea local={null} unconfigured={null} />
       <ProductionNote />
       {billing && <p className="set-note">The plan, the card on file and this month's usage live under <button className="link-btn" onClick={() => onGo('billing')}>Billing</button>.</p>}
       {!organization && <CompanySettings settings={settings} onSettings={onSettings} />}
