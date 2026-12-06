@@ -8,6 +8,7 @@
 //
 // History: the rows that come from records kept before Notifications started (older versions, upkeep runs and
 // imports) are marked backfill and start out read, so the first opening lists the past without lighting the bell.
+import { lastFailures } from './fixFailures.js';
 import { detailsOf, summaryOf, titleOf } from './notificationSummary.js';
 import { issueMeta, issueOf } from './memoryHealth.js';
 
@@ -218,7 +219,7 @@ const SORTS = {
 // idsOnly returns each item as its id and unread mark, for a caller that only needs the marks (Memory health)
 // done holds the archived ids an Approve finished (a past fix or finding kept as it is, or a finding fixed): they list
 // under Archived as Accepted
-export function feedPage(rows, { tab = 'all', review = false, health = true, kinds = [], q = '', sort = 'unread', offset = 0, limit = 50, prefs = {}, locale, archived = [], done: doneIds = [], kept: keptIds = [], idsOnly = false } = {}) {
+export function feedPage(rows, { tab = 'all', review = false, blocked: blockedOnly = false, health = true, kinds = [], q = '', sort = 'unread', offset = 0, limit = 50, prefs = {}, locale, archived = [], done: doneIds = [], kept: keptIds = [], idsOnly = false } = {}) {
   // decided items archive on their own: an issue set aside unfixed (Dismissed), and a fix a few seconds after it ends
   // (Accepted or Failed), unless the person brought it back with Unarchive
   const back = new Set(keptIds);
@@ -229,6 +230,10 @@ export function feedPage(rows, { tab = 'all', review = false, health = true, kin
   const fixedNow = rows.flatMap((r) => (r.run?.kind === 'batch' && (r.run.status === 'queued' || r.run.status === 'running') ? (r.run.items ?? []).filter((i) => i.status === 'success').map((i) => i.id) : []));
   const gone = new Set([...archived, ...rows.filter(decided).map((r) => r.id)]);
   const fixing = new Set(fixedNow);
+  // blocked: an item whose latest fix failed (fixFailures.js lastFailures, the rule Memory health uses) waits for a
+  // retry or a fix by hand, apart from Needs review. A stopped fix sends its item back to review
+  const fails = lastFailures(rows.filter((r) => r.run).map((r) => r.run));
+  const isBlocked = (r) => !!r.review && !!fails.get(r.id) && !fails.get(r.id).cancelled;
   // a run's banner shows until it is dismissed, by hand or a day after it finished
   const now = Date.now();
   const banner = (r) => !!r.run && (r.run.status === 'queued' || r.run.status === 'running' || (!r.run.dismissedAt && now - (r.run.endedAt ?? now) < DAY));
@@ -241,20 +246,22 @@ export function feedPage(rows, { tab = 'all', review = false, health = true, kin
     .map((r) => (r.run ? { ...r, run: { ...r.run, showBanner: banner(r) } } : r.review?.kind === 'link' && live.has(r.review.key) ? { ...r, fixRun: { ...live.get(r.review.key), showBanner: true } } : r));
   // health false: the Memory health items waiting for a decision stay in Memory health, out of the list; their count
   // is counts.health
-  const healthWaiting = listed.filter((r) => r.kind === 'memory-health' && r.review && !r.fixRun && !fixing.has(r.id)).length;
+  const healthWaiting = listed.filter((r) => r.kind === 'memory-health' && r.review && !r.fixRun && !fixing.has(r.id) && !isBlocked(r)).length;
   const kept = health ? listed : listed.filter((r) => !(r.kind === 'memory-health' && r.review));
   const doneSet = new Set(doneIds);
   const shelf = rows.filter((r) => gone.has(r.id)).map((r) => ({ ...r, archived: true, ...(doneSet.has(r.id) ? { done: true } : {}) }));
   const shown = (r) => prefOn(prefs, prefOf(r));
   const unread = kept.filter((r) => r.unread && shown(r));
   // an item the running batch fixed already no longer waits: it stays in All and Unread, out of Needs review
-  const reviews = kept.filter((r) => r.review && !fixing.has(r.id));
+  const reviews = kept.filter((r) => r.review && !fixing.has(r.id) && !isBlocked(r));
+  const stuck = kept.filter((r) => isBlocked(r) && !r.fixRun && !fixing.has(r.id));
   const waiting = reviews.filter((r) => !r.fixRun);
   const all = kept.filter(shown);
   let list = tab === 'archived' ? shelf : tab === 'unread' ? unread : all;
   // Needs review lists the items waiting for a decision, and the ones being fixed right now; an accepted item no longer
   // needs review, so a finished fix lists under All and Unread only. The count is the waiting items
   if (review && tab !== 'archived') list = tab === 'unread' ? reviews.filter((r) => r.unread) : reviews;
+  if (blockedOnly && tab !== 'archived') list = tab === 'unread' ? stuck.filter((r) => r.unread) : stuck;
   const kindSet = new Set(kinds);
   const words = String(q ?? '').trim().toLowerCase().split(/\s+/).filter(Boolean);
   list = list.filter((r) => (!kindSet.size || kindSet.has(r.kind)) && matches(r, words));
@@ -262,10 +269,10 @@ export function feedPage(rows, { tab = 'all', review = false, health = true, kin
   const start = Math.max(0, offset | 0);
   const end = start + Math.max(0, limit | 0);
   return {
-    items: list.slice(start, end).map((r) => (idsOnly ? { id: r.id, unread: r.unread } : { ...r, details: detailsOf(r, { locale }) })),
+    items: list.slice(start, end).map((r) => (idsOnly ? { id: r.id, unread: r.unread } : { ...r, ...(isBlocked(r) ? { blocked: fails.get(r.id).error } : {}), details: detailsOf(r, { locale }) })),
     total: list.length,
     more: end < list.length,
-    counts: { all: all.length, unread: unread.length, review: waiting.length, health: healthWaiting, archived: shelf.length, held: rows.filter((r) => r.held && !gone.has(r.id)).length },
+    counts: { all: all.length, unread: unread.length, review: waiting.length, blocked: stuck.length, health: healthWaiting, archived: shelf.length, held: rows.filter((r) => r.held && !gone.has(r.id)).length },
     dot: unread.length > 0 || waiting.some(shown),
   };
 }

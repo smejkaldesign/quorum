@@ -2797,6 +2797,9 @@ button.meta-pill:hover:not(:disabled), a.meta-pill:hover, .nf-toggle:hover, .nf-
 .mh-row .mh-swap { min-width: 0; }
 .mh-row .mh-when .nf-status { margin: 0; }
 .nf-status.review { background: var(--review); color: #1a1a1b; }
+/* an item whose latest fix failed: it waits for a retry or a fix by hand */
+.nf-status.blocked, .nf-count.blocked { background: rgba(var(--issue-rgb), 0.18); color: var(--issue-text); }
+.seg button .nf-count.blocked, .nf-toggle .nf-count.blocked, .nf-toggle.on .nf-count.blocked { color: var(--issue-text); }
 .nf-status.waiting { background: rgba(255, 255, 255, 0.08); color: var(--muted); }
 .nf-status.dismissed { background: rgba(142, 142, 147, 0.18); color: var(--muted); }
 /* an open ⋯ menu keeps the row's actions showing */
@@ -2839,6 +2842,13 @@ button.meta-pill:hover:not(:disabled), a.meta-pill:hover, .nf-toggle:hover, .nf-
 .bp-about { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bp-row .nf-status { margin-left: 0; }
 .bp-row .nf-count { margin-left: 0; }
+/* a Review group's keep and leave-out buttons show on hover or keyboard focus */
+.bp-acts { display: inline-flex; gap: 6px; opacity: 0; transition: opacity 120ms ease; }
+.bp-row:hover .bp-acts, .bp-row:focus-within .bp-acts { opacity: 1; }
+.bp-acts .mh-icon { width: 28px; height: 28px; }
+.bp-group.out .bp-label { opacity: 0.55; }
+.bp-bring { height: 28px; padding: 0 12px; font-size: 13px; }
+.bp-out-toggle { margin-top: 8px; font-size: 13px; color: var(--muted); }
 .bp-group + .bp-group { border-top: 1px solid var(--divider-subtle); }
 .bp-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; }
 .bp-label { flex: 1; min-width: 0; font-size: 14px; color: var(--text); overflow-wrap: anywhere; }

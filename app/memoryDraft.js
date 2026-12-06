@@ -448,7 +448,8 @@ export function createDrafter({ file, model, items, evidence, enabled = () => fa
   // needed note from the agent. Answers { draft } or { why, keep }; keep is true when the reason holds until the notes
   // change (a failed quote, a low confidence, a blocked note), so the item offers its fallback (fallbackFor). A low
   // confidence draft is not a fix: Quorum writes nothing from it
-  async function onDemand(item, notes, { signal = null } = {}) {
+  // uncapped: a batch the person approved, which the daily cap for background drafting does not hold back or count
+  async function onDemand(item, notes, { signal = null, uncapped = false } = {}) {
     while (running || live.size >= ON_DEMAND) { try { await (running ?? Promise.race(live)); } catch {} }
     const s = load();
     const fail = (why, keep, h = null) => {
@@ -457,12 +458,12 @@ export function createDrafter({ file, model, items, evidence, enabled = () => fa
       return { why, keep };
     };
     if (!notes?.length) return fail('The agent may not read a note this fix needs: the read guard or a confidential mark keeps it away.', true, BLOCKED);
-    if (used() >= cap()) return { why: `The agent already drafted ${cap()} fixes today, its daily limit. Approve it again tomorrow.`, keep: false };
+    if (!uncapped && used() >= cap()) return { why: `The agent already drafted ${cap()} fixes today, its daily limit. Approve it again tomorrow.`, keep: false };
     const p = draftPrompt(item, notes);
     if (!p) return fail('The agent has no note it may read for this fix.', true, BLOCKED);
     const h = evidenceHash(notes);
     const day = s.day;
-    s.count++;
+    if (!uncapped) s.count++;
     save();
     const call = (async () => {
       try {
@@ -477,7 +478,7 @@ export function createDrafter({ file, model, items, evidence, enabled = () => fa
         return { draft: res.draft };
       } catch (e) {
         // a call a person cancelled gives its place under the daily cap back
-        if (e?.cancelled || signal?.aborted) { if (s.day === day && s.count > 0) { s.count--; save(); } return { why: 'You cancelled it.', keep: false, cancelled: true }; }
+        if (e?.cancelled || signal?.aborted) { if (!uncapped && s.day === day && s.count > 0) { s.count--; save(); } return { why: 'You cancelled it.', keep: false, cancelled: true }; }
         return { why: `The agent could not run: ${String(e?.message ?? e).slice(0, 200)}`, keep: false };
       }
     })();
