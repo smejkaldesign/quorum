@@ -5,6 +5,7 @@ import { Popup } from './Popup';
 import { ReportIssueHost } from './ReportIssue';
 import './styles.css';
 import { installMarquee } from './marquee';
+import { installShimmerSync } from './shimmerSync';
 import { installTooltips } from './tooltips';
 
 window.addEventListener('error', (e) => console.error('window error:', e.message));
@@ -14,6 +15,7 @@ const isPopup = location.hash === '#popup';
 if (isPopup) document.documentElement.classList.add('popup-root');
 installTooltips();
 installMarquee();
+installShimmerSync();
 // the Report issue sheet sits beside the root boundary, so the whole window's crash page can open it too
 createRoot(document.getElementById('root')!).render(<><ErrorBoundary view={isPopup ? 'popup' : 'root'} whole>{isPopup ? <Popup /> : <App />}</ErrorBoundary>{!isPopup && <ReportIssueHost />}</>);
 

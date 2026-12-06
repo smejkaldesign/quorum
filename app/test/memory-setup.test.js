@@ -143,6 +143,8 @@ describe('note.meeting-links', () => {
     const notes = [m, note('people/Ana Ruiz.md', '# Ana Ruiz\n'), note('people/Ben Ode.md', '# Ben Ode\n')];
     const [f] = meetingLinks.run(ctx(notes));
     expect(f.fix.ops.map((o) => [o.name, o.to])).toEqual([['Ana Ruiz', 'people/Ana Ruiz.md'], ['Ben Ode', 'people/Ben Ode.md']]);
+    // a safe fix: Apply memory fixes on its own and a bulk Approve's follow-up pass add these links
+    expect(f.autoFix).toBe(true);
   });
   it('leaves a meeting that links its attendees already', () => {
     const m = note('meetings/k.md', `${fm({ attendees: '["[[Ana Ruiz]]"]' })}# K\n`);

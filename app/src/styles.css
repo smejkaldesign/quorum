@@ -2956,3 +2956,9 @@ button.meta-pill:hover:not(:disabled), a.meta-pill:hover, .nf-toggle:hover, .nf-
 .set-row .skel-line-desc { display: block; width: 62%; height: 10px; }
 .set-skeleton .skel-h { margin-top: 0; }
 .set-line-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
+/* Memory health with nothing to review: what Quorum does on its own from here */
+.mh-healthy { display: flex; gap: 14px; align-items: flex-start; margin: 4px 0 18px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 12px; background: rgba(var(--ok-rgb), 0.06); }
+.mh-healthy-icon { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; background: rgba(var(--ok-rgb), 0.16); color: var(--ok); }
+.mh-healthy h3 { margin: 0 0 4px; font-size: 15px; font-weight: 600; color: var(--text); }
+.mh-healthy p { margin: 0 0 4px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+.fix-summary-why { margin: 0 0 12px; padding-left: 18px; display: grid; gap: 4px; font-size: 13px; color: var(--text-soft); }

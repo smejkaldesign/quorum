@@ -25,6 +25,11 @@ const later = () => {
   if (timer !== null) clearTimeout(timer);
   timer = setTimeout(fire, QUIET_MS);
 };
+// a fix that runs sends its progress many times a second, so it never goes quiet: its updates refresh at most once
+// per PROGRESS_MS instead, so Needs review counts down while a batch runs
+const PROGRESS_MS = 1000;
+let progress: ReturnType<typeof setTimeout> | null = null;
+const onProgress = () => { if (progress === null) progress = setTimeout(() => { progress = null; fire(); }, PROGRESS_MS); };
 function start() {
   if (started) return;
   started = true;
@@ -33,7 +38,7 @@ function start() {
   q.onMemoryUpdates?.(later);
   q.onVaultChanged?.(later);
   q.onSettings?.(later);
-  q.onFixRun?.(later);
+  q.onFixRun?.(onProgress);
   q.onFeedChanged?.(later);
   window.addEventListener(ACTIVITY_CHANGED, fire);
   window.addEventListener('quorum:memory-seen', fire);

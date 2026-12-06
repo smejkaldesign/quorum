@@ -1,6 +1,7 @@
 // Meeting notes whose attendees are plain text: the people, attendees or participants field, or an Attendees line in
 // the body, names someone with a note, and the meeting does not link to that note. The person's note then misses the
-// meeting, and the graph has no attended edge for it. Approve links the first mention of each name to its note.
+// meeting, and the graph has no attended edge for it. Approve links the first mention of each name to its note; the
+// fix is automatic, so Apply memory fixes on its own and a bulk Approve's follow-up pass add these links.
 import { finding, plural, quote } from './common.js';
 import { PEOPLE_KEYS, cleanName, confidentialSet, isName, kindOf, linkedIn, live } from './entities.js';
 
@@ -53,6 +54,8 @@ export function run(ctx) {
       evidence: todo.map((t) => `${t.name}: ${t.to}`),
       meta: [['Meeting', n.rel]],
       fix: { kind: 'ops', group: 'mention', ops: todo.map((t) => ({ op: 'mention', rel: n.rel, name: t.name, to: t.to, target: target(t.to), edge: 'attended' })) },
+      // the name matches one person note exactly, so the link is safe to add with no one approving it
+      autoFix: true,
     }));
   }
   return out;

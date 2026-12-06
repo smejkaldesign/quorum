@@ -224,7 +224,10 @@ export function feedPage(rows, { tab = 'all', review = false, health = true, kin
   const back = new Set(keptIds);
   const now0 = Date.now();
   const decided = (r) => !back.has(r.id) && (!!r.review?.left || (!!r.run && (r.run.status === 'success' || r.run.status === 'error') && now0 - (r.run.endedAt ?? now0) >= ARCHIVE_AFTER));
-  const gone = new Set([...archived, ...rows.filter(decided).map((r) => r.id)]);
+  // an item a batch that still runs has fixed is done already: it leaves the list and the counts as it finishes, and
+  // markDone archives it when the batch ends (a batch that rolls back whole marks it failed, and it comes back)
+  const fixedNow = rows.flatMap((r) => (r.run?.kind === 'batch' && (r.run.status === 'queued' || r.run.status === 'running') ? (r.run.items ?? []).filter((i) => i.status === 'success').map((i) => i.id) : []));
+  const gone = new Set([...archived, ...rows.filter(decided).map((r) => r.id), ...fixedNow]);
   // a run's banner shows until it is dismissed, by hand or a day after it finished
   const now = Date.now();
   const banner = (r) => !!r.run && (r.run.status === 'queued' || r.run.status === 'running' || (!r.run.dismissedAt && now - (r.run.endedAt ?? now) < DAY));
