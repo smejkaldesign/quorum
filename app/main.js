@@ -83,7 +83,7 @@ import { createDecisionLog, fingerprint } from './decisionLog.js';
 import { itemUndo } from './batchItemUndo.js';
 import { batchItems, rollBackItems } from './batchItems.js';
 import { FIX_RECHECK_RULE, FIX_RECHECK_VERSION, fixVersions, recheckAll, undoPlan } from './fixRecheck.js';
-import { buildPlan, checkFirst, checkOrder, effects, groupLabel, groupOf, notesOf, planExclude } from './batchPlan.js';
+import { buildPlan, checkFirst, checkOrder, effects, groupAbout, groupLabel, groupOf, notesOf, planExclude } from './batchPlan.js';
 import { RETRO_TITLE, ROW, autoApplyable, findingItem, itemLine, linkItem, pastFixItem } from './reviewItems.js';
 import { createMayRead, createModelPass } from './memoryModelPass.js';
 import { SETUP_OPS, approvedEdges, createMemorySetup, endEdges, graphFreshness, instructionTexts, nodeIdOf, outsideInstructions, pickItem, recordContradictions, resolveContradiction, runSetupOp, setupReport } from './memorySetup.js';
@@ -3944,7 +3944,7 @@ function reviewItems({ ids = null, drafts = true, fresh = false } = {}) {
 // The quality gate of Needs review (qualityGate.js). Every item passes it before it shows: an item whose Approve could
 // only keep it as it is and that tells the person nothing stays out. Every other item shows; one whose fix changed
 // between two passes (the index re-scanned and every note read again), or whose kind of fix is not right often enough
-// on Quorum's eval and in this vault's decisions, lists unticked under Check these first in a bulk plan. Verdicts are kept per vault in the
+// on Quorum's eval and in this vault's decisions, marked Needs review in a bulk plan. Verdicts are kept per vault in the
 // data folder with each item's signature; an item whose fix or notes changed since waits for the next gate run. A
 // vault with no verdicts yet is being checked: Memory health says so and Needs review waits. Each run adds a line to the
 // gate log (scripts/gate-report.mjs reads it)
@@ -3999,7 +3999,7 @@ async function gateNow(work = null) {
       logGate(gateLogFile, b.vault, g, { passes: 2 });
       toUI('memory-updates', null);
     }
-    log('memory gate', `${g.counts.show + g.counts.check} shown in Needs review (${g.counts.check} of them under Check these first)`, `${g.counts.quiet} not shown`, `${r.rebuilt} checked again`, r.same ? 'no change' : 'changed', `${Date.now() - t0} ms`);
+    log('memory gate', `${g.counts.show + g.counts.check} shown in Needs review (${g.counts.check} of them marked Needs review)`, `${g.counts.quiet} not shown`, `${r.rebuilt} checked again`, r.same ? 'no change' : 'changed', `${Date.now() - t0} ms`);
     return g.counts;
   } catch (e) { log('memory gate', e?.message); return null; } finally { gateRunning = false; }
 }
@@ -4423,10 +4423,10 @@ function ruleRecordList() {
   ];
   return rules.map((r) => {
     const t = tally[r.id] ?? { approved: 0, archived: 0, undone: 0, auto: 0, reopened: 0, last: 0 };
-    // the live precision guard (qualityGate.js): a demoted rule's items list unticked under Check these first, and
+    // the live precision guard (qualityGate.js): a demoted rule's items are marked Needs review in a bulk plan, and
     // Apply memory fixes on its own skips them
     const demoted = ruleDemotion(r.id, records);
-    const state = demoted ? 'Shows its fixes only under Check these first' : !r.auto ? 'Review only' : autoOn ? 'Applies its automatic fixes on its own' : 'Waits for review';
+    const state = demoted ? 'Marks its fixes Needs review in a bulk plan' : !r.auto ? 'Review only' : autoOn ? 'Applies its automatic fixes on its own' : 'Waits for review';
     return { id: r.id, label: r.label, approved: t.approved, archived: t.archived, undone: t.undone, auto: t.auto, last: t.last, open: open[r.id] ?? 0, ignores: ign.filter((g) => g.ruleId === r.id).length, state, demoted };
   });
 }
@@ -4476,13 +4476,13 @@ function planView(items, exclude = [], include = []) {
       const list = g.items.filter((i) => !!checkFirst(byId.get(i.id)) === check);
       if (!list.length) continue;
       const raw = (xs) => xs.map((i) => byId.get(i.id)).filter(Boolean);
-      const view = { id: check ? `check:${g.id}` : g.id, label: groupLabel(g.id, raw(list)), count: list.filter((i) => i.on).length, items: list };
+      const view = { id: check ? `check:${g.id}` : g.id, label: groupLabel(g.id, raw(list)), about: groupAbout(g.id), count: list.filter((i) => i.on).length, items: list };
       out.push(check ? { ...view, check: true, reason: checkFirst(raw(list)[0]) } : view);
     }
   }
   return {
     total: items.length, run: cur.ok.length, steps: cur.steps.length,
-    groups: [...out.filter((g) => !g.check), ...out.filter((g) => g.check)],
+    groups: out,
     merged: cur.merged, skipped: cur.skipped.filter((x) => !off.has(x.id)), held: cur.held.filter((x) => !off.has(x.id)),
   };
 }
