@@ -16,7 +16,7 @@ import { BY_ID } from '../connectors/catalog';
 import { useSession } from './session';
 import { EmptyState, Modal, ModalActions, Row, SettingsSkeleton, Toggle, useMenu } from './controls';
 import { AccountArea, BillingArea, DeleteAccountArea, DeleteOrgArea, EDITION, KnowledgeBasesArea, KnowledgeQueueArea, MembersArea, TeamsArea, WorkspaceConnectorsArea, WorkspaceGuardrailsArea, WorkspaceVoiceArea, useHostedAccounts } from './edition';
-import { useWorkspacesOn } from './workspacesOn';
+import { useCloudPlan, useWorkspacesOn } from './workspacesOn';
 import { TOP_ADMIN_PAGES, canAdmin, flagHiddenPages, resolvePage, voiceMode, workspacePages, type Page } from './settingsNav';
 import { AgentRows, ConnectionCheckButton, ConnectionCheckList, mcpLink, useAgents, useConnectionCheck } from './AgentLinks';
 import { MeetingSourcesRows } from './MeetingSources';
@@ -94,7 +94,8 @@ export function SettingsView({ open, brain, settings, onSettings, onConnect, onD
   // pages come and go with the Teams page's switch
   const hosted = useHostedAccounts();
   const workspacesOn = useWorkspacesOn();
-  const listed = workspacePages(EDITION, hosted, account?.workspace?.teamEnabled === true, account?.workspace?.role, account?.signedIn === true, workspacesOn);
+  const cloudPlan = useCloudPlan(EDITION === 'cloud' && account?.signedIn ? account.workspace?.id : null);
+  const listed = workspacePages(EDITION, hosted, account?.workspace?.teamEnabled === true, account?.workspace?.role, account?.signedIn === true, workspacesOn, cloudPlan);
   const voice = voiceMode(nt.dictation, nt.manualListen);
   const guardrailsOn = useFlag('guardrails');
   const customGuardrails = useFlag('guardrails-custom');

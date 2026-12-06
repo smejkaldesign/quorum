@@ -117,6 +117,16 @@ describe('the workspaces gate', () => {
     expect(workspacePages('cloud', true, true, 'owner', true, false)).toEqual([...TOP_ADMIN_PAGES, 'billing']);
     expect(workspacePages('cloud', true, true, 'owner', true, true)).toContain('organization');
   });
+  it('leaves Billing as the only Cloud page on the free plan, with workspaces on', async () => {
+    const { workspacePages, TOP_ADMIN_PAGES } = await import('../src/settingsNav.ts');
+    expect(workspacePages('cloud', true, true, 'owner', true, true, false)).toEqual([...TOP_ADMIN_PAGES, 'billing']);
+    expect(workspacePages('cloud', true, true, 'owner', true, true, true)).toContain('members');
+  });
+  it('reads a Cloud plan the same way main does', async () => {
+    const { SERVICE_PLANS } = await import('../src/workspacesOn.ts');
+    const { hasService } = await import('../ee/billing.js');
+    for (const plan of ['free', 'paid', 'cloud', 'internal', 'other']) expect(SERVICE_PLANS.includes(plan)).toBe(hasService(plan));
+  });
   it('hides the Knowledge tab while workspaces are off', async () => {
     const { mainTabs } = await import('../src/mainTabs.ts');
     const account = { signedIn: true, workspace: { id: 'w' } };
