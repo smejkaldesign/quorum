@@ -3,9 +3,9 @@
 // meeting, and the graph has no attended edge for it. Approve links the first mention of each name to its note; the
 // fix is automatic, so Apply memory fixes on its own and a bulk Approve's follow-up pass add these links.
 import { finding, plural, quote } from './common.js';
-import { PEOPLE_KEYS, cleanName, confidentialSet, isName, kindOf, linkedIn, live } from './entities.js';
+import { PEOPLE_KEYS, cleanName, confidentialSet, folderKind, isName, kindOf, linkedIn, live, typeOf } from './entities.js';
 
-export const rule = { id: 'note.meeting-links', version: 1, label: 'Meeting attendees with no links' };
+export const rule = { id: 'note.meeting-links', version: 2, label: 'Meeting attendees with no links' };
 const ATTENDEE_LINE = /^\s*(?:[-*]\s*)?\**(attendees|participants|people|present|with)\**\s*:\**\s*(.+)$/i;
 const list = (v) => (Array.isArray(v) ? v : v == null || v === '' ? [] : [v]);
 
@@ -33,6 +33,9 @@ export function attendees(n) {
 export function run(ctx) {
   const { notes, resolve } = ctx;
   const secret = confidentialSet(ctx);
+  const byRel = new Map(notes.map((n) => [n.rel, n]));
+  // a person note: its type says person, or it sits in a people folder with no other type
+  const person = (rel) => { const t = byRel.get(rel); const ty = t ? typeOf(t) : null; return ty === 'person' || (!ty && folderKind(rel) === 'person'); };
   const out = [];
   for (const n of live(notes)) {
     if (kindOf(n) !== 'meeting' || secret(n)) continue;
@@ -54,8 +57,8 @@ export function run(ctx) {
       evidence: todo.map((t) => `${t.name}: ${t.to}`),
       meta: [['Meeting', n.rel]],
       fix: { kind: 'ops', group: 'mention', ops: todo.map((t) => ({ op: 'mention', rel: n.rel, name: t.name, to: t.to, target: target(t.to), edge: 'attended' })) },
-      // the name matches one person note exactly, so the link is safe to add with no one approving it
-      autoFix: true,
+      // every name resolves to a person note, so the links are safe to add with no one approving them
+      autoFix: todo.every((t) => person(t.to)),
     }));
   }
   return out;

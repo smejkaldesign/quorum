@@ -18,6 +18,7 @@ import { createTopics } from './graph/topics.js';
 import { applyUndo, sha, undoRecord } from './fixUndo.js';
 import { changedSince, createFixJournal, createNoteHashes, fixCheck, hashNotes, noteMemo, recoveryReason, rollback, writeCheckedNote } from './fixJournal.js';
 import { cancelError, cancelRuns, endFailed, holdFailed } from './fixFailures.js';
+import { chainSummary, freshItems, throttled } from './followUp.js';
 import { createGateStore, gatePasses, gateTriggers, verdictOf } from './gateRun.js';
 import { addAlias, linkSources, relinkMoved, retargetLinks, rewriteLinks, unlinkLine, unlinkTarget, writeAtomic } from './relink.js';
 import store from './store/index.js';
@@ -3597,18 +3598,8 @@ const withBanner = (r) => ({ ...r, showBanner: r.status === 'queued' || r.status
 // a run's progress reaches the window at most every FIX_EMIT_MS while it runs, with the latest state; its end at once.
 // A batch sends every item and step each time, so one message per step slowed a long batch and the window
 const FIX_EMIT_MS = 100;
-const fixEmitTimers = new Map();
-const fixEmit = (run) => {
-  const live = run.status === 'queued' || run.status === 'running';
-  const t = fixEmitTimers.get(run.id);
-  if (live) {
-    if (t) return;
-    fixEmitTimers.set(run.id, setTimeout(() => { fixEmitTimers.delete(run.id); toUI('fix-run', withBanner(run)); }, FIX_EMIT_MS));
-    return;
-  }
-  if (t) { clearTimeout(t); fixEmitTimers.delete(run.id); }
-  toUI('fix-run', withBanner(run));
-};
+const fixSend = throttled((run) => toUI('fix-run', withBanner(run)), (run) => run.status === 'queued' || run.status === 'running', FIX_EMIT_MS);
+const fixEmit = (run) => fixSend(run.id, run);
 // the next tick, so each step reaches the window before the next one starts
 const tick = () => new Promise((r) => setTimeout(r, 0));
 // bulk: Approve on a selection of several issues; it skips the review-only fixes (writing a note, a weak match), which
@@ -3677,13 +3668,13 @@ async function pumpFixes() {
     // the undo record on disk holds the hash of each kept note as it reads now, so recovery after a quit puts back only
     // a note that still reads as the fix left it, and leaves one the person edited before the next start
     // each kept note's hash, read again only for the notes written since the last stamp (dirty), so a long batch does not
-    // read every note it touched on every step. A step's stamp writes at most every STAMP_MS; a new kept note, a release
-    // and the end of the run write at once
+    // read every note it touched on every step. A step stamps whenever a note changed since the last stamp, so a quit
+    // leaves at most one step's writes unrecorded, as before; with nothing changed it writes at most once a second
     const hashes = new Map();
     const dirty = new Set();
     let stampedAt = 0;
     const stamp = (force = true) => {
-      if (!force && Date.now() - stampedAt < 1000) return;
+      if (!force && !dirty.size && Date.now() - stampedAt < 1000) return;
       const fresh = kept.filter((k) => dirty.has(k.rel) || !hashes.has(k.rel)).map((k) => k.rel);
       if (fresh.length) { const h = hashNotes(run.vault, fresh); for (const r of fresh) hashes.set(r, h[r]); }
       dirty.clear();
@@ -3724,6 +3715,7 @@ async function pumpFixes() {
       if (run.kind === 'batch') afterBatch(run, kept);
     } catch (e) {
       endFailed(run, e);
+      if (run.kind === 'batch' && run.round != null) setTimeout(() => followUp(run).catch((x) => log('memory follow-up', x?.message)), 0);
       // a failure the batch could not keep to one item puts every item back: one it had fixed is marked rolled back, one
       // that failed on its own keeps its reason
       if (run.kind === 'batch') rollBackItems(run.items);
@@ -4806,43 +4798,36 @@ const FOLLOW_ROUNDS = 2;
 const followBase = new Map();
 async function followUp(run) {
   const b = brain();
-  if (!b || !vindex || b.vault !== run.vault) return;
   const base = followBase.get(run.batch);
-  if (base && run.round < FOLLOW_ROUNDS && !run.cancel) {
+  // the vault changed, or the batch failed or was cancelled: no follow-up, only the summary
+  const same = () => !!vindex && brain()?.vault === run.vault;
+  if (b && same() && base && run.status === 'success' && run.round < FOLLOW_ROUNDS && !run.cancel && !recordingNow()) {
+    for (const r of fixRunList().filter((x) => x.kind === 'batch' && x.batch === run.batch)) for (const rel of r.touched ?? []) base.touched.add(rel);
     await sweep('full', null, { after: false });
-    await gateNow();
-    const fresh = gatedItems().filter((i) => !base.start.has(i.id) && !base.ran.has(i.id));
-    const safe = safeItems(fresh, b);
-    const busy = fixRunList().some((r) => r.vault === b.vault && (r.status === 'queued' || r.status === 'running'));
-    const plan = safe.length && !busy ? buildPlan(safe) : null;
-    if (plan?.ok.length) {
-      for (const i of safe) base.ran.add(i.id);
-      log('memory follow-up', `round ${run.round + 1}`, `${plan.ok.length} items`);
-      startPlan(plan, safe, { actor: 'auto', batch: run.batch, round: run.round + 1 });
-      return;
+    // a gate run already going (a save sweep schedules one) is waited for, so the new items have their verdicts
+    while (gateRunning) await new Promise((r) => setTimeout(r, 250));
+    if (same()) await gateNow();
+    if (same() && !recordingNow()) {
+      const fresh = freshItems(gatedItems(), { ...base, notesOf });
+      const safe = safeItems(fresh, b);
+      const busy = fixRunList().some((r) => r.vault === b.vault && (r.status === 'queued' || r.status === 'running'));
+      const plan = safe.length && !busy ? buildPlan(safe) : null;
+      if (plan?.ok.length) {
+        for (const i of safe) base.ran.add(i.id);
+        log('memory follow-up', `round ${run.round + 1}`, `${plan.ok.length} items`);
+        startPlan(plan, safe, { actor: 'auto', batch: run.batch, round: run.round + 1 });
+        return;
+      }
     }
   }
   const chain = fixRunList().filter((r) => r.kind === 'batch' && r.batch === run.batch);
   const root = chain.find((r) => r.round === 0) ?? run;
-  const items = chain.flatMap((r) => r.items ?? []);
-  const failed = items.filter((i) => i.status === 'error');
-  const why = new Map();
-  for (const i of failed) { const w = String(i.error ?? 'It could not be fixed').split('. ')[0]; why.set(w, (why.get(w) ?? 0) + 1); }
-  const left = (await feedCounts()).review.total;
-  const fresh = base ? gatedItems().filter((i) => !base.start.has(i.id)).length : 0;
-  root.summary = {
-    at: Date.now(),
-    fixed: items.filter((i) => i.status === 'success').length,
-    followed: chain.filter((r) => r.round > 0).flatMap((r) => r.items ?? []).filter((i) => i.status === 'success').length,
-    failed: failed.length,
-    reasons: [...why].sort((x, y) => y[1] - x[1]).slice(0, 5).map(([text, n]) => ({ text, n })),
-    fresh,
-    left,
-  };
+  const fresh = base && same() ? freshItems(gatedItems(), { ...base, notesOf }).length : 0;
+  root.summary = chainSummary(chain, { fresh, left: (await feedCounts()).review.total });
   followBase.delete(run.batch);
   fixEmit(root);
   fixRunsSave();
-  log('memory follow-up', 'done', `${root.summary.fixed} fixed`, `${root.summary.failed} failed`, `${left} left`);
+  log('memory follow-up', 'done', `${root.summary.fixed} fixed`, `${root.summary.failed} failed`, `${root.summary.left} left`);
 }
 // The items a batch approved that leave Needs review as done: a past fix kept as it is, and every finding. Each moves
 // to Archived with the done mark, which shows Accepted; a finding also records archived in the decision log, so it
@@ -4935,7 +4920,7 @@ handleAction('fix-plan-apply', (_e, ids, exclude, opts, include) => {
   // the review items there are now, so the follow-up pass tells the items this batch's writes made from the ones before
   const start = plan.ok.length ? new Set(reviewItems({ drafts: false }).map((i) => i.id)) : null;
   const run = plan.ok.length ? startPlan(plan, items, { round: 0 }) : null;
-  if (run) followBase.set(run.batch, { start, ran: new Set() });
+  if (run) followBase.set(run.batch, { start, ran: new Set(), touched: new Set() });
   return { run, note };
 });
 

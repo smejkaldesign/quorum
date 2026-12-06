@@ -13,6 +13,19 @@ import { BulkPick, DismissButton, IssueParts, ReviewDetails, RowMenu, RunBanner,
 import type { FeedRow, FixRun, FixSummary, MemoryDraft, MemoryFinding } from './quorum';
 // the last chain summary this Mac showed, so it shows once
 const SUMMARY_SEEN = 'quorum.fixSummarySeen';
+// where focus was when the summary opened on its own, so it goes back there when the summary closes
+let summaryFrom: HTMLElement | null = null;
+const rememberFocus = () => { summaryFrom = document.activeElement instanceof HTMLElement ? document.activeElement : null; };
+const restoreFocus = () => { const back = summaryFrom; summaryFrom = null; back?.focus(); };
+// a chain's summary, once per Mac: shown unless this Mac showed it already
+const showSummary = (r: FixRun, show: (s: FixSummary) => void) => {
+  if (!r.summary) return;
+  const seen = `${r.id}:${r.summary.at}`;
+  if (localStorage.getItem(SUMMARY_SEEN) === seen) return;
+  localStorage.setItem(SUMMARY_SEEN, seen);
+  rememberFocus();
+  show(r.summary);
+};
 import { FindingDetails, findingId, findingSays, openNote } from './MemoryFindings';
 import { DraftEvidence } from './MemoryDraft';
 import { ConfirmModal } from './ConfirmModal';
@@ -137,6 +150,11 @@ export function LinkHealth({ focus, isLive, onReview, onClose, onChanged }: {
   const [autoOn, setAutoOn] = useState(false);
   // the summary of a bulk Approve and its follow-ups, once the last batch ended (main.js followUp)
   const [summary, setSummary] = useState<FixSummary | null>(null);
+  // a bulk Approve whose follow-up pass still runs (a batch of it ended, its summary is not in yet) is not done, so the
+  // healthy state waits for it
+  const [following, setFollowing] = useState(false);
+  // the summary opens on its own when a chain ends, so focus goes back where it was when it closes
+  useEffect(() => { if (!summary) restoreFocus(); }, [summary]);
   // the past fixes and the rules Quorum proposes that wait in Needs review, from the activity feed
   const [others, setOthers] = useState<FeedRow[]>([]);
   // focus lands on the heading when the last-run card is dismissed
@@ -144,12 +162,7 @@ export function LinkHealth({ focus, isLive, onReview, onClose, onChanged }: {
   const load = useCallback((fresh = false) => {
     window.quorum.activityFeed({ kinds: ['memory-health'], review: true, tab: 'all', limit: 5000 })
       .then((p) => setOthers(p.items.filter((r) => !r.fixRun && (r.review?.kind === 'past-fix' || r.review?.kind === 'ignore')))).catch(() => {});
-    window.quorum.fixRuns().then((rs) => {
-      setRuns(rs);
-      // a chain that ended while Memory health was closed shows its summary the next time it opens
-      const last = rs.filter((r) => r.round === 0 && r.summary).sort((x, y) => (y.summary!.at - x.summary!.at))[0];
-      if (last?.summary) { const seen = `${last.id}:${last.summary.at}`; if (localStorage.getItem(SUMMARY_SEEN) !== seen) { localStorage.setItem(SUMMARY_SEEN, seen); setSummary(last.summary); } }
-    }).catch(() => {});
+    window.quorum.fixRuns().then(setRuns).catch(() => {});
     window.quorum.getSettings().then((s) => setAutoOn(s.memoryAutoApply === true)).catch(() => {});
     window.quorum.memoryFindings().then((r) => { setCheckedAt(Math.max(r.last?.at ?? 0, r.lastFull ?? 0) || null); setFindings(r.findings.filter((f) => !f.held)); setDrafts(r.drafts ?? {}); setEngineError(r.engineError ?? null); }).catch(() => {});
     window.quorum.memoryGate().then((g) => setGate({ checking: g.checking, stopped: !!g.stopped })).catch(() => {});
@@ -157,6 +170,8 @@ export function LinkHealth({ focus, isLive, onReview, onClose, onChanged }: {
     Promise.all([window.quorum.activityFeed({ ...q, tab: 'all' }), window.quorum.activityFeed({ ...q, tab: 'archived' })])
       .then(([a, z]) => setMarks({ unread: new Set(a.items.filter((r) => r.unread).map((r) => r.id)), archived: new Set(z.items.map((r) => r.id)) })).catch(() => {}); return window.quorum.vaultLinkHealth(fresh).then(setItems); }, []);
   useEffect(() => { migrateLeft().finally(() => load()); }, [load]);
+  // a chain that ended while Memory health was closed shows its summary the next time it opens
+  useEffect(() => { window.quorum.fixRuns().then((rs) => { const last = rs.filter((r) => r.round === 0 && r.summary).sort((x, y) => y.summary!.at - x.summary!.at)[0]; if (last) showSummary(last, setSummary); }).catch(() => {}); }, []);
   // the count reads the same counts as the Memory health button and refreshes on the same changes, so the two agree
   useEffect(() => { const read = () => { feedCounts().then((c) => setReviewN(c.review.total)).catch(() => {}); }; read(); return onFeedChange(read); }, []);
   useEffect(() => window.quorum.onVaultChanged(() => { load(); }), [load]);
@@ -165,7 +180,8 @@ export function LinkHealth({ focus, isLive, onReview, onClose, onChanged }: {
   // are read from the run, or their spinner would stay after the run ended
   useEffect(() => window.quorum.onFixRun((r) => {
     // a chain's summary shows once, on the Mac where it ran
-    if (r.summary && r.round === 0) { const seen = `${r.id}:${r.summary.at}`; if (localStorage.getItem(SUMMARY_SEEN) !== seen) { localStorage.setItem(SUMMARY_SEEN, seen); setSummary(r.summary); } }
+    if (r.round != null && (r.status === 'success' || r.status === 'error')) setFollowing(!(r.round === 0 && r.summary));
+    if (r.round === 0) showSummary(r, setSummary);
     setRuns((xs) => [r, ...xs.filter((x) => x.id !== r.id)]); setApproving((ks) => { const held = runItemIds(r).filter((k) => ks.has(k)); if (!held.length) return ks; const n = new Set(ks); for (const k of held) n.delete(k); return n; }); if (r.status === 'error') setEndedHere((s) => new Set([...s, r.id])); if (r.status === 'success' || r.status === 'error') { load(); window.setTimeout(() => load(), 8300); } }), [load]);
   // an issue answered in Notifications leaves this list too: both read the same issues
   useEffect(() => { const go = () => { load(); }; window.addEventListener(CHANGED, go); return () => window.removeEventListener(CHANGED, go); }, [load]);
@@ -483,7 +499,7 @@ export function LinkHealth({ focus, isLive, onReview, onClose, onChanged }: {
 
   const filtered = !!(q || cats.length);
   // healthy: the count read 0, no check or fix runs, and nothing filters the list. Only then does the page say so
-  const healthy = items !== null && reviewN === 0 && !gate.checking && !gate.stopped && liveRuns.size === 0 && !filtered && tab !== 'archived' && !engineError;
+  const healthy = items !== null && reviewN === 0 && !gate.checking && !gate.stopped && liveRuns.size === 0 && !following && !filtered && tab !== 'archived' && !engineError;
   const empty = items === null ? 'Checking your notes…'
     : gate.stopped ? STOPPED
       : gate.checking ? 'Checking your memory, this takes a minute. Quorum checks every suggestion several times before it shows it.'
@@ -569,7 +585,7 @@ export function LinkHealth({ focus, isLive, onReview, onClose, onChanged }: {
       {bulkShown && <BatchBanner runs={bulkList} error={bulkOne?.status === 'error' ? bulkOne.error : null} onCancel={() => window.quorum.fixCancel(lastBatch!)} onDismiss={() => { setHiddenBatch(lastBatch!); try { localStorage.setItem('quorum.hiddenBatch', lastBatch!); } catch { /* the banner just shows again next time */ } }} />}
       <div className="nf-list">{pageEntries.map(row)}</div>
       {entries.length > pageEntries.length && <button className="act-pill nf-more-btn" onClick={() => { setShownN(pageEntries.length + PAGE); setBulk(dropAcross); }}>Show more</button>}
-      {!entries.length && <div className="nf-empty"><p>{empty}</p></div>}
+      {!entries.length && !healthy && <div className="nf-empty"><p>{empty}</p></div>}
       {summary && (
         <Modal titleId="fix-summary-title" title="Memory fixes finished" onClose={() => setSummary(null)}>
           <p>Fixed {summary.fixed} {summary.fixed === 1 ? 'item' : 'items'}{summary.followed ? `, including ${summary.followed} follow-up ${summary.followed === 1 ? 'fix' : 'fixes'} that the first fixes made possible` : ''}.</p>

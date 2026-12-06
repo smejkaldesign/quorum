@@ -146,6 +146,12 @@ describe('note.meeting-links', () => {
     // a safe fix: Apply memory fixes on its own and a bulk Approve's follow-up pass add these links
     expect(f.autoFix).toBe(true);
   });
+  it('is automatic only when every name resolves to a person note', () => {
+    const m = note('meetings/sync.md', `${fm({ attendees: '[Ana Ruiz]' })}# Sync\n\nAttendees: Product Team\n`);
+    const [f] = meetingLinks.run(ctx([m, note('people/Ana Ruiz.md', '# Ana Ruiz\n'), note('topics/Product Team.md', '# Product Team\n')]));
+    expect(f.fix.ops.map((o) => o.name)).toEqual(['Ana Ruiz', 'Product Team']);
+    expect(f.autoFix).toBe(false);
+  });
   it('leaves a meeting that links its attendees already', () => {
     const m = note('meetings/k.md', `${fm({ attendees: '["[[Ana Ruiz]]"]' })}# K\n`);
     expect(meetingLinks.run(ctx([m, note('people/Ana Ruiz.md', '# Ana Ruiz\n')]))).toEqual([]);

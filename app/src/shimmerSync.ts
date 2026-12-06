@@ -6,7 +6,9 @@ const SYNCED = new Set(['shimmer', 'sk-shimmer', 'sofar-breathe']);
 export function syncAnimations(list: Animation[]) {
   for (const a of list) {
     const name = (a as CSSAnimation).animationName;
-    if (SYNCED.has(name) && a.startTime !== 0) a.startTime = 0;
+    // a looping animation only: a one-time one (a saved mark) set to the start of the clock would already be over
+    const loops = a.effect?.getTiming?.().iterations === Infinity;
+    if (SYNCED.has(name) && loops && a.startTime !== 0) a.startTime = 0;
   }
 }
 

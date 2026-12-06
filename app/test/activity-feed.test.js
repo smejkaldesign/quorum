@@ -77,6 +77,9 @@ describe('feedPage', () => {
     expect(running.items.map((r) => r.id).filter((id) => id.startsWith('r'))).toEqual(expect.arrayContaining(['r2', 'r3']));
     expect(running.items.some((r) => r.id === 'r1')).toBe(false);
     expect(running.counts.review).toBe(2);
+    // it stays in All, and it is not on the Archived shelf until markDone archives it
+    expect(feedPage([...rows, batch('running')]).items.some((r) => r.id === 'r1')).toBe(true);
+    expect(feedPage([...rows, batch('running')], { tab: 'archived' }).items.some((r) => r.id === 'r1')).toBe(false);
     // once the batch ended, its items follow markDone and the issue scan, so a finished batch drops nothing here
     expect(feedPage([...rows, batch('success')], { review: true }).counts.review).toBe(3);
   });
