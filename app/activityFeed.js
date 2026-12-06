@@ -224,7 +224,11 @@ export function feedPage(rows, { tab = 'all', review = false, health = true, kin
   const back = new Set(keptIds);
   const now0 = Date.now();
   const decided = (r) => !back.has(r.id) && (!!r.review?.left || (!!r.run && (r.run.status === 'success' || r.run.status === 'error') && now0 - (r.run.endedAt ?? now0) >= ARCHIVE_AFTER));
+  // an item a batch that still runs has fixed is done already: it leaves the list and the counts as it finishes, and
+  // markDone archives it when the batch ends (a batch that rolls back whole marks it failed, and it comes back)
+  const fixedNow = rows.flatMap((r) => (r.run?.kind === 'batch' && (r.run.status === 'queued' || r.run.status === 'running') ? (r.run.items ?? []).filter((i) => i.status === 'success').map((i) => i.id) : []));
   const gone = new Set([...archived, ...rows.filter(decided).map((r) => r.id)]);
+  const fixing = new Set(fixedNow);
   // a run's banner shows until it is dismissed, by hand or a day after it finished
   const now = Date.now();
   const banner = (r) => !!r.run && (r.run.status === 'queued' || r.run.status === 'running' || (!r.run.dismissedAt && now - (r.run.endedAt ?? now) < DAY));
@@ -237,13 +241,14 @@ export function feedPage(rows, { tab = 'all', review = false, health = true, kin
     .map((r) => (r.run ? { ...r, run: { ...r.run, showBanner: banner(r) } } : r.review?.kind === 'link' && live.has(r.review.key) ? { ...r, fixRun: { ...live.get(r.review.key), showBanner: true } } : r));
   // health false: the Memory health items waiting for a decision stay in Memory health, out of the list; their count
   // is counts.health
-  const healthWaiting = listed.filter((r) => r.kind === 'memory-health' && r.review && !r.fixRun).length;
+  const healthWaiting = listed.filter((r) => r.kind === 'memory-health' && r.review && !r.fixRun && !fixing.has(r.id)).length;
   const kept = health ? listed : listed.filter((r) => !(r.kind === 'memory-health' && r.review));
   const doneSet = new Set(doneIds);
   const shelf = rows.filter((r) => gone.has(r.id)).map((r) => ({ ...r, archived: true, ...(doneSet.has(r.id) ? { done: true } : {}) }));
   const shown = (r) => prefOn(prefs, prefOf(r));
   const unread = kept.filter((r) => r.unread && shown(r));
-  const reviews = kept.filter((r) => r.review);
+  // an item the running batch fixed already no longer waits: it stays in All and Unread, out of Needs review
+  const reviews = kept.filter((r) => r.review && !fixing.has(r.id));
   const waiting = reviews.filter((r) => !r.fixRun);
   const all = kept.filter(shown);
   let list = tab === 'archived' ? shelf : tab === 'unread' ? unread : all;

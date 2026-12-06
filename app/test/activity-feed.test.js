@@ -69,6 +69,20 @@ describe('feedRows', () => {
 });
 
 describe('feedPage', () => {
+  it('drops an item a running batch already fixed from Needs review, and keeps the ones still queued or failed', () => {
+    const item = (id) => ({ id, at: 1, kind: 'memory-health', event: 'review', who: 'agent', target: { kind: 'note', abs: `/v/${id}.md`, rel: `${id}.md`, title: id }, files: [], unread: true, backfill: false, review: { kind: 'link', key: id } });
+    const batch = (status) => ({ id: 'b', at: 2, kind: 'memory-health', event: 'fix', who: 'agent', target: { kind: 'note', abs: '/v', rel: '', title: 'batch' }, files: [], unread: false, backfill: false, run: { id: 'b', key: 'b', kind: 'batch', status, items: [{ id: 'r1', status: 'success' }, { id: 'r2', status: 'queued' }, { id: 'r3', status: 'error' }] } });
+    const rows = [item('r1'), item('r2'), item('r3')];
+    const running = feedPage([...rows, batch('running')], { review: true });
+    expect(running.items.map((r) => r.id).filter((id) => id.startsWith('r'))).toEqual(expect.arrayContaining(['r2', 'r3']));
+    expect(running.items.some((r) => r.id === 'r1')).toBe(false);
+    expect(running.counts.review).toBe(2);
+    // it stays in All, and it is not on the Archived shelf until markDone archives it
+    expect(feedPage([...rows, batch('running')]).items.some((r) => r.id === 'r1')).toBe(true);
+    expect(feedPage([...rows, batch('running')], { tab: 'archived' }).items.some((r) => r.id === 'r1')).toBe(false);
+    // once the batch ended, its items follow markDone and the issue scan, so a finished batch drops nothing here
+    expect(feedPage([...rows, batch('success')], { review: true }).counts.review).toBe(3);
+  });
   it('keeps Memory health items waiting for a decision out of the list with health false, and counts them', () => {
     const h = { id: 'r:link:x', at: 1, kind: 'memory-health', event: 'review', who: 'agent', target: { kind: 'note', abs: '/v/x.md', rel: 'x.md', title: 'x' }, files: [], unread: true, backfill: false, review: { kind: 'link', key: 'x' } };
     const on = feedPage([...rows, h]);

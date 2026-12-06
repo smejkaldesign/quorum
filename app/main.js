@@ -18,6 +18,7 @@ import { createTopics } from './graph/topics.js';
 import { applyUndo, sha, undoRecord } from './fixUndo.js';
 import { changedSince, createFixJournal, createNoteHashes, fixCheck, hashNotes, noteMemo, recoveryReason, rollback, writeCheckedNote } from './fixJournal.js';
 import { cancelError, cancelRuns, endFailed, holdFailed } from './fixFailures.js';
+import { chainSummary, freshItems, throttled } from './followUp.js';
 import { createGateStore, gatePasses, gateTriggers, verdictOf } from './gateRun.js';
 import { addAlias, linkSources, relinkMoved, retargetLinks, rewriteLinks, unlinkLine, unlinkTarget, writeAtomic } from './relink.js';
 import store from './store/index.js';
@@ -2197,6 +2198,9 @@ const feedStateSave = () => {
     if (e.length > 5000) st[k] = Object.fromEntries(e.sort((a, b) => String(b[1]).localeCompare(String(a[1]))).slice(0, 5000));
   }
   try { writeFileSync(feedStateFile, JSON.stringify(st)); } catch (e) { log('notifications state', e?.message); }
+  // every reader counts again from the state just saved (the batch's done items, a mark, an archive)
+  feedCache.touch();
+  feedChangedSoon();
 };
 // a file's title for the list: its frontmatter title, else its first heading, else its name without date and id.
 // Kept per file until the file changes
@@ -3591,7 +3595,11 @@ const fixQueue = [];
 let fixWorking = false;
 // showBanner: still working, or finished less than a day ago and not dismissed
 const withBanner = (r) => ({ ...r, showBanner: r.status === 'queued' || r.status === 'running' || (!r.dismissedAt && Date.now() - (r.endedAt ?? 0) < 86400000) });
-const fixEmit = (run) => toUI('fix-run', withBanner(run));
+// a run's progress reaches the window at most every FIX_EMIT_MS while it runs, with the latest state; its end at once.
+// A batch sends every item and step each time, so one message per step slowed a long batch and the window
+const FIX_EMIT_MS = 100;
+const fixSend = throttled((run) => toUI('fix-run', withBanner(run)), (run) => run.status === 'queued' || run.status === 'running', FIX_EMIT_MS);
+const fixEmit = (run) => fixSend(run.id, run);
 // the next tick, so each step reaches the window before the next one starts
 const tick = () => new Promise((r) => setTimeout(r, 0));
 // bulk: Approve on a selection of several issues; it skips the review-only fixes (writing a note, a weak match), which
@@ -3659,11 +3667,24 @@ async function pumpFixes() {
     const kept = [];
     // the undo record on disk holds the hash of each kept note as it reads now, so recovery after a quit puts back only
     // a note that still reads as the fix left it, and leaves one the person edited before the next start
-    const stamp = () => { const h = hashNotes(run.vault, kept.map((k) => k.rel)); writeUndo(run, kept.map((k) => ({ ...k, after: h[k.rel] }))); };
+    // each kept note's hash, read again only for the notes written since the last stamp (dirty), so a long batch does not
+    // read every note it touched on every step. A step stamps whenever a note changed since the last stamp, so a quit
+    // leaves at most one step's writes unrecorded, as before; with nothing changed it writes at most once a second
+    const hashes = new Map();
+    const dirty = new Set();
+    let stampedAt = 0;
+    const stamp = (force = true) => {
+      if (!force && !dirty.size && Date.now() - stampedAt < 1000) return;
+      const fresh = kept.filter((k) => dirty.has(k.rel) || !hashes.has(k.rel)).map((k) => k.rel);
+      if (fresh.length) { const h = hashNotes(run.vault, fresh); for (const r of fresh) hashes.set(r, h[r]); }
+      dirty.clear();
+      stampedAt = Date.now();
+      writeUndo(run, kept.map((k) => ({ ...k, after: hashes.get(k.rel) })));
+    };
     const step = async (label) => {
       if (run.cancel) throw cancelError(run);
       if (work) work.progress((run.items ?? []).filter((i) => i.status === 'success').length, (run.items ?? []).length, label);
-      if (kept.length) stamp();
+      if (kept.length) stamp(false);
       fixJournal.append(run.id, { step: 'step', label });
       const at = Date.now();
       const last = run.steps[run.steps.length - 1];
@@ -3675,14 +3696,16 @@ async function pumpFixes() {
     // gone: the fix removes the note or moves it away, so a rollback or Undo writes it back at its path
     const keep = (rel, created = false, gone = false) => {
       const had = kept.find((k) => k.rel === rel);
-      if (had) { if (gone && !had.gone) { had.gone = true; stamp(); } return; }
+      if (had) { dirty.add(rel); if (gone && !had.gone) { had.gone = true; stamp(); } return; }
       try { kept.push({ rel, before: created ? null : readFileSync(vaultPath(run.vault, rel), 'utf8'), ...(gone ? { gone: true } : {}) }); } catch {}
       // the undo record is on disk before the note is written, so a quit partway can be put back on the next start
       stamp();
+      // the write that follows changes the note: the next stamp hashes it again
+      dirty.add(rel);
       fixJournal.append(run.id, { step: 'keep', rel, created });
     };
     // a batch item that failed on its own put its notes back already; release drops them from the run's undo record
-    const release = (rels) => { let n = 0; for (const r of rels) { const at = kept.findIndex((k) => k.rel === r); if (at >= 0) { kept.splice(at, 1); n++; } } if (n) stamp(); };
+    const release = (rels) => { let n = 0; for (const r of rels) { const at = kept.findIndex((k) => k.rel === r); if (at >= 0) { kept.splice(at, 1); hashes.delete(r); n++; } } if (n) stamp(); };
     if (run.kind === 'batch') work = agentActivity.start({ kind: 'batch', label: `Applying ${run.target}`, cancellable: true, onCancel: () => { run.cancel = true; for (const c of run.agentAborts ?? []) c.abort(); } });
     try {
       run.outcome = run.kind === 'batch' ? await runBatch(run, step, keep, release) : await decideLink(run.key, 'approve', step, keep, run.hashes ?? null, run.finding?.proposedFix ?? null);
@@ -3692,6 +3715,7 @@ async function pumpFixes() {
       if (run.kind === 'batch') afterBatch(run, kept);
     } catch (e) {
       endFailed(run, e);
+      if (run.kind === 'batch' && run.round != null) setTimeout(() => followUp(run).catch((x) => log('memory follow-up', x?.message)), 0);
       // a failure the batch could not keep to one item puts every item back: one it had fixed is marked rolled back, one
       // that failed on its own keeps its reason
       if (run.kind === 'batch') rollBackItems(run.items);
@@ -4497,7 +4521,7 @@ function logItem(item, decision, actor = currentActor()) {
   else if (item.finding) { try { decisionLog.record(v, { ...item.finding, proposedFix: { ...item.finding.proposedFix, action: item.ops?.map((o) => o.op).join('+') ?? 'review', gateKind }, decision, actor }); } catch (e) { log('decision log', e?.message); } }
 }
 // queues a plan as one batch run. actor: you, or auto for Apply memory fixes on its own
-function startPlan(plan, items, { actor = currentActor(), batch = null } = {}) {
+function startPlan(plan, items, { actor = currentActor(), batch = null, round = null } = {}) {
   const b = brain();
   if (!b) throw new Error('No vault connected');
   const byId = new Map(items.map((i) => [i.id, i]));
@@ -4511,6 +4535,7 @@ function startPlan(plan, items, { actor = currentActor(), batch = null } = {}) {
     target: actor === 'auto' ? `${n} memory ${n === 1 ? 'fix' : 'fixes'} Quorum applied on its own` : `${n} memory ${n === 1 ? 'fix' : 'fixes'}`,
     title: groups.map((g) => g.label).join(', '), status: 'queued', queuedAt: Date.now(), startedAt: null, endedAt: null, steps: [], outcome: null, error: null, dismissedAt: null,
     items: go.map((i) => ({ id: i.id, kind: i.kind, key: i.key, link: i.link ?? null, title: i.title, line: i.agent?.line ?? itemLine(i), status: 'queued', finding: i.finding ?? null, itemAt: i.itemAt ?? null, ...(i.keep ? { keep: true } : {}) })),
+    ...(round != null ? { round } : {}),
     groups, problem: `${n} ${n === 1 ? 'item' : 'items'} from Needs review, planned as one batch.`, solution: groups.map((g) => g.label).join('. '),
     value: 'One batch, one undo: Undo puts every note back as it was before the batch.', meta: groups.map((g) => ['Change', g.label]),
     hashes: Object.assign({}, ...go.map((i) => i.hashes ?? {})), ...byOf(actor),
@@ -4762,6 +4787,47 @@ function afterBatch(run) {
   markDone(run, true);
   if (pastFixState) pastFixState.plans.clear();
   try { sweep('save', run.touched ?? []); } catch (e) { log('memory sweep', e?.message); }
+  if (run.round != null) followUp(run).catch((e) => log('memory follow-up', e?.message));
+}
+// A batch the person approved, and its follow-ups: a batch's own writes can make new items (a person note it wrote
+// leaves meetings that name the person unlinked). Once a batch ends, a full sweep and the gate run, and the new items
+// Quorum may fix on its own (safeItems) run as the next batch of the same bulk Approve, at most FOLLOW_ROUNDS times.
+// When the chain ends, its summary goes on the run the person started: what was fixed, what could not be fixed and why,
+// what the follow-ups fixed, the new items left for the person and Needs review now
+const FOLLOW_ROUNDS = 2;
+const followBase = new Map();
+async function followUp(run) {
+  const b = brain();
+  const base = followBase.get(run.batch);
+  // the vault changed, or the batch failed or was cancelled: no follow-up, only the summary
+  const same = () => !!vindex && brain()?.vault === run.vault;
+  if (b && same() && base && run.status === 'success' && run.round < FOLLOW_ROUNDS && !run.cancel && !recordingNow()) {
+    for (const r of fixRunList().filter((x) => x.kind === 'batch' && x.batch === run.batch)) for (const rel of r.touched ?? []) base.touched.add(rel);
+    await sweep('full', null, { after: false });
+    // a gate run already going (a save sweep schedules one) is waited for, so the new items have their verdicts
+    while (gateRunning) await new Promise((r) => setTimeout(r, 250));
+    if (same()) await gateNow();
+    if (same() && !recordingNow()) {
+      const fresh = freshItems(gatedItems(), { ...base, notesOf });
+      const safe = safeItems(fresh, b);
+      const busy = fixRunList().some((r) => r.vault === b.vault && (r.status === 'queued' || r.status === 'running'));
+      const plan = safe.length && !busy ? buildPlan(safe) : null;
+      if (plan?.ok.length) {
+        for (const i of safe) base.ran.add(i.id);
+        log('memory follow-up', `round ${run.round + 1}`, `${plan.ok.length} items`);
+        startPlan(plan, safe, { actor: 'auto', batch: run.batch, round: run.round + 1 });
+        return;
+      }
+    }
+  }
+  const chain = fixRunList().filter((r) => r.kind === 'batch' && r.batch === run.batch);
+  const root = chain.find((r) => r.round === 0) ?? run;
+  const fresh = base && same() ? freshItems(gatedItems(), { ...base, notesOf }).length : 0;
+  root.summary = chainSummary(chain, { fresh, left: (await feedCounts()).review.total });
+  followBase.delete(run.batch);
+  fixEmit(root);
+  fixRunsSave();
+  log('memory follow-up', 'done', `${root.summary.fixed} fixed`, `${root.summary.failed} failed`, `${root.summary.left} left`);
 }
 // The items a batch approved that leave Needs review as done: a past fix kept as it is, and every finding. Each moves
 // to Archived with the done mark, which shows Accepted; a finding also records archived in the decision log, so it
@@ -4801,15 +4867,20 @@ function undoBatch(run, rels) {
 // Apply memory fixes on its own (Settings > Memory, off by default): after a sweep, every item with an automatic fix
 // goes through the planner and the steps it can run apply as one batch, with no review. Held back and conflicting
 // items stay in Needs review. The batch shows in Notifications with Undo, and each item is logged with actor auto
+// the items Quorum may fix with no one approving them: an automatic fix the gate shows, never one the agent writes, one
+// whose last fix failed, or a kind the live precision guard demoted
+function safeItems(list, b) {
+  const down = demotions(decisionLog.list(b.vault));
+  return holdFailed(autoApplyable(list, { linksReady: vindex.linksReady() }).filter((i) => i.autoFix && !i.hold && !i.reviewOnly && !i.agent && !i.fallback && i.gate.bucket === 'show' && !down[kindOf(i)]), fixRunList().filter((r) => r.vault === b.vault));
+}
 function autoApply() {
   if (settings.memoryAutoApply !== true) return null;
   const b = brain();
   if (!b || !vindex || recordingNow()) return null;
   if (fixRunList().some((r) => r.vault === b.vault && (r.status === 'queued' || r.status === 'running'))) return null;
-  // the gate's shown items only, and never a kind the live precision guard demoted
-  const down = demotions(decisionLog.list(b.vault));
-  // an item whose last fix failed or was cancelled waits for the person: it never runs again on its own
-  const items = holdFailed(autoApplyable(gatedItems(), { linksReady: vindex.linksReady() }).filter((i) => i.autoFix && !i.hold && !i.reviewOnly && !i.agent && !i.fallback && i.gate.bucket === 'show' && !down[kindOf(i)]), fixRunList().filter((r) => r.vault === b.vault));
+  // the gate's shown items only, and never a kind the live precision guard demoted; an item whose last fix failed or was
+  // cancelled waits for the person: it never runs again on its own
+  const items = safeItems(gatedItems(), b);
   if (!items.length) return null;
   const plan = buildPlan(items);
   if (!plan.ok.length) return null;
@@ -4846,7 +4917,10 @@ handleAction('fix-plan-apply', (_e, ids, exclude, opts, include) => {
   const items = gatedItems({ ids: pickedIds(ids) });
   const note = opts?.saveNote === true ? savePlanNote(planView(items, idList(exclude), idList(include))) : null;
   const plan = buildPlan(items, { exclude: [...planExclude(items, idList(exclude), idList(include))] });
-  const run = plan.ok.length ? startPlan(plan, items) : null;
+  // the review items there are now, so the follow-up pass tells the items this batch's writes made from the ones before
+  const start = plan.ok.length ? new Set(reviewItems({ drafts: false }).map((i) => i.id)) : null;
+  const run = plan.ok.length ? startPlan(plan, items, { round: 0 }) : null;
+  if (run) followBase.set(run.batch, { start, ran: new Set(), touched: new Set() });
   return { run, note };
 });
 

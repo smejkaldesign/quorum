@@ -10,15 +10,31 @@ import { FixError } from './FixError';
 import { openReport } from './issueReport';
 import { PickMenu, SearchButton, SearchField } from './FilterBar';
 import { BulkPick, DismissButton, IssueParts, ReviewDetails, RowMenu, RunBanner, StatusSwap, UndoMenu, ViewButton, ago, runStatus, type ItemStatus } from './NotificationsView';
-import type { FeedRow, FixRun, MemoryDraft, MemoryFinding } from './quorum';
+import type { FeedRow, FixRun, FixSummary, MemoryDraft, MemoryFinding } from './quorum';
+// the last chain summary this Mac showed, so it shows once
+const SUMMARY_SEEN = 'quorum.fixSummarySeen';
+// where focus was when the summary opened on its own, so it goes back there when the summary closes
+let summaryFrom: HTMLElement | null = null;
+const rememberFocus = () => { summaryFrom = document.activeElement instanceof HTMLElement ? document.activeElement : null; };
+const restoreFocus = () => { const back = summaryFrom; summaryFrom = null; back?.focus(); };
+// a chain's summary, once per Mac: shown unless this Mac showed it already
+const showSummary = (r: FixRun, show: (s: FixSummary) => void) => {
+  if (!r.summary) return;
+  const seen = `${r.id}:${r.summary.at}`;
+  if (localStorage.getItem(SUMMARY_SEEN) === seen) return;
+  localStorage.setItem(SUMMARY_SEEN, seen);
+  rememberFocus();
+  show(r.summary);
+};
 import { FindingDetails, findingId, findingSays, openNote } from './MemoryFindings';
 import { DraftEvidence } from './MemoryDraft';
 import { ConfirmModal } from './ConfirmModal';
 import { toast } from './Toasts';
 import { toastWhenFixed, waitFix } from './fixToast';
 export { toastWhenFixed, waitFix };
-import { Segmented } from './controls';
+import { Modal, ModalActions, Segmented } from './controls';
 import { BulkPlan } from './BulkPlan';
+import { feedCounts, onFeedChange } from './feedEvents';
 import { AgentActivityBanner, WorkBanner } from './WorkBanner';
 import { CatchupNudge, CatchupSummary } from './Catchup';
 import { NO_SELECTION, bulkView, dropAcross, selectedIds, toggleAcross, toggleOne, togglePage, type BulkSel } from './bulkSelect';
@@ -127,27 +143,46 @@ export function LinkHealth({ focus, isLive, onReview, onClose, onChanged }: {
   // the bulk plan sheet: Approve on several items, by their row ids
   const [plan, setPlan] = useState<{ ids: string[] } | null>(null);
   // Needs review as main counts it (memory-review-count), the same number as the Memory health button and the tree
-  const [reviewN, setReviewN] = useState(0);
+  // null until the first read, so the healthy state never shows before the count arrives
+  const [reviewN, setReviewN] = useState<number | null>(null);
+  // when the last check of the vault ran, and whether Apply memory fixes on its own is on, for the healthy state
+  const [checkedAt, setCheckedAt] = useState<number | null>(null);
+  const [autoOn, setAutoOn] = useState(false);
+  // the summary of a bulk Approve and its follow-ups, once the last batch ended (main.js followUp)
+  const [summary, setSummary] = useState<FixSummary | null>(null);
+  // a bulk Approve whose follow-up pass still runs (a batch of it ended, its summary is not in yet) is not done, so the
+  // healthy state waits for it
+  const [following, setFollowing] = useState(false);
+  // the summary opens on its own when a chain ends, so focus goes back where it was when it closes
+  useEffect(() => { if (!summary) restoreFocus(); }, [summary]);
   // the past fixes and the rules Quorum proposes that wait in Needs review, from the activity feed
   const [others, setOthers] = useState<FeedRow[]>([]);
   // focus lands on the heading when the last-run card is dismissed
   const headRef = useRef<HTMLHeadingElement>(null);
   const load = useCallback((fresh = false) => {
-    window.quorum.memoryReviewCount().then((c) => setReviewN(c.total)).catch(() => {});
     window.quorum.activityFeed({ kinds: ['memory-health'], review: true, tab: 'all', limit: 5000 })
       .then((p) => setOthers(p.items.filter((r) => !r.fixRun && (r.review?.kind === 'past-fix' || r.review?.kind === 'ignore')))).catch(() => {});
     window.quorum.fixRuns().then(setRuns).catch(() => {});
-    window.quorum.memoryFindings().then((r) => { setFindings(r.findings.filter((f) => !f.held)); setDrafts(r.drafts ?? {}); setEngineError(r.engineError ?? null); }).catch(() => {});
+    window.quorum.getSettings().then((s) => setAutoOn(s.memoryAutoApply === true)).catch(() => {});
+    window.quorum.memoryFindings().then((r) => { setCheckedAt(Math.max(r.last?.at ?? 0, r.lastFull ?? 0) || null); setFindings(r.findings.filter((f) => !f.held)); setDrafts(r.drafts ?? {}); setEngineError(r.engineError ?? null); }).catch(() => {});
     window.quorum.memoryGate().then((g) => setGate({ checking: g.checking, stopped: !!g.stopped })).catch(() => {});
     const q = { kinds: ['memory-health' as const], limit: 5000, idsOnly: true as const };
     Promise.all([window.quorum.activityFeed({ ...q, tab: 'all' }), window.quorum.activityFeed({ ...q, tab: 'archived' })])
       .then(([a, z]) => setMarks({ unread: new Set(a.items.filter((r) => r.unread).map((r) => r.id)), archived: new Set(z.items.map((r) => r.id)) })).catch(() => {}); return window.quorum.vaultLinkHealth(fresh).then(setItems); }, []);
   useEffect(() => { migrateLeft().finally(() => load()); }, [load]);
+  // a chain that ended while Memory health was closed shows its summary the next time it opens
+  useEffect(() => { window.quorum.fixRuns().then((rs) => { const last = rs.filter((r) => r.round === 0 && r.summary).sort((x, y) => y.summary!.at - x.summary!.at)[0]; if (last) showSummary(last, setSummary); }).catch(() => {}); }, []);
+  // the count reads the same counts as the Memory health button and refreshes on the same changes, so the two agree
+  useEffect(() => { const read = () => { feedCounts().then((c) => setReviewN(c.review.total)).catch(() => {}); }; read(); return onFeedChange(read); }, []);
   useEffect(() => window.quorum.onVaultChanged(() => { load(); }), [load]);
   // a run's progress, and the list again once it ends
   // the Approve mark of every item the run holds gives way to the run: a batch reports under its own key, so its items
   // are read from the run, or their spinner would stay after the run ended
-  useEffect(() => window.quorum.onFixRun((r) => { setRuns((xs) => [r, ...xs.filter((x) => x.id !== r.id)]); setApproving((ks) => { const held = runItemIds(r).filter((k) => ks.has(k)); if (!held.length) return ks; const n = new Set(ks); for (const k of held) n.delete(k); return n; }); if (r.status === 'error') setEndedHere((s) => new Set([...s, r.id])); if (r.status === 'success' || r.status === 'error') { load(); window.setTimeout(() => load(), 8300); } }), [load]);
+  useEffect(() => window.quorum.onFixRun((r) => {
+    // a chain's summary shows once, on the Mac where it ran
+    if (r.round != null && (r.status === 'success' || r.status === 'error')) setFollowing(!(r.round === 0 && r.summary));
+    if (r.round === 0) showSummary(r, setSummary);
+    setRuns((xs) => [r, ...xs.filter((x) => x.id !== r.id)]); setApproving((ks) => { const held = runItemIds(r).filter((k) => ks.has(k)); if (!held.length) return ks; const n = new Set(ks); for (const k of held) n.delete(k); return n; }); if (r.status === 'error') setEndedHere((s) => new Set([...s, r.id])); if (r.status === 'success' || r.status === 'error') { load(); window.setTimeout(() => load(), 8300); } }), [load]);
   // an issue answered in Notifications leaves this list too: both read the same issues
   useEffect(() => { const go = () => { load(); }; window.addEventListener(CHANGED, go); return () => window.removeEventListener(CHANGED, go); }, [load]);
   useEffect(() => { if (focus) document.getElementById(`lh-${focus.toLowerCase()}`)?.scrollIntoView({ block: 'center' }); }, [focus, items]);
@@ -463,6 +498,8 @@ export function LinkHealth({ focus, isLive, onReview, onClose, onChanged }: {
   };
 
   const filtered = !!(q || cats.length);
+  // healthy: the count read 0, no check or fix runs, and nothing filters the list. Only then does the page say so
+  const healthy = items !== null && reviewN === 0 && !gate.checking && !gate.stopped && liveRuns.size === 0 && !following && !filtered && tab !== 'archived' && !engineError;
   const empty = items === null ? 'Checking your notes…'
     : gate.stopped ? STOPPED
       : gate.checking ? 'Checking your memory, this takes a minute. Quorum checks every suggestion several times before it shows it.'
@@ -487,6 +524,16 @@ export function LinkHealth({ focus, isLive, onReview, onClose, onChanged }: {
           : done && <span className="lh-done">{done}</span>}
       </p>
       {engineError && <p className="lh-sum" role="alert">{engineError}</p>}
+      {healthy && (
+        <div className="mh-healthy" role="status">
+          <span className="mh-healthy-icon"><IconCheck width={18} height={18} /></span>
+          <div>
+            <h3>Your memory is healthy</h3>
+            <p>Nothing needs your review.{checkedAt ? ` Last checked ${new Date(checkedAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}.` : ''}</p>
+            <p>{autoOn ? 'Quorum checks your notes as you save them and once a day, and applies the safe fixes on its own. Anything that needs you shows here.' : 'Quorum checks your notes as you save them and once a day, and lists what it finds here. Turn on Apply memory fixes on its own in Settings › Memory to let it fix the safe ones.'}</p>
+          </div>
+        </div>
+      )}
       <div className="nf-bar">
         <Segmented kind="tabs" label="Show" value={tab} onChange={(id) => { setTab(id); if (id === 'archived') setReview(false); }}
           options={([['all', 'All'], ['unread', 'Unread'], ['archived', 'Archived']] as [Tab, string][]).map(([id, label]) => ({ id, label: <>{label}{id === 'unread' && unreadN ? <span className="nf-count">{unreadN}</span> : null}</> }))} />
@@ -538,7 +585,24 @@ export function LinkHealth({ focus, isLive, onReview, onClose, onChanged }: {
       {bulkShown && <BatchBanner runs={bulkList} error={bulkOne?.status === 'error' ? bulkOne.error : null} onCancel={() => window.quorum.fixCancel(lastBatch!)} onDismiss={() => { setHiddenBatch(lastBatch!); try { localStorage.setItem('quorum.hiddenBatch', lastBatch!); } catch { /* the banner just shows again next time */ } }} />}
       <div className="nf-list">{pageEntries.map(row)}</div>
       {entries.length > pageEntries.length && <button className="act-pill nf-more-btn" onClick={() => { setShownN(pageEntries.length + PAGE); setBulk(dropAcross); }}>Show more</button>}
-      {!entries.length && <div className="nf-empty"><p>{empty}</p></div>}
+      {!entries.length && !healthy && <div className="nf-empty"><p>{empty}</p></div>}
+      {summary && (
+        <Modal titleId="fix-summary-title" title="Memory fixes finished" onClose={() => setSummary(null)}>
+          <p>Fixed {summary.fixed} {summary.fixed === 1 ? 'item' : 'items'}{summary.followed ? `, including ${summary.followed} follow-up ${summary.followed === 1 ? 'fix' : 'fixes'} that the first fixes made possible` : ''}.</p>
+          {summary.failed > 0 && (
+            <>
+              <p>{summary.failed} could not be fixed and {summary.failed === 1 ? 'is' : 'are'} back in Needs review:</p>
+              <ul className="fix-summary-why">{summary.reasons.map((r) => <li key={r.text}>{r.n} × {r.text}</li>)}</ul>
+            </>
+          )}
+          {summary.fresh > 0 && <p>The fixes turned up {summary.fresh} new {summary.fresh === 1 ? 'item' : 'items'} that {summary.fresh === 1 ? 'needs' : 'need'} your decision.</p>}
+          <p>{summary.left ? `Needs review now: ${summary.left}.` : 'Nothing is left to review.'}</p>
+          <ModalActions>
+            {summary.left > 0 && <button className="pill" onClick={() => { setSummary(null); setReview(true); if (tab === 'archived') setTab('all'); }}>Show what is left</button>}
+            <button className="pill primary" autoFocus onClick={() => setSummary(null)}>Done</button>
+          </ModalActions>
+        </Modal>
+      )}
       {plan && <BulkPlan ids={plan.ids} onClose={() => setPlan(null)} onApplied={() => { clear(); load(); onChanged(); window.dispatchEvent(new Event(CHANGED)); }} />}
     </div>
   );
