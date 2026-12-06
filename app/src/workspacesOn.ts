@@ -26,7 +26,7 @@ export const SERVICE_PLANS: readonly string[] = ['paid', 'cloud', 'internal'];
 export function useCloudPlan(workspaceId: string | null | undefined): boolean {
   const [cloud, setCloud] = useState(false);
   useEffect(() => {
-    if (!workspaceId) { setCloud(false); return; }
+    if (!workspaceId) return;
     let live = true;
     const read = () => window.quorum.billingStatus().then((r) => { if (live) setCloud(SERVICE_PLANS.includes(r.billing?.plan ?? '')); }).catch(() => {});
     read();
@@ -34,5 +34,5 @@ export function useCloudPlan(workspaceId: string | null | undefined): boolean {
     window.addEventListener('focus', read);
     return () => { live = false; off?.(); window.removeEventListener('focus', read); };
   }, [workspaceId]);
-  return cloud;
+  return !!workspaceId && cloud;
 }
