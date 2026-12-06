@@ -66,8 +66,15 @@ export function BulkPlan({ ids, onClose, onApplied }: { ids: string[]; onClose: 
   const shown = !view ? [] : [...view.groups.filter(review), ...view.groups.filter((g) => !review(g))]
     .filter((g) => (show === 'all' || (show === 'review') === review(g)) && (showOut || !leftOut.has(g.id)));
   const outN = view ? view.groups.filter((g) => leftOut.has(g.id)).length : 0;
-  const keep = (g: { id: string }) => setChecked((s) => new Set(s).add(g.id));
-  const leave = (g: { id: string; items: { id: string }[] }) => { flip(g.items.map((i) => i.id), false); setLeftOut((s) => new Set(s).add(g.id)); };
+  // focus moves to the group's checkbox after Keep, and to the next row's after Leave out, so the keyboard stays in the list
+  const focusBox = (id: string | undefined) => window.requestAnimationFrame(() => { if (id) document.getElementById(`bp-box-${id}`)?.focus(); });
+  const keep = (g: { id: string }) => { setChecked((s) => new Set(s).add(g.id)); focusBox(g.id); };
+  const leave = (g: { id: string; items: { id: string }[] }) => { const at = shown.findIndex((x) => x.id === g.id); flip(g.items.map((i) => i.id), false); setLeftOut((s) => new Set(s).add(g.id)); focusBox((shown[at + 1] ?? shown[at - 1])?.id); };
+  // ticking a group, an item of it or Select all brings a left-out group back into the batch
+  const tick = (ids: string[], on: boolean) => {
+    flip(ids, on);
+    if (on && view) setLeftOut((s) => { const n = new Set(s); for (const g of view.groups) if (g.items.some((i) => ids.includes(i.id))) n.delete(g.id); return n; });
+  };
   const bring = (g: { id: string; items: { id: string }[] }) => { flip(g.items.map((i) => i.id), true); setLeftOut((s) => { const n = new Set(s); n.delete(g.id); return n; }); };
   const all = shown.flatMap((g) => g.items);
   const allOn = all.filter((i) => i.on).length;
@@ -82,7 +89,7 @@ export function BulkPlan({ ids, onClose, onApplied }: { ids: string[]; onClose: 
             {view.groups.length > 0 && (
               <div className="bp-bar">
                 <label className="bp-all">
-                  <input type="checkbox" checked={all.length > 0 && allOn === all.length} disabled={!all.length} ref={(el) => { if (el) el.indeterminate = allOn > 0 && allOn < all.length; }} onChange={(e) => flip(all.map((i) => i.id), e.target.checked)} />
+                  <input type="checkbox" checked={all.length > 0 && allOn === all.length} disabled={!all.length} ref={(el) => { if (el) el.indeterminate = allOn > 0 && allOn < all.length; }} onChange={(e) => tick(all.map((i) => i.id), e.target.checked)} />
                   Select all<span className="nf-count" aria-label={`${all.length} ${all.length === 1 ? 'item' : 'items'}`}>{all.length}</span>
                 </label>
                 {mixed && (
@@ -101,7 +108,7 @@ export function BulkPlan({ ids, onClose, onApplied }: { ids: string[]; onClose: 
                   return (
                     <div key={g.id} className={`bp-group${out ? ' out' : ''}`} role="listitem">
                       <div className="bp-row">
-                        <input type="checkbox" aria-label={g.label} checked={on > 0} ref={(el) => { if (el) el.indeterminate = on > 0 && on < g.items.length; }} onChange={(e) => flip(g.items.map((i) => i.id), e.target.checked)} />
+                        <input type="checkbox" id={`bp-box-${g.id}`} aria-label={g.label} checked={on > 0} ref={(el) => { if (el) el.indeterminate = on > 0 && on < g.items.length; }} onChange={(e) => tick(g.items.map((i) => i.id), e.target.checked)} />
                         <span className="bp-label">{g.label}{line && <span className="bp-about" title={line}>{line}</span>}</span>
                         {/* a Review group: on hover, keep it (the badge goes) or leave it out of this batch */}
                         {out
@@ -120,7 +127,7 @@ export function BulkPlan({ ids, onClose, onApplied }: { ids: string[]; onClose: 
                         <ul className="bp-items">
                           {g.items.map((i) => (
                             <li key={i.id}>
-                              <label><input type="checkbox" checked={i.on} onChange={(e) => flip([i.id], e.target.checked)} /> <span>{i.line}</span></label>
+                              <label><input type="checkbox" checked={i.on} onChange={(e) => tick([i.id], e.target.checked)} /> <span>{i.line}</span></label>
                               {i.notes.length > 0 && <span className="bp-notes" data-tip={i.notes.join(', ')}>{i.notes.length === 1 ? i.notes[0] : `${i.notes.length} notes`}</span>}
                               {i.draft && <DraftEvidence draft={i.draft} compact />}
                             </li>

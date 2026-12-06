@@ -93,6 +93,9 @@ describe('feedPage', () => {
     const shelf = feedPage([item('f1'), item('f2'), batch('b1', 10, 'error')], { blocked: true });
     expect(shelf.items.map((r) => [r.id, r.blocked])).toEqual([['f1', 'The agent could not run']]);
     expect(feedPage([item('f1'), batch('b1', 10, 'error'), batch('b2', 20, 'success')]).counts.blocked).toBe(0);
+    // an item put back because another item failed goes back to review
+    const putBack = { ...batch('b3', 10, 'error'), run: { ...batch('b3', 10, 'error').run, items: [{ id: 'f1', status: 'error', error: 'Put back', rolledBack: true }] } };
+    expect(feedPage([item('f1'), putBack], { review: true }).counts).toMatchObject({ review: 1, blocked: 0 });
   });
   it('keeps Memory health items waiting for a decision out of the list with health false, and counts them', () => {
     const h = { id: 'r:link:x', at: 1, kind: 'memory-health', event: 'review', who: 'agent', target: { kind: 'note', abs: '/v/x.md', rel: 'x.md', title: 'x' }, files: [], unread: true, backfill: false, review: { kind: 'link', key: 'x' } };

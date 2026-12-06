@@ -233,7 +233,8 @@ export function feedPage(rows, { tab = 'all', review = false, blocked: blockedOn
   // blocked: an item whose latest fix failed (fixFailures.js lastFailures, the rule Memory health uses) waits for a
   // retry or a fix by hand, apart from Needs review. A stopped fix sends its item back to review
   const fails = lastFailures(rows.filter((r) => r.run).map((r) => r.run));
-  const isBlocked = (r) => !!r.review && !!fails.get(r.id) && !fails.get(r.id).cancelled;
+  // only an item that failed on its own: one put back with another, never started or cut off by a quit goes back to review
+  const isBlocked = (r) => { const f = fails.get(r.id); return !!r.review && !!f && f.own && !f.cancelled; };
   // a run's banner shows until it is dismissed, by hand or a day after it finished
   const now = Date.now();
   const banner = (r) => !!r.run && (r.run.status === 'queued' || r.run.status === 'running' || (!r.run.dismissedAt && now - (r.run.endedAt ?? now) < DAY));

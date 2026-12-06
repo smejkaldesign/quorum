@@ -3565,6 +3565,8 @@ const fixRunList = () => {
     const cut = fixRuns.filter((r) => r.status === 'queued' || r.status === 'running');
     for (const r of cut) Object.assign(r, { status: 'error', error: 'Quorum quit before this fix finished. Approve it again to fix it.', interrupted: true, endedAt: r.endedAt ?? Date.now() });
     if (cut.length) setTimeout(() => { recoverRuns(cut).catch((e) => log('fix recover', e?.message)); }, 0);
+    // a follow-up pass ends with the process; its step is not left showing after a restart
+    for (const r of fixRuns) delete r.following;
   }
   return fixRuns;
 };
@@ -3680,7 +3682,7 @@ async function pumpFixes() {
       if (fresh.length) { const h = hashNotes(run.vault, fresh); for (const r of fresh) hashes.set(r, h[r]); }
       dirty.clear();
       stampedAt = Date.now();
-      if (whole) { writeUndo(run, kept.map((k) => ({ ...k, after: hashes.get(k.rel) }))); whole = false; } else writeUndoAfter(run, Object.fromEntries(kept.map((k) => [k.rel, hashes.get(k.rel) ?? null])));
+      if (whole) { if (writeUndo(run, kept.map((k) => ({ ...k, after: hashes.get(k.rel) })))) whole = false; } else writeUndoAfter(run, Object.fromEntries(kept.map((k) => [k.rel, hashes.get(k.rel) ?? null])));
     };
     const step = async (label) => {
       if (run.cancel) throw cancelError(run);
@@ -3717,7 +3719,7 @@ async function pumpFixes() {
       if (run.kind === 'batch') afterBatch(run, kept);
     } catch (e) {
       endFailed(run, e);
-      if (run.kind === 'batch' && run.round != null) setTimeout(() => followUp(run).catch((x) => log('memory follow-up', x?.message)), 0);
+      if (run.kind === 'batch' && run.round != null) setTimeout(() => followUp(run).catch((x) => followFailed(run, x)), 0);
       // a failure the batch could not keep to one item puts every item back: one it had fixed is marked rolled back, one
       // that failed on its own keeps its reason
       if (run.kind === 'batch') rollBackItems(run.items);
@@ -3781,16 +3783,21 @@ function readUndo(id) {
   try { saved = JSON.parse(readFileSync(undoFile(id), 'utf8')); } catch { return null; }
   let after = null;
   try { after = JSON.parse(readFileSync(undoAfterFile(id), 'utf8')); } catch {}
-  if (after && typeof after === 'object') saved.files = (saved.files ?? []).map((f) => (f.rel in after ? { ...f, after: after[f.rel] } : f));
+  const hashes = after && after.gen === (saved.gen ?? 0) && after.hashes && typeof after.hashes === 'object' ? after.hashes : null;
+  if (hashes) saved.files = (saved.files ?? []).map((f) => (f.rel in hashes ? { ...f, after: hashes[f.rel] } : f));
   return saved;
 }
 function writeUndoAfter(run, hashes) {
-  try { writeFileSync(undoAfterFile(run.id), JSON.stringify(hashes)); } catch (e) { log('fix undo save', e?.message); }
+  try { writeAtomic(undoAfterFile(run.id), JSON.stringify({ gen: run.undoGen ?? 0, hashes })); } catch (e) { log('fix undo save', e?.message); }
 }
 // every run has an undo record, written before its first note changes, stamped with the hash of each kept note at
 // every step and once it ends; it is deleted only when the run drops off the list (fixRunsSave)
 function writeUndo(run, files) {
-  try { mkdirSync(fixUndoDir, { recursive: true }); writeFileSync(undoFile(run.id), JSON.stringify({ vault: run.vault, files: files.map((f) => ({ after: null, ...f })) })); rmSync(undoAfterFile(run.id), { force: true }); } catch (e) { log('fix undo save', e?.message); }
+  // gen ties the hash file to this record: hashes from an older record are never applied over a newer one
+  const gen = (run.undoGen = (run.undoGen ?? 0) + 1);
+  try { mkdirSync(fixUndoDir, { recursive: true }); writeAtomic(undoFile(run.id), JSON.stringify({ vault: run.vault, gen, files: files.map((f) => ({ after: null, ...f })) })); } catch (e) { log('fix undo save', e?.message); return false; }
+  try { rmSync(undoAfterFile(run.id), { force: true }); } catch { /* the gen check leaves an old hash file unused */ }
+  return true;
 }
 function saveUndo(run, kept) {
   const files = undoRecord(run.vault, kept);
@@ -4132,7 +4139,7 @@ async function agentResolve(item, run, step) {
     const ctl = new AbortController();
     (run.agentAborts ??= new Set()).add(ctl);
     let res;
-    try { res = await drafter.onDemand(base, notes, { signal: ctl.signal, uncapped: !run.auto }); } finally { run.agentAborts.delete(ctl); }
+    try { res = await drafter.onDemand(base, notes, { signal: ctl.signal, uncapped: !run.auto && !run.actor }); } finally { run.agentAborts.delete(ctl); }
     gateRuns.fallback(res);
     if (res.cancelled || run.cancel) throw cancelError(run);
     if (!res.draft) return res;
@@ -4803,7 +4810,7 @@ function afterBatch(run) {
   markDone(run, true);
   if (pastFixState) pastFixState.plans.clear();
   try { sweep('save', run.touched ?? []); } catch (e) { log('memory sweep', e?.message); }
-  if (run.round != null) { following(run, 'Checking your notes again for anything these fixes changed'); followUp(run).catch((e) => log('memory follow-up', e?.message)); }
+  if (run.round != null) { following(run, 'Checking your notes again for anything these fixes changed'); followUp(run).catch((e) => followFailed(run, e)); }
 }
 // the step a bulk Approve's chain is on after a batch ended, shown on the run the person started; null when it is done
 function following(run, step) {
@@ -4811,13 +4818,20 @@ function following(run, step) {
   if (step) root.following = step; else delete root.following;
   fixEmit(root);
 }
+// a follow-up pass that threw: its step goes, so the banner ends, and the error goes to the log
+function followFailed(run, e) {
+  log('memory follow-up', e?.message);
+  following(run, null);
+  fixRunsSave();
+}
 // waits for every check a batch set off (save sweeps, a gate run on its timer) to finish, and runs the gate once, so
 // the chain's summary and the counts after it hold still
-async function settle() {
+async function settle(gated = false) {
   await sweepChain;
+  const waiting = gateRuns.pending();
   gateRuns.cancel();
   while (gateRunning) await new Promise((r) => setTimeout(r, 250));
-  await gateNow();
+  if (waiting || !gated) await gateNow();
 }
 // A batch the person approved, and its follow-ups: a batch's own writes can make new items (a person note it wrote
 // leaves meetings that name the person unlinked). Once a batch ends, a full sweep and the gate run, and the new items
@@ -4831,12 +4845,13 @@ async function followUp(run) {
   const base = followBase.get(run.batch);
   // the vault changed, or the batch failed or was cancelled: no follow-up, only the summary
   const same = () => !!vindex && brain()?.vault === run.vault;
+  let gated = false;
   if (b && same() && base && run.status === 'success' && run.round < FOLLOW_ROUNDS && !run.cancel && !recordingNow()) {
     for (const r of fixRunList().filter((x) => x.kind === 'batch' && x.batch === run.batch)) for (const rel of r.touched ?? []) base.touched.add(rel);
     await sweep('full', null, { after: false });
     // a gate run already going (a save sweep schedules one) is waited for, so the new items have their verdicts
     while (gateRunning) await new Promise((r) => setTimeout(r, 250));
-    if (same()) await gateNow();
+    if (same()) { await gateNow(); gated = true; }
     if (same() && !recordingNow()) {
       const fresh = freshItems(gatedItems(), { ...base, notesOf });
       const safe = safeItems(fresh, b);
@@ -4851,7 +4866,7 @@ async function followUp(run) {
       }
     }
   }
-  if (same()) { following(run, 'Finishing the checks these fixes set off'); await settle(); }
+  if (same()) { following(run, 'Finishing the checks these fixes set off'); await settle(gated); }
   const chain = fixRunList().filter((r) => r.kind === 'batch' && r.batch === run.batch);
   const root = chain.find((r) => r.round === 0) ?? run;
   delete root.following;

@@ -224,7 +224,8 @@ export function LinkHealth({ focus, isLive, onReview, onClose, onChanged }: {
   type Entry = HealthEntry<FixRun, MemoryFinding, FeedRow>;
   // an item whose newest fix failed (a stopped one goes back to review) is Blocked until it is fixed or dismissed
   const failures = lastFailures(runs);
-  const isBlocked = (e: Entry) => e.kind !== 'run' && !!failures.get(e.id) && !failures.get(e.id)!.cancelled;
+  // only an item that failed on its own; one put back with another, never started or cut off by a quit is back in review
+  const isBlocked = (e: Entry) => { const f = e.kind === 'run' ? null : failures.get(e.id); return !!f && f.own && !f.cancelled; };
   const unreadOf = (e: Entry) => marks.unread.has(e.id) || (e.kind === 'other' && e.row.unread);
   // All: every kind in one list, newest first by default. Needs review keeps the items waiting for a decision; Archived
   // lists the fixes set aside and the items archived without fixing them
@@ -618,7 +619,7 @@ export function LinkHealth({ focus, isLive, onReview, onClose, onChanged }: {
           <p>Fixed {summary.fixed} {summary.fixed === 1 ? 'item' : 'items'}{summary.followed ? `, including ${summary.followed} follow-up ${summary.followed === 1 ? 'fix' : 'fixes'} that the first fixes made possible` : ''}.</p>
           {summary.failed > 0 && (
             <>
-              <p>{summary.failed} could not be fixed and {summary.failed === 1 ? 'is' : 'are'} under Blocked:</p>
+              <p>{summary.failed} could not be fixed{summary.blocked ? `; ${summary.blocked === summary.failed ? (summary.failed === 1 ? 'it is' : 'they are') : summary.blocked} under Blocked` : ''}{summary.blocked < summary.failed ? `${summary.blocked ? ', the rest' : ''} back in Review` : ''}:</p>
               <ul className="fix-summary-why">{summary.reasons.map((r) => <li key={r.text}>{r.n} × {r.text}</li>)}</ul>
             </>
           )}
@@ -754,7 +755,7 @@ function BatchBanner({ runs, error, following, onCancel, onDismiss }: { runs: Fi
       actions={<>
         <button className={`icon-btn conn-fold${open ? ' open' : ''}`} aria-expanded={open} aria-label={open ? 'Hide items' : 'Show items'} onClick={() => setOpen((o) => !o)}><IconChevron width={14} height={14} /></button>
         {/* Cancel stops the batch before its next step; a batch puts back every note it changed, and items not started stay in Needs review */}
-        {following && finished === items.length ? null : live
+        {following && finished === items.length ? <button className="act-pill run-dismiss" onClick={onDismiss}>Dismiss</button> : live
           ? <button className="act-pill run-dismiss" aria-disabled={stopping} onClick={() => { if (stopping) return; setStopping(true); onCancel().then((n) => { if (!n) setStopping(false); }, () => setStopping(false)); }}>{stopping ? 'Stopping' : 'Cancel'}</button>
           : <button className="act-pill run-dismiss" onClick={onDismiss}>Dismiss</button>}
       </>}

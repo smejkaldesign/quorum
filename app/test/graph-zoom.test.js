@@ -16,6 +16,8 @@ describe('graph wheel zoom', () => {
 
   it('gives a pinch a larger step than a scroll of the same delta', () => {
     expect(wheelZoom(1, -10, 'normal', true)).toBeCloseTo(Math.exp(10 * 0.00375 * PINCH_BOOST));
+    // a mouse wheel step with ctrl held is a full step, which keeps the plain rate
+    expect(wheelZoom(1, -100, 'normal', true)).toBeCloseTo(Math.exp(100 * 0.00375));
     expect(wheelZoom(1, -10, 'normal', true)).toBeGreaterThan(wheelZoom(1, -10, 'normal'));
   });
 
