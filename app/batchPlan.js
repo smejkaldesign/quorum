@@ -133,10 +133,44 @@ export function groupOf(item) {
   if (ops.some((o) => o.op === 'move') && ops.some((o) => o.op === 'tag')) return 'move-tag';
   return GROUPS[ops[0]?.op] ? ops[0].op : 'relink';
 }
+// one line under each group in a bulk plan: what the change does to the notes
+const ABOUT = {
+  trash: 'Moves each note to the Trash.',
+  restore: 'Puts each note back as it was before the earlier fix.',
+  retro: 'Applies newer rules to notes an earlier fix changed.',
+  unalias: 'Takes the aliases an earlier fix added out of the frontmatter.',
+  relink: 'Points each broken link at the note it most likely means.',
+  alias: 'Adds the linked name as an alias on the matching note.',
+  unlink: 'Removes links that point at no note.',
+  create: 'Writes a note for each link that points at nothing.',
+  tag: 'Adds confidential to the frontmatter of each note.',
+  'move-tag': 'Moves each note to another folder and marks it confidential.',
+  move: 'Moves each note to another folder and updates the links to it.',
+  link: 'Links two notes that cover the same thing.',
+  merge: 'Combines each pair into one note.',
+  rewrite: 'Rewrites one note of each pair so the two agree.',
+  setkey: 'Adds or corrects frontmatter fields.',
+  addlink: 'Adds each note to the index note of its folder.',
+  annotate: 'Marks each line that a newer note contradicts.',
+  trashdirs: 'Moves leftover temp folders to the Trash.',
+  compact: 'Removes blocks of text that appear twice in a note.',
+  commit: 'Commits the notes git has not saved yet.',
+  entity: 'Writes a short note for each person or project your notes name.',
+  'merge-entity': 'Combines two notes about one person or project.',
+  'merge-copies': 'Keeps one copy of each duplicate note and moves the rest to the Trash.',
+  mention: 'Links each attendee to their person note.',
+  'mark-instructions': 'Marks out of date lines in instruction files such as CLAUDE.md.',
+  split: 'Moves long sections into notes of their own.',
+  summary: 'Writes a summary note for each topic.',
+  movefacts: 'Moves learned facts into Quorum’s facts file.',
+  confirm: 'Adds connections the model read from your notes to the memory graph.',
+  keep: 'Changes nothing and takes these items out of Needs review.',
+};
+export const groupAbout = (group) => ABOUT[group] ?? ABOUT.relink;
 // Fixes a person should read before they run: a written missing note, a weak relink or alias, a move, a tag guessed
 // from other notes, a link between notes that repeat each other, a fix the agent drafted below high confidence, and an
-// item the agent fixes when the plan runs. A bulk plan leaves them unticked under Check these first, with this reason
-// per group
+// item the agent fixes when the plan runs. A bulk plan marks them Needs review, with this reason
+// as the group's line
 const CHECK = {
   create: 'Quorum writes each note from the links to it alone, and those notes are often wrong.',
   relink: 'The note each one points at is a weak match by name.',
@@ -145,12 +179,12 @@ const CHECK = {
   'move-tag': 'Quorum picked the folder and the tag from the notes each one links to.',
   tag: 'Quorum guessed each tag from the other notes in its folder or the notes it links to.',
   link: 'Quorum found these pairs from their shared text alone.',
-  annotate: 'Quorum paired these lines from the claims two notes make. Read both quotes first.',
-  draft: 'The agent drafted these fixes. Read its quotes and its confidence first.',
+  annotate: 'Quorum paired these lines from the claims two notes make.',
+  draft: 'The agent drafted these fixes; read its quotes and its confidence first.',
   trashdirs: 'Quorum picked these folders by their names and because no note links into them.',
-  compact: 'Quorum removes text from each note. A backup copy goes to Quorum’s data folder first.',
+  compact: 'Quorum removes text from each note and keeps a backup copy first.',
   commit: 'Quorum commits on the branch you have checked out.',
-  entity: 'Quorum found each name in your notes and writes a short note for it. Check the name and the folder.',
+  entity: 'Quorum found each name in your notes; check the name and the folder.',
   'merge-entity': 'Quorum matched these notes by name alone.',
   'merge-copies': 'Quorum moves the other copies to the Trash.',
   split: 'Quorum moves sections out of each note into notes of their own.',
@@ -159,17 +193,17 @@ const CHECK = {
 };
 // items the agent fixes when the plan runs (main.js agentNeed): one model call each, one at a time
 const AGENT = {
-  create: 'When the plan runs, the agent writes each note from the notes that link to it. Quorum writes nothing when a quote does not check.',
-  point: 'When the plan runs, the agent checks each match against the notes with a close name. It removes the dead link when no note fits.',
+  create: 'The agent writes each note from the notes that link to it, and skips one whose quotes do not check.',
+  point: 'The agent checks each match and removes the dead link when no note fits.',
 };
-// the reason an item starts unticked in a bulk plan, or null when it starts ticked
+// the reason a bulk plan marks an item Needs review, or null. The sheet ticks these too; Apply memory fixes on its own leaves them out
 export function checkFirst(item) {
   if (!item?.ops?.length) return null;
   if (item.agent) return AGENT[item.agent.kind] ?? CHECK.draft;
   // the quality gate (qualityGate.js) sends an item it does not trust enough here
   if (item.gate?.bucket === 'check') return item.gate.why;
   if (item.kind === 'pastfix' && !item.draft) return null;
-  // a drafted fix starts ticked only at high confidence with every quote checked against its note
+  // a drafted fix skips Needs review only at high confidence with every quote checked against its note
   if (item.draft) return item.draft.confidence === 'high' && item.draft.verified && item.draft.quotes?.length && item.draft.quotes.every((x) => x.ok) ? null : CHECK.draft;
   const g = groupOf(item);
   if (item.kind === 'link') return item.reviewOnly || g === 'create' ? CHECK[g] ?? CHECK.relink : null;

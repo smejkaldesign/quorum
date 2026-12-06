@@ -5,12 +5,12 @@
 //   fixability   an item whose only Approve is Keep as is and that tells the person nothing they can act on is not shown
 //   precision    each kind of fix has a prior precision measured on Quorum's own eval (PRIORS) and a posterior from this
 //                vault's decision log: approved against archived and undone. An item whose expected precision is under
-//                SHOW_AT still shows in Needs review, and a bulk plan lists it under Check these first, unticked
+//                SHOW_AT still shows in Needs review, and a bulk plan marks it Needs review
 //   live guard   a kind whose approve rate over its last WINDOW decisions by a person falls under SHOW_AT, with
-//                MIN_DECISIONS or more decisions in that window, is demoted: its items list under Check these first, and
+//                MIN_DECISIONS or more decisions in that window, is demoted: its items are marked Needs review in a bulk plan, and
 //                Apply memory fixes on its own skips it. The demotion lifts once the window is back at SHOW_AT or above
 // Only an item whose Approve could keep it as it is and that tells the person nothing stays out of Needs review
-// (bucket quiet). Every other item shows: bucket show starts ticked in a bulk plan, bucket check starts unticked. An
+// (bucket quiet). Every other item shows: bucket check is marked Needs review in a bulk plan. An
 // item that needs the agent (a missing note to write, a weak relink or alias) gets its fix from the agent when a person
 // approves it (main.js agentResolve)
 // Plain Node with no Electron, so main, the tests and the read-only scripts (scripts/gate-eval.mjs,
@@ -67,7 +67,7 @@ export const PRIORS = {
   // first until this vault's decisions lift it. An item with no fix shows too; Approve keeps both notes
   'finding:note.contradiction': { p: 0.7, n: 2, source: 'unmeasured' },
   // the Memory setup gaps (memorySetup.js): a written note, a merge, a move, a split and a type set on a folder's notes
-  // start under Check these first; a link to a note that exists and a recorded hash show
+  // are marked Needs review in a bulk plan; a link to a note that exists and a recorded hash show
   'finding:note.missing-entity': { p: 0.7, n: 1, source: 'unmeasured' },
   'finding:note.entity-alias': { p: 0.7, n: 1, source: 'unmeasured' },
   'finding:note.meeting-links': { p: 0.9, n: 1, source: 'unmeasured' },
@@ -75,7 +75,7 @@ export const PRIORS = {
   'finding:note.unplaced': { p: 0.7, n: 1, source: 'unmeasured' },
   'finding:note.summary-stale': { p: 0.9, n: 1, source: 'unmeasured' },
   'finding:note.instructions': { p: 0.7, n: 1, source: 'unmeasured' },
-  // a connection the model pass read under its bar (rules/modelEdges.js): unmeasured, so it starts under Check these first
+  // a connection the model pass read under its bar (rules/modelEdges.js): unmeasured, so a bulk plan marks it Needs review
   'finding:note.model-edge': { p: 0.7, n: 1, source: 'unmeasured' },
 };
 const DEFAULT_PRIOR = { p: SHOW_AT, n: 1, source: 'unmeasured' };
@@ -215,7 +215,7 @@ export function infoValue(item) {
 }
 
 // The gate of one item. ctx: { stable: { stable } | null, tally: the kind's decisions, isStub(rel) }. Answers
-// { bucket, why, kind, expected, reasons }; why is the one line a bulk plan shows under Check these first
+// { bucket, why, kind, expected, reasons }; why is the line a bulk plan shows under a Needs review group
 export function gateItem(item, { stable = null, tally = null, isStub = () => false } = {}) {
   const kind = kindOf(item);
   const exp = expected(kind, tally);

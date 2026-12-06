@@ -351,17 +351,17 @@ export type CatchupAdded = { contradictions: number; drafts: number; other: numb
 // checked and of: the notes checked (saved ones included) of the notes to check. 'crashed': Quorum quit or crashed while it ran
 export type CatchupLast = { end: 'done' | 'cancelled' | 'off' | 'failed' | 'crashed'; done: number; total: number; notes: number; startedAt: number; endedAt: number | null; checked?: number; of?: number; saved?: number; skipped?: number; added?: CatchupAdded | null; dismissed?: boolean };
 export type CatchupStatus = { running: true; done: number; total: number; notes: number; id: string; checked?: number; of?: number; saved?: number; skipped?: number; startedAt?: number } | { running: false; last: CatchupLast | null };
-// an item the quality gate holds back from Needs review (qualityGate.js): under Check these first in a bulk plan, or out of view
+// an item the quality gate holds back from Needs review (qualityGate.js): marked Needs review in a bulk plan, or out of view
 export type GateHold = { bucket: 'check' | 'quiet'; why: string | null; title: string; line: string; kind: string };
 export type IgnoreRule = { id: string; ruleId: string; field: 'folder' | 'key' | 'target'; value: string; title: string; at: number };
-export type PlanGroup = { id: string; label: string; count: number; items: PlanItem[]; check?: boolean; reason?: string | null };
+export type PlanGroup = { id: string; label: string; about: string; count: number; items: PlanItem[]; check?: boolean; reason?: string | null };
 export type PlanNote = { id: string; title: string; reason: string };
 export type PlanView = { total: number; run: number; steps: number; groups: PlanGroup[]; merged: (PlanNote & { items: string[] })[]; skipped: PlanNote[]; held: PlanNote[] };
 export type FeedRow = { id: string; at: number; kind: FeedKind; event: string; who: 'agent' | 'you'; target: { kind: 'note' | 'memory' | 'guardrail' | 'link'; abs: string; rel: string; title: string; gone?: boolean }; files: { rel: string; abs: string; label: string; title?: string }[]; unread: boolean; backfill: boolean; archived?: boolean; review?: { kind: 'note' | 'memory' | 'junk-note' | 'held-fact' | 'link' | 'past-fix' | 'finding' | 'ignore'; count?: number; key?: string; undo?: boolean; fix?: boolean; approve?: 'git' | 'remove' | 'draft' | 'keep' }; done?: boolean; detail?: { keep?: boolean }; draft?: MemoryDraft | null; run?: FixRun; fixRun?: FixRun; summary: FeedSummary; details: [string, string][] };
-export type FeedQuery = { tab?: FeedTab; review?: boolean; kinds?: FeedKind[]; q?: string; sort?: FeedSort; offset?: number; limit?: number };
+export type FeedQuery = { tab?: FeedTab; review?: boolean; health?: boolean; kinds?: FeedKind[]; q?: string; sort?: FeedSort; offset?: number; limit?: number };
 // a feed query that returns each item as its id and unread mark only
 export type FeedMark = { id: string; unread: boolean };
-export type FeedPage = { items: FeedRow[]; total: number; more: boolean; counts: { review: number; unread: number; all: number; archived?: number }; dot: boolean };
+export type FeedPage = { items: FeedRow[]; total: number; more: boolean; counts: { review: number; unread: number; all: number; archived?: number; health?: number }; dot: boolean };
 // the bell's dot and counts and Needs review for Memory health, in one read (main.js feed-counts)
 export type FeedCounts = { dot: boolean; counts: FeedPage['counts']; review: { total: number; files: Record<string, number>; folders: Record<string, number> } };
 export type NotificationPrefs = { noteUpdates?: boolean; memoryChanges?: boolean; reviews?: boolean; guardrails?: boolean };

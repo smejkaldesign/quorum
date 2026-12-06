@@ -183,7 +183,8 @@ export function Row({ row, me, picked, busy, onPick, onOpen, onOpenFile, onMark,
 
 // Notifications: everything Quorum's agents did across the vault (notes they wrote, updated, filed and linked or
 // referenced, memories they created and updated, imports, each guardrail block) and the person's own changes. All and
-// Unread are the tabs; Needs review narrows either to the items waiting for a decision. Type picks event types, each
+// Unread are the tabs; Needs review narrows either to the items waiting for a decision. Memory health items that
+// wait for a decision live in Memory health, which the Memory health button opens. Type picks event types, each
 // a chip to remove; Sort orders the list. Opening a row marks it read
 // me: the person's name and photo, for the rows they made
 export function NotificationsView({ me, onOpenNote, onOpenGuardrails }: { me: { name: string; photo: string | null }; onOpenNote: (abs: string) => void; onOpenGuardrails: () => void }) {
@@ -201,13 +202,14 @@ export function NotificationsView({ me, onOpenNote, onOpenGuardrails }: { me: { 
   // the bulk plan sheet, for Approve on several Memory health items (their row ids)
   const [plan, setPlan] = useState<string[] | null>(null);
   const shown = useRef(PAGE);
+  const openHealth = () => window.dispatchEvent(new CustomEvent('quorum:open-health', { detail: '' }));
   const query = useRef({ tab, review, kinds, sort, q });
   useEffect(() => { query.current = { tab, review, kinds, sort, q }; });
 
   // the rows already on screen are read again together, so a refresh keeps the place in a long list
   const load = useCallback(() => {
     const cur = query.current;
-    window.quorum.activityFeed({ ...cur, offset: 0, limit: shown.current }).then((p) => {
+    window.quorum.activityFeed({ ...cur, health: false, offset: 0, limit: shown.current }).then((p) => {
       if (JSON.stringify(query.current) !== JSON.stringify(cur)) return;
       setPage(p);
       setBulk((s) => keepOnPage(s, p.items.map((r) => r.id)));
@@ -236,7 +238,7 @@ export function NotificationsView({ me, onOpenNote, onOpenGuardrails }: { me: { 
     let rows = sel;
     if (bulk.across) {
       setBusy(true);
-      try { rows = (await window.quorum.activityFeed({ ...query.current, offset: 0, limit: EVERY })).items; }
+      try { rows = (await window.quorum.activityFeed({ ...query.current, health: false, offset: 0, limit: EVERY })).items; }
       catch (e) { setError((e as Error).message); rows = []; }
       setBusy(false);
     }
@@ -332,6 +334,8 @@ export function NotificationsView({ me, onOpenNote, onOpenGuardrails }: { me: { 
         <button className={`nf-toggle${review ? ' on' : ''}`} aria-pressed={review} onClick={() => setReview((r) => !r)}>
           Needs review{counts?.review ? <span className="nf-count review">{counts.review}</span> : null}
         </button>
+        {/* Memory health items wait in Memory health, where a batch shows each item as it runs */}
+        {counts?.health ? <button className="nf-toggle" onClick={openHealth}>Memory health<span className="nf-count review">{counts.health}</span></button> : null}
         <span className="nf-fill" />
         <SearchButton open={searching || !!q} label="Search notifications" onToggle={() => { if (searching || q) { setQ(''); setSearching(false); } else { setSearching(true); window.setTimeout(() => searchRef.current?.focus(), 60); } }} />
         <PickMenu label="Type" count={kinds.length} multi options={KINDS} picked={kinds} onPick={(k) => setKinds(kinds.includes(k) ? kinds.filter((x) => x !== k) : [...kinds, k])} />
@@ -377,7 +381,7 @@ export function NotificationsView({ me, onOpenNote, onOpenGuardrails }: { me: { 
       </div>
       {page && !items.length && <div className="nf-empty"><IconBell width={22} height={22} /><p>{empty}</p></div>}
       {page?.more && <button className="act-pill nf-more-btn" onClick={more}>Show more</button>}
-      {plan && <BulkPlan ids={plan} onClose={() => setPlan(null)} onApplied={() => { clear(); changed(); }} />}
+      {plan && <BulkPlan ids={plan} onClose={() => setPlan(null)} onApplied={() => { clear(); changed(); openHealth(); }} />}
     </div>
   );
 }

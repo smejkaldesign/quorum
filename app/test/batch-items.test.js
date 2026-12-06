@@ -105,20 +105,30 @@ describe('batchItems', () => {
     await expect(t.batch.blame(new Map(), () => new Map([['z.md', new Set(['q'])]]))).rejects.toThrow(/new broken link to “q” in z\.md/);
   });
 
-  it('rolls back whole when two items wrote the blamed note, and labels the culprit failed, not put back', async () => {
+  it('puts back the items that wrote the blamed note together and keeps the other items fixed', async () => {
     put('a.md', 'A');
     const t = setup(['one', 'two', 'three']);
     put('c.md', 'C');
     const writes = { one: [['a.md', 'A1']], two: [['a.md', 'A1 [[gone]]']], three: [['c.md', 'C2']] };
     await t.batch.runSteps([{ item: 'one' }, { item: 'two' }, { item: 'three' }], (item) => op(t.undo, t.keep, writes[item.id])(item));
     const missingNow = () => new Map([['a.md', new Set(get('a.md').includes('[[gone]]') ? ['gone'] : [])]]);
-    await expect(t.batch.blame(new Map([['a.md', new Set()]]), missingNow)).rejects.toThrow('The fix left a new broken link to “gone” in a.md. Another item in this batch changed the same note, so Quorum put back the whole batch');
-    // the culprit is marked failed with its reason before the throw, so pumpFixes' rollback does not count it as fixed
+    await t.batch.blame(new Map([['a.md', new Set()]]), missingNow);
+    expect(get('a.md')).toBe('A');
+    expect(get('c.md')).toBe('C2');
     expect(t.item('one')).toMatchObject({ status: 'error', error: 'The fix left a new broken link to “gone” in a.md' });
-    rollBackItems(t.run.items);
-    expect(t.item('one').rolledBack).toBeUndefined();
-    expect(t.item('two')).toMatchObject({ status: 'error', rolledBack: true });
-    expect(t.item('three')).toMatchObject({ status: 'error', rolledBack: true });
+    expect(t.item('two')).toMatchObject({ status: 'error', error: expect.stringMatching(/^Put back with another item that changed the same note/) });
+    expect(t.item('three').status).toBe('success');
+    expect(t.batch.fixed().map((i) => i.id)).toEqual(['three']);
+    expect(t.kept.map((k) => k.rel)).toEqual(['c.md']);
+    expect(t.putBacks.sort()).toEqual(['one', 'two']);
+  });
+
+  it('labels a whole-batch rollback: an item it had fixed is rolled back, the one that failed keeps its reason', () => {
+    const items = [{ id: 'one', status: 'error', error: 'its own reason' }, { id: 'two', status: 'success' }, { id: 'three', status: 'running' }];
+    rollBackItems(items);
+    expect(items[0].rolledBack).toBeUndefined();
+    expect(items[1]).toMatchObject({ status: 'error', rolledBack: true });
+    expect(items[2]).toMatchObject({ status: 'error', rolledBack: true, cause: true });
   });
 
   it('leaves Undo with only the fixed items: the run undo record after release restores those notes and no others', async () => {

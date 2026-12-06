@@ -16,14 +16,15 @@ export { hasService };
 // Settings › Admin › Billing: the plan with seats and packs, the card on file, usage this month against the
 // allowance, team billing once a team is on, and the pricing table with the self-serve switch to Cloud. Owners and
 // admins act; members read
-export function BillingPage() {
+// pricing: the plan and the price table only, for a page that asks for Cloud (the Knowledge tab on the free plan)
+export function BillingPage({ pricing = false }: { pricing?: boolean } = {}) {
   const a = useAccount();
   if (!a) return null;
   if (!a.signedIn || !a.workspace) return <AccountCard account={a} />;
-  return <BillingBody account={a} />;
+  return <BillingBody account={a} pricing={pricing} />;
 }
 
-function BillingBody({ account }: { account: AccountState }) {
+function BillingBody({ account, pricing }: { account: AccountState; pricing: boolean }) {
   const ws = account.workspace!;
   const canManage = ws.role !== 'member';
   const [b, setB] = useState<Billing | null>(null);
@@ -39,9 +40,9 @@ function BillingBody({ account }: { account: AccountState }) {
   return (
     <div data-ee={EE_MARKER}>
       <PlanCard b={b} service={service} canManage={canManage} busy={busy} error={error} run={run} onCheckout={checkout} />
-      {service && canManage && <CardOnFile subscribed={b.subscribed} busy={busy} onPortal={() => run('portal', () => api.billingPortal())} />}
-      <UsageCard b={b} wsId={ws.id} />
-      {ws.teamEnabled && <TeamCard b={b} name={ws.name} />}
+      {!pricing && service && canManage && <CardOnFile subscribed={b.subscribed} busy={busy} onPortal={() => run('portal', () => api.billingPortal())} />}
+      {!pricing && <UsageCard b={b} wsId={ws.id} />}
+      {!pricing && ws.teamEnabled && <TeamCard b={b} name={ws.name} />}
       <PricingTable current={service ? 'cloud' : 'free'} comped={service && b.plan !== 'paid'} canManage={canManage} busy={busy} onSwitch={checkout} />
     </div>
   );

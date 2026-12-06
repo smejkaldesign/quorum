@@ -50,9 +50,13 @@ export function annotateFix(older, newer, kind, lineOf) {
 const parts = (raw) => { const cr = raw.endsWith('\r') ? '\r' : ''; const body = raw.slice(0, raw.length - cr.length); const trail = body.match(/[ \t]*$/)[0]; return { core: body.slice(0, body.length - trail.length), trail, cr }; };
 export function annotateLine(text, { line, text: expect, add }) {
   const lines = String(text).split('\n');
-  if (!Number.isInteger(line) || line < 1 || line > lines.length || lines[line - 1].replace(/\r$/, '') !== expect) throw new Error('The line changed after Quorum planned this fix, so Quorum did not write');
-  const { core, trail, cr } = parts(lines[line - 1]);
-  lines[line - 1] = `${core}${add}${trail}${cr}`;
+  const same = (i) => lines[i]?.replace(/\r$/, '') === expect;
+  // an earlier fix in the same batch can move the line: then the one line that still reads the same
+  const moved = lines.map((_, i) => i).filter(same);
+  const at = Number.isInteger(line) && same(line - 1) ? line - 1 : moved.length === 1 ? moved[0] : -1;
+  if (at < 0) throw new Error('The line changed after Quorum planned this fix, so Quorum did not write');
+  const { core, trail, cr } = parts(lines[at]);
+  lines[at] = `${core}${add}${trail}${cr}`;
   return lines.join('\n');
 }
 // the line as it read before the fix: the added text taken off again

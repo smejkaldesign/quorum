@@ -35,7 +35,7 @@ export function cancelRuns(runs, id, { queue = [], by = null, ended = () => {}, 
       for (const it of r.items ?? []) it.status = 'error';
       ended(r);
       n++;
-    } else if (r.status === 'running') { r.cancel = true; r.agentAbort?.abort(); n++; }
+    } else if (r.status === 'running') { r.cancel = true; for (const c of r.agentAborts ?? []) c.abort(); n++; }
   }
   return n;
 }

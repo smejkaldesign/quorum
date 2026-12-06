@@ -332,6 +332,9 @@ export function createDrafter({ file, model, items, evidence, enabled = () => fa
     return { ...d.draft, quotes, at: d.at, ...(d.confirm ? { confirmed: d.confirm.agree } : {}) };
   }
   let running = null;
+  // Approve calls the agent runs at once for a batch; a background pass waits until none runs
+  const live = new Set();
+  const ON_DEMAND = 3;
   // the next item that has no draft for its evidence now, else the next draft that has no second draft: { item, notes,
   // h, confirm }, or null when nothing waits
   function next(list) {
@@ -376,7 +379,7 @@ export function createDrafter({ file, model, items, evidence, enabled = () => fa
   // uncapped: a catch-up pass, whose calls do not count against the daily cap. Answers what it did, for the log and the
   // tests
   async function tick({ uncapped = false } = {}) {
-    if (running) return { skipped: 'running' };
+    if (running || live.size) return { skipped: 'running' };
     const why = waiting({ uncapped });
     if (why) return { skipped: why };
     const s = load();
@@ -441,12 +444,12 @@ export function createDrafter({ file, model, items, evidence, enabled = () => fa
     if (n) save();
   }
   // Approve on an item the agent fixes: one draft now, whether background drafting is on or not, under the daily cap and
-  // after any model call already running. notes: evidence(item), null when the read guard or a confidential mark keeps a
+  // after any background call, with up to three of these at once. notes: evidence(item), null when the read guard or a confidential mark keeps a
   // needed note from the agent. Answers { draft } or { why, keep }; keep is true when the reason holds until the notes
   // change (a failed quote, a low confidence, a blocked note), so the item offers its fallback (fallbackFor). A low
   // confidence draft is not a fix: Quorum writes nothing from it
   async function onDemand(item, notes, { signal = null } = {}) {
-    while (running) { try { await running; } catch {} }
+    while (running || live.size >= ON_DEMAND) { try { await (running ?? Promise.race(live)); } catch {} }
     const s = load();
     const fail = (why, keep, h = null) => {
       if (keep) { s.fallback[item.id] = { hash: h, at: now(), why }; save(); }
@@ -461,7 +464,7 @@ export function createDrafter({ file, model, items, evidence, enabled = () => fa
     const day = s.day;
     s.count++;
     save();
-    running = (async () => {
+    const call = (async () => {
       try {
         const res = checkDraft(item, notes, await model(p.prompt, p.system, { signal }));
         if (!res.draft) return fail(`${res.why}, so Quorum wrote nothing.`, true, h);
@@ -476,9 +479,11 @@ export function createDrafter({ file, model, items, evidence, enabled = () => fa
         // a call a person cancelled gives its place under the daily cap back
         if (e?.cancelled || signal?.aborted) { if (s.day === day && s.count > 0) { s.count--; save(); } return { why: 'You cancelled it.', keep: false, cancelled: true }; }
         return { why: `The agent could not run: ${String(e?.message ?? e).slice(0, 200)}`, keep: false };
-      } finally { running = null; }
+      }
     })();
-    return running;
+    live.add(call);
+    call.finally(() => live.delete(call));
+    return call;
   }
   // why the agent could not fix an item, while its notes read the same as when it tried; null otherwise
   function fallbackFor(item, notes) {
