@@ -7,10 +7,11 @@ import type { TreeSort, Brain, TreeItem, NoteViews, MemoryDots, MemoryReview, Me
 import { LiveBanner, ReviewBanner, UpdateNotice, VersionBar, VersionList, when, type ReviewMode } from './MemoryUpdates';
 import { ConfirmModal } from './ConfirmModal';
 import { ConfidentialMark } from './BulkPlan';
-import { useMenu } from './controls';
+import { Segmented, useMenu } from './controls';
 import { noteDiff } from './noteDiff';
 import { fileIssues, issueOf, type Issue } from '../memoryHealth.js';
 import { Graph, type GraphData, type GraphView } from './Graph';
+import type { ZoomSpeed } from './graphZoom';
 import { NotePanel, Palette, type PaletteItem, type PaletteMode } from './NoteTools';
 import { reportMemoryNote } from './navHistory';
 import { toast } from './Toasts';
@@ -677,7 +678,13 @@ export function KnowledgeView({ brain, command, extraCommands }: { brain: Brain 
             </>
           ) : (
             <>
-              {focusName ? (
+              {health ? (
+                <nav className="kb-title" aria-label="Breadcrumb"><IconGraph width={16} height={16} />
+                  <button className="kb-crumb" onClick={() => setHealth(null)}>Graph</button>
+                  <span className="kb-sep" aria-hidden="true">›</span>
+                  <span className="kb-here" aria-current="page">Memory health</span>
+                </nav>
+              ) : focusName ? (
                 <span className="kb-title"><IconGraph width={16} height={16} />
                   <button className="kb-crumb" onClick={() => setFocus(null)}>Graph</button>
                   <span className="kb-sep">/</span>
@@ -809,6 +816,8 @@ const SLIDERS: Record<string, { key: keyof GraphView; label: string; min: number
   ],
 };
 
+const ZOOM_SPEEDS: { id: ZoomSpeed; label: string }[] = [{ id: 'slow', label: 'Slow' }, { id: 'normal', label: 'Normal' }, { id: 'fast', label: 'Fast' }];
+
 // Obsidian's graph settings, same four sections; changes apply live
 function GraphPanel({ view, groups, onChange, onReset, onClose }: {
   view: GraphView; groups: GraphData['groups']; onChange: (p: Partial<GraphView>) => void; onReset: () => void; onClose: () => void;
@@ -864,7 +873,15 @@ function GraphPanel({ view, groups, onChange, onReset, onClose }: {
           {groups.map((g) => <li key={g.query}><span className="gp-swatch" style={{ background: g.color }} /><code>{g.query}</code></li>)}
         </ul>
       ) : <p className="gp-note">No color groups yet.</p>)}
-      {section('Display', sliders('Display'))}
+      {section('Display', (
+        <>
+          <div className="gp-slider gp-zoom">
+            <span>Zoom speed</span>
+            <Segmented kind="radio" label="Zoom speed" options={ZOOM_SPEEDS} value={view.zoomSpeed ?? 'normal'} onChange={(zoomSpeed) => onChange({ zoomSpeed })} />
+          </div>
+          {sliders('Display')}
+        </>
+      ))}
       {section('Forces', sliders('Forces'))}
     </div>
   );

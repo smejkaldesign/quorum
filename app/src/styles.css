@@ -2972,3 +2972,6 @@ button.meta-pill:hover:not(:disabled), a.meta-pill:hover, .nf-toggle:hover, .nf-
 .mh-healthy h3 { margin: 0 0 4px; font-size: 15px; font-weight: 600; color: var(--text); }
 .mh-healthy p { margin: 0 0 4px; font-size: 13px; line-height: 1.5; color: var(--muted); }
 .fix-summary-why { margin: 0 0 12px; padding-left: 18px; display: grid; gap: 4px; font-size: 13px; color: var(--text-soft); }
+
+/* Graph settings: zoom speed control */
+.gp-zoom .seg { align-self: flex-start; }

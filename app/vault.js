@@ -69,6 +69,8 @@ export function graphConfig(vault) {
       textFadeMultiplier: cfg.textFadeMultiplier ?? 0,
       showOrphans: cfg.showOrphans ?? true,
       showUnresolved: !(cfg.hideUnresolved ?? false),
+      // Quorum's own setting, not in Obsidian's graph.json
+      zoomSpeed: 'normal',
     },
   };
 }

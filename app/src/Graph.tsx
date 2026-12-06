@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { ForceSim, type GraphSettings, type SimNode } from './forceSim';
+import { wheelZoom, type ZoomSpeed } from './graphZoom';
 
-export type GraphView = GraphSettings & { lineSizeMultiplier: number; textFadeMultiplier: number; showOrphans: boolean; showUnresolved: boolean };
+export type GraphView = GraphSettings & { lineSizeMultiplier: number; textFadeMultiplier: number; showOrphans: boolean; showUnresolved: boolean; zoomSpeed: ZoomSpeed };
 export type GraphData = {
   nodes: { id: string; name: string; deg: number; color: string | null; t: number; ghost?: boolean; cluster?: string | null; clusterKey?: string | null; clusterPath?: string | null }[];
   links: [number, number][];
@@ -413,7 +414,7 @@ export function Graph({ data, view, query, focus, timelapse, onOpen, onTimelapse
       glide = null;
       const { sx, sy } = pos(e);
       const before = toWorld(sx, sy);
-      cam.k = Math.max(0.03, Math.min(6, cam.k * Math.exp(-e.deltaY * 0.0015)));
+      cam.k = wheelZoom(cam.k, e.deltaY, viewRef.current.zoomSpeed, e.ctrlKey);
       cam.x = sx - w / 2 - before.x * cam.k;
       cam.y = sy - h / 2 - before.y * cam.k;
       dirty = true;
