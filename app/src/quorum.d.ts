@@ -358,10 +358,10 @@ export type PlanGroup = { id: string; label: string; about: string; count: numbe
 export type PlanNote = { id: string; title: string; reason: string };
 export type PlanView = { total: number; run: number; steps: number; groups: PlanGroup[]; merged: (PlanNote & { items: string[] })[]; skipped: PlanNote[]; held: PlanNote[] };
 export type FeedRow = { id: string; at: number; kind: FeedKind; event: string; who: 'agent' | 'you'; target: { kind: 'note' | 'memory' | 'guardrail' | 'link'; abs: string; rel: string; title: string; gone?: boolean }; files: { rel: string; abs: string; label: string; title?: string }[]; unread: boolean; backfill: boolean; archived?: boolean; review?: { kind: 'note' | 'memory' | 'junk-note' | 'held-fact' | 'link' | 'past-fix' | 'finding' | 'ignore'; count?: number; key?: string; undo?: boolean; fix?: boolean; approve?: 'git' | 'remove' | 'draft' | 'keep' }; done?: boolean; detail?: { keep?: boolean }; draft?: MemoryDraft | null; run?: FixRun; fixRun?: FixRun; summary: FeedSummary; details: [string, string][] };
-export type FeedQuery = { tab?: FeedTab; review?: boolean; kinds?: FeedKind[]; q?: string; sort?: FeedSort; offset?: number; limit?: number };
+export type FeedQuery = { tab?: FeedTab; review?: boolean; health?: boolean; kinds?: FeedKind[]; q?: string; sort?: FeedSort; offset?: number; limit?: number };
 // a feed query that returns each item as its id and unread mark only
 export type FeedMark = { id: string; unread: boolean };
-export type FeedPage = { items: FeedRow[]; total: number; more: boolean; counts: { review: number; unread: number; all: number; archived?: number }; dot: boolean };
+export type FeedPage = { items: FeedRow[]; total: number; more: boolean; counts: { review: number; unread: number; all: number; archived?: number; health?: number }; dot: boolean };
 // the bell's dot and counts and Needs review for Memory health, in one read (main.js feed-counts)
 export type FeedCounts = { dot: boolean; counts: FeedPage['counts']; review: { total: number; files: Record<string, number>; folders: Record<string, number> } };
 export type NotificationPrefs = { noteUpdates?: boolean; memoryChanges?: boolean; reviews?: boolean; guardrails?: boolean };

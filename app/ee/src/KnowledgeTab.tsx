@@ -57,7 +57,7 @@ export function KnowledgeTab() {
         <div className="tk-body"><div className="tk-gate">
           <h2 className="tk-title">Knowledge is part of Quorum Cloud</h2>
           <p className="muted">Team knowledge reaches every member of {a.workspace.name} once the workspace has a subscription.</p>
-          <BillingPage />
+          <BillingPage pricing />
         </div></div>
       </div>
     );

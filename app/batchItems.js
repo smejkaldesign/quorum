@@ -1,7 +1,7 @@
 // The per-item part of a batch run (runBatch in main.js): each step runs for its item, an item that fails puts back
 // its own notes (itemUndo in batchItemUndo.js) while the other items go on, and the final link check puts back each
-// item that wrote a note with a new broken link. A failure that cannot be kept to one item throws, and the run then
-// puts every note back. mark(id, status, why) shows an item's state; release(rels) drops a put-back item's notes from
+// item that wrote a note with a new broken link. An item that shares a note with others goes back with them, and the
+// rest of the batch keeps its fixes. Only a note that could not be read first makes the run put every note back. mark(id, status, why) shows an item's state; release(rels) drops a put-back item's notes from
 // the run's undo record; journal(entry) appends to the run's journal; trash(abs) sends a note to the Trash; sync()
 // reads the vault again; onPutBack(item) runs after an item's notes are back.
 import { fixCheck } from './fixJournal.js';
@@ -14,7 +14,23 @@ export function batchItems({ items, undo, mark, release, journal, trash, sync = 
   const putBack = async (item, why) => {
     const rels = undo.rels(item.id);
     const stop = undo.blocked(item.id);
-    if (stop) { mark(item.id, 'error', why); throw new Error(`${why}. ${stop}, so Quorum put back the whole batch`); }
+    if (stop) {
+      // another item changed one of its notes: the items that share notes go back together, and the rest stay fixed
+      const group = undo.cluster(item.id);
+      const unread = undo.unreadable(group);
+      if (unread) { mark(item.id, 'error', why); throw new Error(`${why}. ${unread}, so Quorum put back the whole batch`); }
+      const all = group.flatMap((id) => undo.rels(id));
+      const { restored } = await undo.restoreAll(group, trash);
+      release(all);
+      for (const id of group) {
+        failed.add(id);
+        mark(id, 'error', id === item.id ? why : `Put back with another item that changed the same note and failed: ${why}`);
+      }
+      journal({ step: 'items-rolled-back', item: item.id, items: group, rels: all, restored, why });
+      for (const id of group) { const it = items.find((i) => i.id === id); if (it) onPutBack(it); }
+      sync();
+      return;
+    }
     const { restored, skipped } = await undo.restore(item.id, trash);
     release(rels);
     failed.add(item.id);
@@ -59,7 +75,7 @@ export function batchItems({ items, undo, mark, release, journal, trash, sync = 
         const worse = [...after].filter(([rel, now]) => [...now].some((t) => !(before.get(rel) ?? new Set()).has(t))).map(([rel]) => rel);
         const blamed = items.filter((i) => !failed.has(i.id) && undo.rels(i.id).some((r) => worse.includes(r)));
         if (!blamed.length) throw new Error(reason);
-        for (const item of blamed) await putBack(item, reason);
+        for (const item of blamed) if (!failed.has(item.id)) await putBack(item, reason);
       }
     },
   };

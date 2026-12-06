@@ -69,9 +69,18 @@ describe('feedRows', () => {
 });
 
 describe('feedPage', () => {
+  it('keeps Memory health items waiting for a decision out of the list with health false, and counts them', () => {
+    const h = { id: 'r:link:x', at: 1, kind: 'memory-health', event: 'review', who: 'agent', target: { kind: 'note', abs: '/v/x.md', rel: 'x.md', title: 'x' }, files: [], unread: true, backfill: false, review: { kind: 'link', key: 'x' } };
+    const on = feedPage([...rows, h]);
+    const off = feedPage([...rows, h], { health: false });
+    expect(on.items.some((r) => r.id === h.id)).toBe(true);
+    expect(off.items.some((r) => r.id === h.id)).toBe(false);
+    expect(off.counts.health).toBe(1);
+    expect(off.counts.all).toBe(on.counts.all - 1);
+  });
   it('counts All, Unread and Needs review, and shows the dot', () => {
     const p = feedPage(rows);
-    expect(p.counts).toEqual({ all: rows.length, unread: 6, review: 2, archived: 0, held: 0 });
+    expect(p.counts).toEqual({ all: rows.length, unread: 6, review: 2, health: 0, archived: 0, held: 0 });
     expect(p.dot).toBe(true);
   });
 

@@ -218,7 +218,7 @@ const SORTS = {
 // idsOnly returns each item as its id and unread mark, for a caller that only needs the marks (Memory health)
 // done holds the archived ids an Approve finished (a past fix or finding kept as it is, or a finding fixed): they list
 // under Archived as Accepted
-export function feedPage(rows, { tab = 'all', review = false, kinds = [], q = '', sort = 'unread', offset = 0, limit = 50, prefs = {}, locale, archived = [], done: doneIds = [], kept: keptIds = [], idsOnly = false } = {}) {
+export function feedPage(rows, { tab = 'all', review = false, health = true, kinds = [], q = '', sort = 'unread', offset = 0, limit = 50, prefs = {}, locale, archived = [], done: doneIds = [], kept: keptIds = [], idsOnly = false } = {}) {
   // decided items archive on their own: an issue set aside unfixed (Dismissed), and a fix a few seconds after it ends
   // (Accepted or Failed), unless the person brought it back with Unarchive
   const back = new Set(keptIds);
@@ -232,9 +232,13 @@ export function feedPage(rows, { tab = 'all', review = false, kinds = [], q = ''
   // ends. A live run whose issue is not listed keeps its own row
   const live = new Map(rows.filter((r) => r.run && (r.run.status === 'queued' || r.run.status === 'running')).map((r) => [r.run.key, r.run]));
   const issueKeys = new Set(rows.filter((r) => r.review?.kind === 'link' && !gone.has(r.id)).map((r) => r.review.key));
-  const kept = rows
+  const listed = rows
     .filter((r) => !gone.has(r.id) && !r.held && !(r.run && live.get(r.run.key) === r.run && issueKeys.has(r.run.key)))
     .map((r) => (r.run ? { ...r, run: { ...r.run, showBanner: banner(r) } } : r.review?.kind === 'link' && live.has(r.review.key) ? { ...r, fixRun: { ...live.get(r.review.key), showBanner: true } } : r));
+  // health false: the Memory health items waiting for a decision stay in Memory health, out of the list; their count
+  // is counts.health
+  const healthWaiting = listed.filter((r) => r.kind === 'memory-health' && r.review && !r.fixRun).length;
+  const kept = health ? listed : listed.filter((r) => !(r.kind === 'memory-health' && r.review));
   const doneSet = new Set(doneIds);
   const shelf = rows.filter((r) => gone.has(r.id)).map((r) => ({ ...r, archived: true, ...(doneSet.has(r.id) ? { done: true } : {}) }));
   const shown = (r) => prefOn(prefs, prefOf(r));
@@ -256,7 +260,7 @@ export function feedPage(rows, { tab = 'all', review = false, kinds = [], q = ''
     items: list.slice(start, end).map((r) => (idsOnly ? { id: r.id, unread: r.unread } : { ...r, details: detailsOf(r, { locale }) })),
     total: list.length,
     more: end < list.length,
-    counts: { all: all.length, unread: unread.length, review: waiting.length, archived: shelf.length, held: rows.filter((r) => r.held && !gone.has(r.id)).length },
+    counts: { all: all.length, unread: unread.length, review: waiting.length, health: healthWaiting, archived: shelf.length, held: rows.filter((r) => r.held && !gone.has(r.id)).length },
     dot: unread.length > 0 || waiting.some(shown),
   };
 }

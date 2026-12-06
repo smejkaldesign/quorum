@@ -51,10 +51,23 @@ describe('itemUndo', () => {
     put('a.md', 'A');
     const u = itemUndo(vault);
     u.track('one', () => {})('a.md');
+    put('a.md', 'A1');
     u.track('two', () => {})('a.md');
+    put('a.md', 'A2');
     expect(u.blocked('two')).toMatch(/Another item in this batch changed the same note/);
     expect(u.blocked('one')).toMatch(/Another item/);
     expect(u.rels('two')).toEqual(['a.md']);
+  });
+  it('fails an item alone when it kept a note another item wrote but stopped before writing it', async () => {
+    put('a.md', 'A');
+    const u = itemUndo(vault);
+    u.track('one', () => {})('a.md');
+    put('a.md', 'A1');
+    u.track('two', () => {})('a.md');
+    expect(u.blocked('two')).toBe(null);
+    await u.restore('two', trash);
+    expect(get('a.md')).toBe('A1');
+    expect(u.blocked('one')).toBe(null);
   });
   it('frees the notes of an item it put back, so a later item that writes them alone can be put back too', async () => {
     put('a.md', 'A');

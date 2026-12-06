@@ -322,6 +322,12 @@ describe('stage 4 resolve and stage 5 fixes', () => {
     expect(annotateLine(mixed, hard)).toBe('# A\nAtlas uses X. (as of 2026-01-01)  \r\nEnd\n');
     expect(unannotateLine(annotateLine(mixed, hard), hard)).toBe(mixed);
   });
+  it('finds an annotate line an earlier fix moved, and refuses when the text is gone or not unique', () => {
+    const fix = { line: 2, text: 'Atlas uses X.', add: ' (as of 2026-01-01)' };
+    expect(annotateLine('---\nk: v\n---\n# A\nAtlas uses X.\n', fix)).toBe('---\nk: v\n---\n# A\nAtlas uses X. (as of 2026-01-01)\n');
+    expect(() => annotateLine('# A\nAtlas uses Y.\n', fix)).toThrow(/line changed/);
+    expect(() => annotateLine('x\ny\nAtlas uses X.\nAtlas uses X.\n', fix)).toThrow(/line changed/);
+  });
 
   it('checks the judge reply: a label and a matching quote from each note', () => {
     const p = { a: claim({}), b: claim({ rel: 'b.md' }) };

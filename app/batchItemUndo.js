@@ -4,7 +4,7 @@
 // and trashes the notes the item created, so a failed item leaves its notes as it found them while the batch's other
 // items keep their fixes. A note that no longer reads as the item left it (a person edited it) is left alone.
 // blocked(item) answers why the item cannot be put back on its own, or null: another item also wrote one of its notes
-// (putting back only one would undo the other's work), or a note could not be read before the item changed it. The
+// and this item changed it too (putting back only one would undo the other's work), or a note could not be read before the item changed it. The
 // batch then rolls back whole. abs(rel) is the note's path in the vault whether or not it exists now, null outside it
 // (vaultTarget), so a note the item trashed or moved away can be written back at its path.
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
@@ -43,8 +43,43 @@ export function itemUndo(vault, abs = (rel) => vaultTarget(vault, rel)) {
       const m = snaps.get(item) ?? new Map();
       const unread = [...m].find(([, t]) => t === UNREAD);
       if (unread) return `Quorum could not read “${unread[0]}” before this item changed it`;
-      if (![...m.keys()].every((r) => owners.get(r)?.size === 1)) return 'Another item in this batch changed the same note';
+      // a note the item kept but never wrote (its step stopped first) reads as the item found it, so it needs no put back
+      if (![...m].filter(([r, t]) => read(r) !== t).every(([r]) => owners.get(r)?.size === 1)) return 'Another item in this batch changed the same note';
       return null;
+    },
+    // the items that share notes with this one, through any chain of shared notes, itself first: putting all of them
+    // back together leaves every other item's work in place
+    cluster: (item) => {
+      const seen = new Set([item]);
+      for (const q = [item]; q.length;) for (const rel of rels(q.pop())) for (const o of owners.get(rel) ?? []) if (!seen.has(o)) { seen.add(o); q.push(o); }
+      return [...seen];
+    },
+    // the reason a note of this cluster cannot be put back, or null
+    unreadable: (list) => {
+      for (const i of list) { const u = [...(snaps.get(i) ?? new Map())].find(([, t]) => t === UNREAD); if (u) return `Quorum could not read “${u[0]}” before this item changed it`; }
+      return null;
+    },
+    // puts back every note of a cluster as it read before the first item in it touched the note. A note created inside
+    // the cluster goes to the Trash first
+    restoreAll: async (list, trash) => {
+      const first = new Map();
+      for (const i of list) for (const [rel, text] of snaps.get(i) ?? new Map()) {
+        const order = [...(owners.get(rel) ?? [])];
+        const at = order.indexOf(i);
+        if (!first.has(rel) || at < first.get(rel).at) first.set(rel, { at, text });
+      }
+      const restored = [];
+      for (const [rel, { text }] of [...first].sort(([, a], [, b]) => (a.text == null ? 0 : 1) - (b.text == null ? 0 : 1))) {
+        const f = abs(rel);
+        const now = read(rel);
+        if (now === text) continue;
+        if (text == null) { if (existsSync(f)) { await trash(f); restored.push(rel); } continue; }
+        mkdirSync(path.dirname(f), { recursive: true });
+        writeAtomic(f, text);
+        restored.push(rel);
+      }
+      for (const i of list) { for (const rel of rels(i)) owners.get(rel)?.delete(i); snaps.delete(i); sealed.delete(i); }
+      return { restored };
     },
     // answers the notes put back and the ones left alone because they changed after the item wrote them. A note the
     // item created goes to the Trash before a note it moved away comes back, in case both use one path
