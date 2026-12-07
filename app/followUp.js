@@ -22,6 +22,8 @@ export function chainSummary(chain, { fresh, left, at = Date.now() }) {
     fixed: items.filter((i) => i.status === 'success').length,
     followed: chain.filter((r) => r.round > 0).flatMap((r) => r.items ?? []).filter((i) => i.status === 'success').length,
     failed: failed.length,
+    // the items that failed on their own (Blocked); one put back with another goes back to review
+    blocked: failed.filter((i) => !i.rolledBack && !i.interrupted).length,
     reasons: [...why].sort((x, y) => y[1] - x[1]).slice(0, 5).map(([text, n]) => ({ text, n })),
     fresh,
     left,

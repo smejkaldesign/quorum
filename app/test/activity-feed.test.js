@@ -83,6 +83,20 @@ describe('feedPage', () => {
     // once the batch ended, its items follow markDone and the issue scan, so a finished batch drops nothing here
     expect(feedPage([...rows, batch('success')], { review: true }).counts.review).toBe(3);
   });
+  it('moves an item whose latest fix failed from Needs review to Blocked, and back when a later fix of it succeeds', () => {
+    const item = (id) => ({ id, at: 1, kind: 'memory-health', event: 'review', who: 'agent', target: { kind: 'note', abs: `/v/${id}.md`, rel: `${id}.md`, title: id }, files: [], unread: true, backfill: false, review: { kind: 'finding', key: id } });
+    const batch = (id, at, status) => ({ id, at, kind: 'memory-health', event: 'fix', who: 'agent', target: { kind: 'note', abs: '/v', rel: '', title: id }, files: [], unread: false, backfill: false, run: { id, key: id, kind: 'batch', status: 'success', queuedAt: at, endedAt: at, items: [{ id: 'f1', status, error: status === 'error' ? 'The agent could not run' : null }] } });
+    const failed = feedPage([item('f1'), item('f2'), batch('b1', 10, 'error')], { review: true });
+    expect(failed.items.map((r) => r.id)).toEqual(['f2']);
+    expect(failed.counts.review).toBe(1);
+    expect(failed.counts.blocked).toBe(1);
+    const shelf = feedPage([item('f1'), item('f2'), batch('b1', 10, 'error')], { blocked: true });
+    expect(shelf.items.map((r) => [r.id, r.blocked])).toEqual([['f1', 'The agent could not run']]);
+    expect(feedPage([item('f1'), batch('b1', 10, 'error'), batch('b2', 20, 'success')]).counts.blocked).toBe(0);
+    // an item put back because another item failed goes back to review
+    const putBack = { ...batch('b3', 10, 'error'), run: { ...batch('b3', 10, 'error').run, items: [{ id: 'f1', status: 'error', error: 'Put back', rolledBack: true }] } };
+    expect(feedPage([item('f1'), putBack], { review: true }).counts).toMatchObject({ review: 1, blocked: 0 });
+  });
   it('keeps Memory health items waiting for a decision out of the list with health false, and counts them', () => {
     const h = { id: 'r:link:x', at: 1, kind: 'memory-health', event: 'review', who: 'agent', target: { kind: 'note', abs: '/v/x.md', rel: 'x.md', title: 'x' }, files: [], unread: true, backfill: false, review: { kind: 'link', key: 'x' } };
     const on = feedPage([...rows, h]);
@@ -94,7 +108,7 @@ describe('feedPage', () => {
   });
   it('counts All, Unread and Needs review, and shows the dot', () => {
     const p = feedPage(rows);
-    expect(p.counts).toEqual({ all: rows.length, unread: 6, review: 2, health: 0, archived: 0, held: 0 });
+    expect(p.counts).toEqual({ all: rows.length, unread: 6, review: 2, blocked: 0, health: 0, archived: 0, held: 0 });
     expect(p.dot).toBe(true);
   });
 

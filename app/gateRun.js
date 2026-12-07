@@ -53,6 +53,8 @@ export function gateTriggers(run, { delayMs = 4000 } = {}) {
   return {
     schedule,
     pending: () => timer != null,
+    // drops a run waiting on its timer; the caller runs the gate itself now
+    cancel: () => { clearTimeout(timer); timer = null; },
     drafts: (r) => { if (r?.drafted || r?.confirmed) schedule(); },
     setting: (was, now) => { if (was !== now) schedule(); },
     fallback: (res) => { if (res && !res.draft && !res.cancelled) schedule(); },

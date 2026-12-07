@@ -450,8 +450,8 @@ export async function dismissRun(run: FixRun) {
 
 // the answer an item got: Accepted (green) when its fix ran, Failed (red) when the fix did not work, Declined (red) when
 // it was dismissed
-export type ItemStatus = 'review' | 'waiting' | 'accepted' | 'failed' | 'dismissed';
-const STATUS_TEXT: Record<ItemStatus, string> = { review: 'Needs review', waiting: 'Waiting', accepted: 'Accepted', failed: 'Failed', dismissed: 'Dismissed' };
+export type ItemStatus = 'review' | 'blocked' | 'waiting' | 'accepted' | 'failed' | 'dismissed';
+const STATUS_TEXT: Record<ItemStatus, string> = { review: 'Review', blocked: 'Blocked', waiting: 'Waiting', accepted: 'Accepted', failed: 'Failed', dismissed: 'Dismissed' };
 export function StatusBadge({ status }: { status: ItemStatus }) {
   return <span className={`nf-status ${status}`}>{STATUS_TEXT[status]}</span>;
 }

@@ -31,10 +31,10 @@ describe('chainSummary', () => {
   it('adds up the chain, counts the follow-ups and groups the reasons', () => {
     const chain = [
       { round: 0, items: [{ status: 'success' }, { status: 'success' }, { status: 'error', error: 'The line changed. More' }] },
-      { round: 1, items: [{ status: 'success' }, { status: 'error', error: 'The line changed. Other' }, { status: 'error', error: 'No note fits' }] },
+      { round: 1, items: [{ status: 'success' }, { status: 'error', error: 'The line changed. Other' }, { status: 'error', error: 'No note fits', rolledBack: true }] },
     ];
     expect(chainSummary(chain, { fresh: 2, left: 5, at: 1 })).toEqual({
-      at: 1, fixed: 3, followed: 1, failed: 3, fresh: 2, left: 5,
+      at: 1, fixed: 3, followed: 1, failed: 3, blocked: 2, fresh: 2, left: 5,
       reasons: [{ text: 'The line changed', n: 2 }, { text: 'No note fits', n: 1 }],
     });
   });

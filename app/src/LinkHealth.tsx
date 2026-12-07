@@ -94,7 +94,10 @@ export function LinkHealth({ focus, isLive, onReview, onClose, onChanged }: {
 }) {
   const [items, setItems] = useState<MissingLink[] | null>(null);
   const [tab, setTab] = useState<Tab>('all');
-  const [review, setReview] = useState(false);
+  const [review, setReviewOnly] = useState(false);
+  // Blocked: the items whose latest fix failed, apart from Needs review. The two filters exclude each other
+  const [blockedOnly, setBlockedOnly] = useState(false);
+  const setReview = (v: boolean | ((r: boolean) => boolean)) => { setReviewOnly((r) => { const n = typeof v === 'function' ? v(r) : v; if (n) setBlockedOnly(false); return n; }); };
   // the Type filter's picks: link categories and review rules (memoryHealth.js typeOptions)
   const [rawCats, setCats] = useState<string[]>([]);
   // newest first: every kind sorts by its own time, and a fixed item keeps its place (memoryHealth.js healthEntries)
@@ -107,6 +110,9 @@ export function LinkHealth({ focus, isLive, onReview, onClose, onChanged }: {
   const [done, setDone] = useState('');
   const [busy, setBusy] = useState(false);
   const [runs, setRuns] = useState<FixRun[]>([]);
+  // the runs as they are now, for event handlers that outlive a render
+  const runsRef = useRef<FixRun[]>([]);
+  useEffect(() => { runsRef.current = runs; }, [runs]);
   // the review rules' findings (rules/index.js), listed with the link issues
   const [findings, setFindings] = useState<MemoryFinding[]>([]);
   const [drafts, setDrafts] = useState<Record<string, MemoryDraft>>({});
@@ -174,7 +180,18 @@ export function LinkHealth({ focus, isLive, onReview, onClose, onChanged }: {
   useEffect(() => { window.quorum.fixRuns().then((rs) => { const last = rs.filter((r) => r.round === 0 && r.summary).sort((x, y) => y.summary!.at - x.summary!.at)[0]; if (last) showSummary(last, setSummary); }).catch(() => {}); }, []);
   // the count reads the same counts as the Memory health button and refreshes on the same changes, so the two agree
   useEffect(() => { const read = () => { feedCounts().then((c) => setReviewN(c.review.total)).catch(() => {}); }; read(); return onFeedChange(read); }, []);
-  useEffect(() => window.quorum.onVaultChanged(() => { load(); }), [load]);
+  // a batch writes many notes in a row; while a fix runs the list reloads from vault changes at most every 3 seconds
+  useEffect(() => {
+    let timer: number | null = null;
+    let lastAt = 0;
+    const off = window.quorum.onVaultChanged(() => {
+      const busyNow = runsRef.current.some((r) => r.status === 'queued' || r.status === 'running');
+      if (!busyNow) { load(); return; }
+      if (timer !== null) return;
+      timer = window.setTimeout(() => { timer = null; lastAt = Date.now(); load(); }, Math.max(0, 3000 - (Date.now() - lastAt)));
+    });
+    return () => { off(); if (timer !== null) clearTimeout(timer); };
+  }, [load]);
   // a run's progress, and the list again once it ends
   // the Approve mark of every item the run holds gives way to the run: a batch reports under its own key, so its items
   // are read from the run, or their spinner would stay after the run ended
@@ -187,7 +204,7 @@ export function LinkHealth({ focus, isLive, onReview, onClose, onChanged }: {
   useEffect(() => { const go = () => { load(); }; window.addEventListener(CHANGED, go); return () => window.removeEventListener(CHANGED, go); }, [load]);
   useEffect(() => { if (focus) document.getElementById(`lh-${focus.toLowerCase()}`)?.scrollIntoView({ block: 'center' }); }, [focus, items]);
   // a new tab, filter, sort or search starts again at the first page with nothing picked
-  useEffect(() => { setBulk(NO_SELECTION); setShownN(PAGE); }, [tab, review, cats, q, sort]);
+  useEffect(() => { setBulk(NO_SELECTION); setShownN(PAGE); }, [tab, review, blockedOnly, cats, q, sort]);
 
   const all = (items ?? []).filter((m) => !m.held);
   const left = leftOf(all);
@@ -205,18 +222,24 @@ export function LinkHealth({ focus, isLive, onReview, onClose, onChanged }: {
   const present = new Set([...all.map((m) => issueId(m.target.toLowerCase())), ...findings.map((f) => findingId(f.key)), ...others.map((r) => r.id)]);
   const ran = cats.length ? [] : runsShown(runs, present).filter((r) => has(r.target));
   type Entry = HealthEntry<FixRun, MemoryFinding, FeedRow>;
+  // an item whose newest fix failed (a stopped one goes back to review) is Blocked until it is fixed or dismissed
+  const failures = lastFailures(runs);
+  // only an item that failed on its own; one put back with another, never started or cut off by a quit is back in review
+  const isBlocked = (e: Entry) => { const f = e.kind === 'run' ? null : failures.get(e.id); return !!f && f.own && !f.cancelled; };
   const unreadOf = (e: Entry) => marks.unread.has(e.id) || (e.kind === 'other' && e.row.unread);
   // All: every kind in one list, newest first by default. Needs review keeps the items waiting for a decision; Archived
   // lists the fixes set aside and the items archived without fixing them
   const lively = healthEntries({ issues: issuesOf('open'), runs: ran.filter((r) => !marks.archived.has(runId(r))), findings: shownFindings(findings, { archived: false, q, picked: cats }), others: othersOpen, sort });
   const entries: Entry[] = gate.checking ? [] : tab === 'archived'
     ? healthEntries({ issues: issuesOf('left'), runs: ran.filter((r) => marks.archived.has(runId(r))), findings: shownFindings(findings, { archived: true, q, picked: cats }), sort })
-    : review ? lively.filter((e) => e.kind !== 'run' && (tab !== 'unread' || unreadOf(e)))
+    : review ? lively.filter((e) => e.kind !== 'run' && !isBlocked(e) && (tab !== 'unread' || unreadOf(e)))
+    : blockedOnly ? lively.filter((e) => isBlocked(e) && (tab !== 'unread' || unreadOf(e)))
       : tab === 'unread' ? lively.filter(unreadOf) : lively;
   const unreadN = lively.filter(unreadOf).length;
+  const blockedN = lively.filter(isBlocked).length;
   // the newest bulk Approve's banner: two or more items. One item approved on its own shows its progress in its row
-  // an item whose newest fix failed or was cancelled shows why on its row until it is dismissed (fixFailures.js)
-  const failures = lastFailures(runs);
+  // an item whose newest fix failed or was cancelled shows why on its row until it is dismissed (fixFailures.js), from
+  // failures above
   const listOf = (b: string) => runs.filter((r) => r.batch === b && !r.undoneAt).flatMap((r) => (r.kind === 'batch' ? batchItems(r) : [r]));
   const lastBatch = [...new Set(runs.filter((r) => r.batch).sort((a, b) => b.queuedAt - a.queuedAt).map((r) => r.batch!))].find((b) => listOf(b).length > 1) ?? null;
   const bulkList = lastBatch ? listOf(lastBatch) : [];
@@ -434,7 +457,7 @@ export function LinkHealth({ focus, isLive, onReview, onClose, onChanged }: {
       const open = f.notes.length ? () => { viewed(e); openNote(f.abs); } : undefined;
       return (
         <HealthRow key={e.id} {...base} cls={working ? (waiting ? ' working waiting' : ' running working') : ''} title={f.title} label={f.rule}
-          onView={open} status={archived ? 'dismissed' : waiting ? 'waiting' : 'review'}
+          onView={open} status={archived ? 'dismissed' : waiting ? 'waiting' : isBlocked(e) ? 'blocked' : 'review'}
           actions={archived
             ? <RowMenu label="Move back to review" onPick={() => archiveFindings([f.key], false)} />
             : <>
@@ -459,7 +482,7 @@ export function LinkHealth({ focus, isLive, onReview, onClose, onChanged }: {
       return (
         <HealthRow key={e.id} {...base} cls={working ? (waiting ? ' working waiting' : ' running working') : ''} title={r.summary.line}
           label={r.review?.kind === 'ignore' ? 'Proposed ignore rule' : r.details.find(([k]) => k === 'What')?.[1] ?? 'Past fix to check'}
-          onView={open} viewOff={!!r.target.gone} status={waiting ? 'waiting' : 'review'}
+          onView={open} viewOff={!!r.target.gone} status={waiting ? 'waiting' : isBlocked(e) ? 'blocked' : 'review'}
           actions={<>
             <DismissButton disabled={busy || working} onDismiss={() => archiveOther(r, true)} />
             {working ? stopButton(fixRun, e.id)
@@ -481,7 +504,7 @@ export function LinkHealth({ focus, isLive, onReview, onClose, onChanged }: {
     return (
       <HealthRow key={e.id} {...base} domId={`lh-${i.key}`} cls={`${focus?.toLowerCase() === i.key ? ' focus' : ''}${working ? (waiting ? ' working waiting' : ' running working') : ''}`}
         title={i.title} whenTip={i.lastAt ? new Date(i.lastAt).toLocaleString() : undefined} label={catLabel[i.category] ?? i.category}
-        onView={() => { viewed(e); onReview(i); }} status={archived ? 'dismissed' : waiting ? 'waiting' : 'review'}
+        onView={() => { viewed(e); onReview(i); }} status={archived ? 'dismissed' : waiting ? 'waiting' : isBlocked(e) ? 'blocked' : 'review'}
         actions={archived
           ? <RowMenu label="Move back to review" onPick={() => moveBack([e])} />
           : <>
@@ -499,7 +522,7 @@ export function LinkHealth({ focus, isLive, onReview, onClose, onChanged }: {
 
   const filtered = !!(q || cats.length);
   // healthy: the count read 0, no check or fix runs, and nothing filters the list. Only then does the page say so
-  const healthy = items !== null && reviewN === 0 && !gate.checking && !gate.stopped && liveRuns.size === 0 && !following && !filtered && tab !== 'archived' && !engineError;
+  const healthy = items !== null && reviewN === 0 && blockedN === 0 && !gate.checking && !gate.stopped && liveRuns.size === 0 && !following && !filtered && tab !== 'archived' && !engineError;
   const empty = items === null ? 'Checking your notes…'
     : gate.stopped ? STOPPED
       : gate.checking ? 'Checking your memory, this takes a minute. Quorum checks every suggestion several times before it shows it.'
@@ -535,11 +558,16 @@ export function LinkHealth({ focus, isLive, onReview, onClose, onChanged }: {
         </div>
       )}
       <div className="nf-bar">
-        <Segmented kind="tabs" label="Show" value={tab} onChange={(id) => { setTab(id); if (id === 'archived') setReview(false); }}
+        <Segmented kind="tabs" label="Show" value={tab} onChange={(id) => { setTab(id); if (id === 'archived') { setReview(false); setBlockedOnly(false); } }}
           options={([['all', 'All'], ['unread', 'Unread'], ['archived', 'Archived']] as [Tab, string][]).map(([id, label]) => ({ id, label: <>{label}{id === 'unread' && unreadN ? <span className="nf-count">{unreadN}</span> : null}</> }))} />
         <button className={`nf-toggle${review ? ' on' : ''}`} aria-pressed={review} onClick={() => { setReview((r) => !r); if (tab === 'archived') setTab('all'); }}>
           Needs review{reviewN ? <span className="nf-count review">{reviewN}</span> : null}
         </button>
+        {(blockedN > 0 || blockedOnly) && (
+          <button className={`nf-toggle${blockedOnly ? ' on' : ''}`} aria-pressed={blockedOnly} onClick={() => { setBlockedOnly((b) => { if (!b) setReviewOnly(false); return !b; }); if (tab === 'archived') setTab('all'); }}>
+            Blocked<span className="nf-count blocked">{blockedN}</span>
+          </button>
+        )}
         <span className="nf-fill" />
         <SearchButton open={searching || !!q} label="Search Memory health" onToggle={() => { if (searching || q) { setQ(''); setSearching(false); } else { setSearching(true); window.setTimeout(() => searchRef.current?.focus(), 60); } }} />
         <PickMenu label="Type" count={cats.length} multi options={typeList} picked={cats} onPick={(c) => setCats(cats.includes(c) ? cats.filter((x) => x !== c) : [...cats, c])} />
@@ -582,7 +610,7 @@ export function LinkHealth({ focus, isLive, onReview, onClose, onChanged }: {
       <CatchupNudge />
       {/* the last Check everything now pass: when it ran, what it checked and what it added to Needs review */}
       <CatchupSummary onDismissed={() => headRef.current?.focus()} />
-      {bulkShown && <BatchBanner runs={bulkList} error={bulkOne?.status === 'error' ? bulkOne.error : null} onCancel={() => window.quorum.fixCancel(lastBatch!)} onDismiss={() => { setHiddenBatch(lastBatch!); try { localStorage.setItem('quorum.hiddenBatch', lastBatch!); } catch { /* the banner just shows again next time */ } }} />}
+      {bulkShown && <BatchBanner runs={bulkList} following={runs.find((r) => r.batch === lastBatch && r.round === 0)?.following ?? null} error={bulkOne?.status === 'error' ? bulkOne.error : null} onCancel={() => window.quorum.fixCancel(lastBatch!)} onDismiss={() => { setHiddenBatch(lastBatch!); try { localStorage.setItem('quorum.hiddenBatch', lastBatch!); } catch { /* the banner just shows again next time */ } }} />}
       <div className="nf-list">{pageEntries.map(row)}</div>
       {entries.length > pageEntries.length && <button className="act-pill nf-more-btn" onClick={() => { setShownN(pageEntries.length + PAGE); setBulk(dropAcross); }}>Show more</button>}
       {!entries.length && !healthy && <div className="nf-empty"><p>{empty}</p></div>}
@@ -591,7 +619,7 @@ export function LinkHealth({ focus, isLive, onReview, onClose, onChanged }: {
           <p>Fixed {summary.fixed} {summary.fixed === 1 ? 'item' : 'items'}{summary.followed ? `, including ${summary.followed} follow-up ${summary.followed === 1 ? 'fix' : 'fixes'} that the first fixes made possible` : ''}.</p>
           {summary.failed > 0 && (
             <>
-              <p>{summary.failed} could not be fixed and {summary.failed === 1 ? 'is' : 'are'} back in Needs review:</p>
+              <p>{summary.failed} could not be fixed{summary.blocked ? `; ${summary.blocked === summary.failed ? (summary.failed === 1 ? 'it is' : 'they are') : summary.blocked} under Blocked` : ''}{summary.blocked < summary.failed ? `${summary.blocked ? ', the rest' : ''} back in Review` : ''}:</p>
               <ul className="fix-summary-why">{summary.reasons.map((r) => <li key={r.text}>{r.n} × {r.text}</li>)}</ul>
             </>
           )}
@@ -703,7 +731,8 @@ const batchItems = (r: FixRun): FixRun[] => (r.items ?? []).map((it) => ({ ...r,
 
 // a bulk Approve's progress, full width under the bulk bar: the item being fixed shimmers here and in its row, the bar
 // fills as items finish, and the fold lists every item with its state. Done, it says how many were fixed
-function BatchBanner({ runs, error, onCancel, onDismiss }: { runs: FixRun[]; error?: string | null; onCancel: () => Promise<number>; onDismiss: () => void }) {
+// following: the step the chain is on after its batches ended (main.js followUp), shown as one more live step
+function BatchBanner({ runs, error, following, onCancel, onDismiss }: { runs: FixRun[]; error?: string | null; following?: string | null; onCancel: () => Promise<number>; onDismiss: () => void }) {
   const [open, setOpen] = useState(false);
   const [stopping, setStopping] = useState(false);
   const items = [...runs].sort((a, b) => a.queuedAt - b.queuedAt).map((r) => ({ k: r.id, title: r.target, run: r }));
@@ -711,21 +740,22 @@ function BatchBanner({ runs, error, onCancel, onDismiss }: { runs: FixRun[]; err
   const bad = items.filter((x) => x.run.status === 'error').length;
   const finished = ok + bad;
   const now = items.find((x) => x.run.status === 'running');
-  const live = finished < items.length;
+  const live = finished < items.length || !!following;
   const cancelled = !ok && batchCancelled(items.map((x) => x.run));
-  const text = live
+  const text = following && finished === items.length ? `${following}…`
+    : live
     ? `Fixing ${finished + 1} of ${items.length}${now ? `: “${now.title}”${now.run.steps.length ? `, ${now.run.steps[now.run.steps.length - 1].label.toLowerCase()}` : ''}` : ''}`
     : cancelled ? `Cancelled. ${items.length} ${items.length === 1 ? 'item is' : 'items are'} back in Needs review` : batchSummary(items.map((x) => ({ title: x.title, status: x.run.status, error: x.run.error, rolledBack: x.run.rolledBack })));
   return (
     <WorkBanner
       state={live ? 'live' : bad && !ok ? 'error' : 'success'} text={text} startedAt={Math.min(...items.map((x) => x.run.queuedAt))} endedAt={Math.max(...items.map((x) => x.run.endedAt ?? 0))}
       // live, the bar fills as items finish; done, it shows the share fixed, so a run that fixed nothing is not full
-      progress={live ? finished / items.length : ok / items.length}
-      note={live ? 'This can take a few minutes. You can leave this page; Quorum keeps fixing in the background and each item updates as it finishes.' : error}
+      progress={following && finished === items.length ? 0.97 : live ? finished / items.length : ok / items.length}
+      note={following && finished === items.length ? 'The fixes are in. Quorum checks your notes again for anything they changed, and fixes what it safely can, before it reports.' : live ? 'This can take a few minutes. You can leave this page; Quorum keeps fixing in the background and each item updates as it finishes.' : error}
       actions={<>
         <button className={`icon-btn conn-fold${open ? ' open' : ''}`} aria-expanded={open} aria-label={open ? 'Hide items' : 'Show items'} onClick={() => setOpen((o) => !o)}><IconChevron width={14} height={14} /></button>
         {/* Cancel stops the batch before its next step; a batch puts back every note it changed, and items not started stay in Needs review */}
-        {live
+        {following && finished === items.length ? <button className="act-pill run-dismiss" onClick={onDismiss}>Dismiss</button> : live
           ? <button className="act-pill run-dismiss" aria-disabled={stopping} onClick={() => { if (stopping) return; setStopping(true); onCancel().then((n) => { if (!n) setStopping(false); }, () => setStopping(false)); }}>{stopping ? 'Stopping' : 'Cancel'}</button>
           : <button className="act-pill run-dismiss" onClick={onDismiss}>Dismiss</button>}
       </>}

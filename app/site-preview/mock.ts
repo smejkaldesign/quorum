@@ -123,7 +123,7 @@ function sampleVault(): { graph: GraphData; tree: TreeItem[] } {
 
   const settings: GraphData['settings'] = {
     centerStrength: 0.5, repelStrength: 10, linkStrength: 1, linkDistance: 250, nodeSizeMultiplier: 1,
-    lineSizeMultiplier: 1, textFadeMultiplier: 0, showOrphans: true, showUnresolved: true,
+    lineSizeMultiplier: 1, textFadeMultiplier: 0, showOrphans: true, showUnresolved: true, zoomSpeed: 'normal',
   };
   const groups = FOLDERS.filter(([, color]) => color).map(([folder, color]) => ({ query: `path:/^${folder}\\//`, color: color! }));
   return { graph: { nodes, links, settings, groups }, tree };
