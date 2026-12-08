@@ -45,7 +45,7 @@
 // The steps that remain run in phases so each step's preconditions hold: put back, remove, edit, write, move.
 
 const q = (t) => `“${t}”`;
-const PHASE = { restore: 0, unalias: 0, trash: 1, tag: 2, setkey: 2, alias: 3, relink: 4, unlink: 5, link: 5, addlink: 5, annotate: 5, compact: 2, trashdirs: 1, create: 6, mention: 6.5, merge: 1.5, split: 2, move: 7, commit: 8, confirm: 9, keep: 9 };
+const PHASE = { restore: 0, unalias: 0, trash: 1, tag: 2, setkey: 2, alias: 3, relink: 4, unlink: 5, link: 5, addlink: 5, annotate: 5, compact: 2, trashdirs: 1, create: 6, mention: 6.5, merge: 1.5, dropcopy: 1.5, split: 2, move: 7, commit: 8, confirm: 9, keep: 9 };
 const KIND_ORDER = { pastfix: 0, link: 1, finding: 2 };
 const norm = (t) => String(t ?? '').toLowerCase().replace(/\.md$/, '').replace(/\s+/g, ' ').trim();
 
@@ -71,7 +71,7 @@ export function effects(o) {
     case 'move': out.removes.push(o.rel); out.creates.push(o.to); break;
     case 'compact': writes.push({ rel: o.rel, region: 'all' }); break;
     case 'mention': writes.push({ rel: o.rel, region: `mention:${norm(o.name)}` }); out.points = o.to; break;
-    case 'merge': writes.push({ rel: o.rel, region: 'all' }); out.removes.push(o.drop); break;
+    case 'merge': case 'dropcopy': writes.push({ rel: o.rel, region: 'all' }); out.removes.push(o.drop); break;
     case 'split': writes.push({ rel: o.rel, region: 'all' }); out.creates.push(...(o.parts ?? []).map((p) => p.to)); break;
     // each source adds its own lines to the facts file, read when the step runs, so two sources never conflict there
     case 'summary': if (o.replace) writes.push({ rel: o.rel, region: 'all' }); else out.creates.push(o.rel); break;
@@ -88,7 +88,7 @@ function composes(a, b) {
   if (links(a) && links(b)) return norm(a.target) !== norm(b.target);
   if (a.op === 'alias' && b.op === 'alias') return norm(a.alias) !== norm(b.alias);
   if (a.op === 'addlink' && b.op === 'addlink') return a.line !== b.line;
-  if (a.op === 'merge' && b.op === 'merge') return a.rel === b.rel && a.drop !== b.drop;
+  if ((a.op === 'merge' || a.op === 'dropcopy') && a.op === b.op) return a.rel === b.rel && a.drop !== b.drop;
   return false;
 }
 // the same change twice
@@ -118,6 +118,7 @@ const GROUPS = {
   entity: { order: 15.7, label: (n) => `Write ${n} ${n === 1 ? 'note' : 'notes'} for people and projects the notes mention` },
   'merge-entity': { order: 15.75, label: (n) => `Merge ${n} ${n === 1 ? 'pair' : 'pairs'} of notes for one person or project` },
   'merge-copies': { order: 15.8, label: (n) => `Merge ${n} ${n === 1 ? 'set' : 'sets'} of duplicate notes` },
+  'meeting-copies': { order: 15.82, label: (n) => `Remove the extra copies of ${n} ${n === 1 ? 'meeting' : 'meetings'}` },
   mention: { order: 15.85, label: (n) => `Link the attendees of ${n} ${n === 1 ? 'meeting' : 'meetings'}` },
   'mark-instructions': { order: 15.88, label: (n) => `Mark ${n} out of date ${n === 1 ? 'line' : 'lines'} in instruction files` },
   split: { order: 15.9, label: (n) => `Split ${n} long ${n === 1 ? 'note' : 'notes'} into sections` },
@@ -158,6 +159,7 @@ const ABOUT = {
   entity: 'Writes a short note for each person or project your notes name.',
   'merge-entity': 'Combines two notes about one person or project.',
   'merge-copies': 'Keeps one copy of each duplicate note and moves the rest to the Trash.',
+  'meeting-copies': 'Keeps one note for each meeting a notetaker filed twice and moves the extra copy to the Trash.',
   mention: 'Links each attendee to their person note.',
   'mark-instructions': 'Marks out of date lines in instruction files such as CLAUDE.md.',
   split: 'Moves long sections into notes of their own.',
@@ -187,6 +189,7 @@ const CHECK = {
   entity: 'Quorum found each name in your notes; check the name and the folder.',
   'merge-entity': 'Quorum matched these notes by name alone.',
   'merge-copies': 'Quorum moves the other copies to the Trash.',
+  'meeting-copies': 'The extra copy holds text the kept note does not, and Quorum adds that text to the kept note.',
   split: 'Quorum moves sections out of each note into notes of their own.',
   'mark-instructions': 'The memory graph holds a newer fact for each line. Read the line first.',
   movefacts: 'Quorum takes its marked block out of each file, which may be one every agent session loads.',

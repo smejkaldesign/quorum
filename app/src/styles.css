@@ -2176,6 +2176,9 @@ button.meta-pill:hover:not(:disabled), a.meta-pill:hover { background: var(--car
 .reader .reader-edit { min-height: 100px; }
 .reader .my-notes-editor .ProseMirror { min-height: 100px; }
 .no-transcript { margin: 8px 0 0; color: var(--muted); font-size: 15px; }
+.notes-pending { display: flex; flex-direction: column; gap: 4px; padding: 8px 0 16px; }
+.notes-pending p { margin: 0; }
+.notes-pending .muted { color: var(--muted); font-size: 15px; }
 /* a chat row: who asked, then the question; View (or Exit chat once open) on the right of the first line */
 .note-thread { position: relative; }
 .note-thread > .chat-exit { position: absolute; right: 0; top: 32px; transform: translateY(calc(11px - 50%)); margin: 0; color: var(--text); font-size: 13px; }

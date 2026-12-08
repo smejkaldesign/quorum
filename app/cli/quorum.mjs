@@ -16,6 +16,7 @@ import { keeperHome, learnedFileIn, learnedLines } from './learned.mjs';
 import { MEMORY_TOOLS, memoryTool } from './memoryTools.mjs';
 import { untrusted } from './untrusted.mjs';
 import { meetingIndex, sameMeeting } from './sameMeeting.mjs';
+import { notesPending } from './meetingBody.mjs';
 import { devBlocked } from './devGuard.mjs';
 
 // a development copy of the app keeps its data in Quorum Dev (app/edition.js); QUORUM_ENV=development reads that folder
@@ -237,7 +238,17 @@ async function importMeeting({ source, id, title, date, participants = [], url =
   for (const f of existsSync(dir) ? readdirSync(dir) : []) {
     if (!f.endsWith('.md')) continue;
     const head = readFileSync(path.join(dir, f), 'utf8').slice(0, 2000);
-    if (new RegExp(`^(?:source_id|${src.replace(/-/g, '_')}_id):\\s*"?${sid.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"?\\s*$`, 'm').test(head)) return { skipped: true, file: path.relative(root, path.join(dir, f)) };
+    if (!new RegExp(`^(?:source_id|${src.replace(/-/g, '_')}_id):\\s*"?${sid.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"?\\s*$`, 'm').test(head)) continue;
+    // filed before the source had its notes (meetingBody.js): the notes go in now, under the same frontmatter
+    const abs = path.join(dir, f);
+    const had = readFileSync(abs, 'utf8');
+    const close = had.indexOf('\n---', 3);
+    const fresh = String(body ?? '').slice(0, 200000).trim();
+    if (close > 0 && notesPending(had.slice(had.indexOf('\n', close + 1) + 1)) && !notesPending(fresh)) {
+      writeFileSync(abs, `${had.slice(0, had.indexOf('\n', close + 1) + 1)}\n# ${title || 'Untitled meeting'}\n\n${fresh}\n`);
+      return { updated: true, file: path.relative(root, abs) };
+    }
+    return { skipped: true, file: path.relative(root, abs) };
   }
   const when = date && !isNaN(Date.parse(date)) ? new Date(date).toISOString() : new Date().toISOString();
   // a meeting that names an opted-out company is never filed; the running app also checks the calendar invite at that time
@@ -247,7 +258,7 @@ async function importMeeting({ source, id, title, date, participants = [], url =
   const withheld = await ask('meeting_withheld', { title: title ?? '', start: when }, 5000).then((r) => r?.reason ?? null, () => null);
   if (withheld) return { skipped: true, withheld };
   // one calendar event, one note: a meeting another source already filed is skipped too (cli/sameMeeting.mjs)
-  if (date && !isNaN(Date.parse(date))) { const other = sameMeeting(meetingIndex(root), { date: when, title, source: src }); if (other) return { skipped: true, elsewhere: other.source, file: path.relative(root, other.file) }; }
+  if (date && !isNaN(Date.parse(date))) { const other = sameMeeting(meetingIndex(root), { date: when, title, source: src, id: sid }); if (other) return { skipped: true, elsewhere: other.source, file: path.relative(root, other.file) }; }
   const people = (Array.isArray(participants) ? participants : []).map((p) => String(p?.name ?? p).replace(/[\r\n]+/g, ' ').trim()).filter(Boolean).slice(0, 50);
   // the link is written unquoted, so it must be one line: a line break would add keys such as visibility: public
   const link = url && /^https?:\/\/\S+$/.test(String(url)) ? String(url) : null;

@@ -240,7 +240,7 @@ describe('zoom AI notes import', () => {
   it('finds My Notes for a calendar Zoom call with no webhook, and skips a meeting another source filed once its title is known', async () => {
     const start = at(1);
     mkdirSync(path.join(dir, 'granola'), { recursive: true });
-    writeFileSync(path.join(dir, 'granola', 'g.md'), `---\nsource_id: g1\ntitle: "Design crit"\ndate: ${start}\nsource: granola\n---\n# Design crit\n`);
+    writeFileSync(path.join(dir, 'granola', 'g.md'), `---\nsource_id: g1\ntitle: "Design crit"\ndate: ${start}\nsource: granola\n---\n# Design crit\n\n- Ship the new header.\n`);
     const w = world({ routes: {
       '/v2/my_notes/notes': (u) => (u.searchParams.get('meeting_id') === '81111111111' ? [200, noteList(start, 'n3', 'Hiring sync')] : [200, noteList(start, 'n4', 'Design crit')]),
       '/v2/my_notes/notes/n3/content': [200, noteContent('n3', { note_name: 'Hiring sync', manual_note_content: 'Two candidates.' })],
@@ -316,9 +316,9 @@ describe('same meeting across sources', () => {
   let dir;
   beforeEach(() => { dir = mkdtempSync(path.join(tmpdir(), 'quorum-same-')); });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
-  it('matches by start time and title, or by time when one title is Zoom\'s default; never within one source', () => {
+  it('matches by start time and title, or by time when one title is Zoom\'s default; within one source only an exact copy under another id', () => {
     mkdirSync(path.join(dir, 'granola', 'transcripts'), { recursive: true });
-    writeFileSync(path.join(dir, 'granola', 'a.md'), '---\ntitle: "Weekly sync"\ndate: 2026-11-18T17:00:00Z\nsource: granola\n---\n');
+    writeFileSync(path.join(dir, 'granola', 'a.md'), '---\ngranola_id: g1\ntitle: "Weekly sync"\ndate: 2026-11-18T17:00:00Z\nsource: granola\n---\n# Weekly sync\n\n- Roadmap agreed.\n');
     writeFileSync(path.join(dir, 'granola', 'transcripts', 'a.md'), '---\ntype: transcript\ntitle: "Weekly sync (transcript)"\ndate: 2026-11-18T17:00:00Z\nsource: granola\n---\n');
     const index = meetingIndex(dir);
     expect(index).toHaveLength(1);
@@ -326,7 +326,12 @@ describe('same meeting across sources', () => {
     expect(sameMeeting(index, { date: '2026-11-18T17:04:00Z', title: "Alex Rivera's Zoom Meeting", source: 'zoom' })).toBeTruthy();
     expect(sameMeeting(index, { date: '2026-11-18T17:04:00Z', title: 'Pricing review', source: 'zoom' })).toBeNull();
     expect(sameMeeting(index, { date: '2026-11-18T18:00:00Z', title: 'Weekly sync', source: 'zoom' })).toBeNull();
-    expect(sameMeeting(index, { date: '2026-11-18T17:00:00Z', title: 'Weekly sync', source: 'granola' })).toBeNull();
+    // the same meeting under the same id is the note itself
+    expect(sameMeeting(index, { date: '2026-11-18T17:00:00Z', title: 'Weekly sync', source: 'granola', id: 'g1' })).toBeNull();
+    // one source's second id for it (Granola's not_ id) is a copy; a looser title or a later start is another meeting
+    expect(sameMeeting(index, { date: '2026-11-18T17:00:00Z', title: 'Weekly sync', source: 'granola', id: 'not_abc' })?.file).toMatch(/a\.md$/);
+    expect(sameMeeting(index, { date: '2026-11-18T17:04:00Z', title: 'Weekly sync', source: 'granola', id: 'not_abc' })).toBeNull();
+    expect(sameMeeting(index, { date: '2026-11-18T17:00:00Z', title: 'Weekly sync notes', source: 'granola', id: 'not_abc' })).toBeNull();
     // a meeting with no title yet matches nothing, so back-to-back meetings are never confused
     expect(sameMeeting(index, { date: '2026-11-18T17:00:00Z', title: null, source: 'zoom' })).toBeNull();
   });
@@ -380,7 +385,7 @@ describe('transcript privacy', () => {
     try {
       const meetings = path.join(home, 'vault', '08-meetings');
       mkdirSync(path.join(meetings, 'zoom'), { recursive: true });
-      writeFileSync(path.join(meetings, 'zoom', 'z.md'), '---\nsource_id: u1\ntitle: "Weekly sync"\ndate: 2026-11-18T17:00:00Z\nsource: zoom\n---\n# Weekly sync\n');
+      writeFileSync(path.join(meetings, 'zoom', 'z.md'), '---\nsource_id: u1\ntitle: "Weekly sync"\ndate: 2026-11-18T17:00:00Z\nsource: zoom\n---\n# Weekly sync\n\n- Roadmap agreed.\n');
       const support = path.join(home, 'Library', 'Application Support', 'Quorum');
       mkdirSync(support, { recursive: true });
       writeFileSync(path.join(support, 'settings.json'), JSON.stringify({ meetingsDir: meetings }));

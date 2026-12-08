@@ -93,6 +93,7 @@ export function itemLine(item) {
   const o = item.ops?.[0];
   if (!o) return item.hold ?? '';
   if (item.group === 'merge') return `Merge ${q(item.ops[1]?.rel)} into ${q(o.rel)}`;
+  if (o.op === 'dropcopy') return `Keep ${q(o.rel)} and move its copy ${q(o.drop)} to the Trash`;
   if (o.op === 'merge') return item.ops.length > 1 ? `Merge ${item.ops.length} copies into ${q(o.rel)}` : `Merge ${q(o.drop)} into ${q(o.rel)}`;
   if (o.op === 'create' && item.kind === 'finding') return `Write ${q(o.rel)} and link ${item.ops.length - 1 === 1 ? 'its mention' : `${item.ops.length - 1} mentions`} to it`;
   if (o.op === 'mention') return item.ops.length > 1 ? `Link ${item.ops.length} names in ${q(o.rel)} to their notes` : `Link ${q(o.name)} in ${q(o.rel)} to ${q(o.to)}`;

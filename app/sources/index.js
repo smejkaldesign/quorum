@@ -167,7 +167,9 @@ export function createSources({ settings, saveSettings, toUI = () => {}, log = (
     const adapter = adapterFor(src);
     // one calendar event, one note: a meeting another source (Zoom, Quorum's own capture) already filed is left out
     const index = meetingIndex(meetingsDir());
-    const elsewhere = (m) => !!sameMeeting(index, { date: m.meetingAt, title: m.title, source: id });
+    // a meeting this source filed before its notes existed is fetched again, and its note filled in (meetingBody.js)
+    for (const n of index) if (n.pending && n.source === id) for (const i of n.ids) existing.delete(i);
+    const elsewhere = (m) => !!sameMeeting(index, { date: m.meetingAt, title: m.title, source: id, id: m.id, recorder: m.participants?.find((p) => p.recorder)?.name ?? null });
     const result = await adapter.sync({ mcp: mcpFor(id), existing, since: s.since ?? undefined, write: writeNote(dir, id), progress, elsewhere }).catch(dropIfUnknown);
     // extras run after the notes, so a failing transcript never costs a note
     if (s.syncTranscripts && adapter.transcript) {

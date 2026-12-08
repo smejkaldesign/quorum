@@ -440,7 +440,7 @@ export function createPlatforms({ account, clients = {}, settings, saveSettings 
     c.start ??= notes[0]?.created ?? null;
     c.title ??= notes[0]?.name ?? null;
     if (await isWithheld(c)) { log('platforms', id, 'skipped a meeting on the never-listen or opt-out list'); return 'withheld'; }
-    if (sameMeeting(elsewhere, { date: c.start, title: c.title, source: 'zoom' })) return 'elsewhere';
+    if (sameMeeting(elsewhere, { date: c.start, title: c.title, source: 'zoom', id: c.uuid ?? null })) return 'elsewhere';
     const summary = await summaryFor(id, c, missing);
     // a hosted meeting is filed once, with its summary: while Zoom may still write the summary, it waits
     if (summary.wait) return 'waiting';
