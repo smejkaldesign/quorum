@@ -14,7 +14,7 @@ import { createTokenStore } from './tokens.js';
 import { detectRunners, runnersWithSource } from './runners.js';
 import { SCHEDULES, dueFor, runImport } from './agent-import.js';
 import { granolaSearch } from './granola-search.js';
-import { meetingIndex, sameMeeting } from '../cli/sameMeeting.mjs';
+import { idsOf, meetingIndex, sameMeeting } from '../cli/sameMeeting.mjs';
 import { NO_ACCOUNT } from './granola.js';
 
 const SYNC_EVERY = 30 * 60 * 1000;
@@ -23,6 +23,9 @@ const FILED_FOR = 10 * 60 * 1000;
 const UNKNOWN_ACCOUNT = new RegExp(`${NO_ACCOUNT.source}|No Granola account|no .* account for this sign-in`, 'i');
 
 // ids already in the vault: every markdown note under the meetings folder that names a granola_id, source_id or zoom_note_id
+// how long a meeting filed before its notes is fetched again
+const PENDING_DAYS = 14;
+
 export function scanExisting(root) {
   const ids = new Set();
   if (!root || !existsSync(root)) return ids;
@@ -36,7 +39,7 @@ export function scanExisting(root) {
       let head;
       try { head = readFileSync(p, 'utf8').slice(0, 2000); } catch { continue; }
       if (!head.startsWith('---')) continue;
-      for (const m of head.matchAll(/^(?:granola_id|source_id|zoom_note_id):\s*(\S+)\s*$/gm)) ids.add(m[1]);
+      for (const id of idsOf(head)) ids.add(id);
     }
   };
   walk(root, 0);
@@ -136,9 +139,11 @@ export function createSources({ settings, saveSettings, toUI = () => {}, log = (
   // the note carries the account it came from (source_account), so a team workspace can ask once per account whether
   // its meetings are shared. A re-import of a note already on disk keeps what keepKeys keeps of it (main.js: the
   // share choice, the confidential mark and the guardrail keys)
+  // the files of the meetings a sync fetches again because they were filed before their notes, by meeting id
+  const pendingFiles = new Map();
   const writeNote = (dir, id) => async (name, text, m) => {
     mkdirSync(dir, { recursive: true });
-    let file = path.join(dir, name);
+    let file = pendingFiles.get(m.id) ?? path.join(dir, name);
     // a second meeting with the same title on the same day keeps the first file and gets the id in its own name
     let prev = existsSync(file) ? readFileSync(file, 'utf8') : null;
     if (prev !== null && !prev.includes(m.id)) { file = path.join(dir, name.replace(/\.md$/, `-${m.id.slice(0, 8)}.md`)); prev = existsSync(file) ? readFileSync(file, 'utf8') : null; }
@@ -147,6 +152,8 @@ export function createSources({ settings, saveSettings, toUI = () => {}, log = (
     // Quorum's own frontmatter lines only (main.js: the link back to the meeting's prep note); the body is the source's
     const own = linkNote(signed, m);
     const next = keepKeys(prev, own);
+    // a note fetched again while its notetaker still has no notes comes back the same: nothing to write or record
+    if (next === prev) { filed?.add(m.id); return null; }
     writeFileSync(file, next);
     // the text before and after, for the note's versions and the Memory tab's live view (main.js)
     onNoteWrite(file, prev, next);
@@ -161,14 +168,20 @@ export function createSources({ settings, saveSettings, toUI = () => {}, log = (
     const dir = folderFor(id);
     if (!dir) throw new Error('Pick a meeting notes folder in Settings › Memory first.');
     const s = stateOf(id);
-    const existing = scanExisting(meetingsDir());
-    filed = existing; filedAt = Date.now();
+    const scanned = scanExisting(meetingsDir());
+    filed = scanned; filedAt = Date.now();
+    const existing = new Set(scanned);
     progress({ message: 'Checking Granola', total: null });
     const adapter = adapterFor(src);
     // one calendar event, one note: a meeting another source (Zoom, Quorum's own capture) already filed is left out
     const index = meetingIndex(meetingsDir());
-    // a meeting this source filed before its notes existed is fetched again, and its note filled in (meetingBody.js)
-    for (const n of index) if (n.pending && n.source === id) for (const i of n.ids) existing.delete(i);
+    // a meeting this source filed before its notes existed is fetched again for two weeks, and its note filled in where
+    // it is, under a new title too (cli/meetingBody.mjs); after that the notetaker is taken to have none
+    pendingFiles.clear();
+    for (const n of index) {
+      if (!n.pending || n.source !== id || Date.now() - n.date > PENDING_DAYS * 86400000) continue;
+      for (const i of n.ids) { existing.delete(i); pendingFiles.set(i, n.file); }
+    }
     const elsewhere = (m) => !!sameMeeting(index, { date: m.meetingAt, title: m.title, source: id, id: m.id, recorder: m.participants?.find((p) => p.recorder)?.name ?? null });
     const result = await adapter.sync({ mcp: mcpFor(id), existing, since: s.since ?? undefined, write: writeNote(dir, id), progress, elsewhere }).catch(dropIfUnknown);
     // extras run after the notes, so a failing transcript never costs a note

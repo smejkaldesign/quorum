@@ -33,7 +33,7 @@ import { actorLabel, createAppActions, currentActor, outsideActor } from './appA
 import { fromActionHandlers, runMemoryTool, withholdAnswer } from './cli/memoryTools.mjs';
 import { CONNECTOR_SERVER } from './cli/connectorTools.mjs';
 import { withMark } from './cli/learned.mjs';
-import { dropCopies } from './cli/sameMeeting.mjs';
+import { dropCopies, idsOfProps } from './cli/sameMeeting.mjs';
 import { notesPending } from './cli/meetingBody.mjs';
 import { httpUrl, relayFetch, relayUrl } from './relayUrl.js';
 import { createErrorReports } from './errorReports.js';
@@ -240,7 +240,8 @@ function resolveNoteLink(url) {
   if (b) {
     const abs = path.resolve(b.vault, id);
     if (abs.startsWith(b.vault + path.sep) && abs.endsWith('.md') && existsSync(abs) && !excludedPath(path.relative(b.vault, abs))) return { rel: path.relative(b.vault, abs).split(path.sep).join('/'), anchor };
-    const hit = meetingIndex().find((x) => x.cacheKey === id);
+    // the note itself, or the note that stands for a copy of it (a Home row's copies, a merged copy's copy_ids)
+    const hit = meetingIndex().find((x) => x.cacheKey === id || x.ids?.includes(id) || x.copies?.some((c) => c.cacheKey === id));
     if (hit) return { rel: path.relative(b.vault, hit.file).split(path.sep).join('/'), anchor };
   }
   return { missing: true, id: id.slice(0, 200), anchor };
@@ -1861,7 +1862,7 @@ function meetingIndex() {
         const key = fm.granola_id || fm.quorum_id;
         if (key) { if (seen.has(key)) continue; seen.add(key); }
         out.push({
-          ids: [fm.granola_id, fm.source_id].filter(Boolean).map(String), recorder: (fm.participants.find((p) => /\((creator|recorder)\)/.test(p)) ? personName(fm.participants.find((p) => /\((creator|recorder)\)/.test(p))).toLowerCase() : null), size: headCache.get(file)?.size ?? 0,
+          ids: idsOfProps(fm), recorder: (fm.participants.find((p) => /\((creator|recorder)\)/.test(p)) ? personName(fm.participants.find((p) => /\((creator|recorder)\)/.test(p))).toLowerCase() : null), size: headCache.get(file)?.size ?? 0,
           // written: a note typed by hand, with nothing recorded into it; a recording or a notetaker's note is transcribed
           written: fm.type === 'note' && !(fm.recorded === true || fm.recorded === 'true'),
           id: f, file, cacheKey: key ?? file, kind: fm.type === 'note' ? 'note' : 'meeting', source: fm.source || folder, title: fm.title || f.replace(/\.md$/, ''), date: fm.date || null,
@@ -1879,8 +1880,10 @@ function meetingIndex() {
       } catch {}
     }
   }
-  // the copy with a link back to its app, else the longer one, stands for the meeting
-  const kept = dropCopies(out, (a, b2) => (!!a.url !== !!b2.url ? !!a.url : a.size > b2.size));
+  // the copy with a link back to its app, else the longer one, stands for the meeting. Only a notetaker's notes are
+  // copies: Quorum's own notes and hand notes are each their own
+  const own = (m) => /^quorum(-dev)?$/.test(m.source);
+  const kept = [...out.filter(own), ...dropCopies(out.filter((m) => !own(m)), (a, b2) => (!!a.url !== !!b2.url ? !!a.url : a.size > b2.size))];
   return kept.sort((a, b2) => String(b2.date).localeCompare(String(a.date)));
 }
 
@@ -2465,7 +2468,8 @@ handleAction('activity-review', async (_e, items, verdict) => {
   if (failed.length) log('notifications', `review ${verdict}: ${failed.length} failed`);
   return { done, failed };
 });
-ipcMain.handle('read-note', (_e, file) => {
+// opts.silent: a reread the page makes on its own (a note waiting for its notes), not a view by the person
+ipcMain.handle('read-note', (_e, file, opts) => {
   const b = brain();
   const abs = meetingFile(file);
   if (!abs) return null;
@@ -2495,7 +2499,7 @@ ipcMain.handle('read-note', (_e, file) => {
     source,
     ...noteMeetingApps(fm, abs),
     transcript: sessionTurns.length ? sessionTurns : split.transcript ? parseTurns(split.transcript) : [],
-    views: (views.record({ file: abs, who: 'human', via: 'quorum', bytes: Buffer.byteLength(original) }), views.of(abs)),
+    views: (opts?.silent ? null : views.record({ file: abs, who: 'human', via: 'quorum', bytes: Buffer.byteLength(original) }), views.of(abs)),
   };
 });
 

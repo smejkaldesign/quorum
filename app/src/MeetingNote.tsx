@@ -227,7 +227,7 @@ export function NoteReader({ note: initial, dayLabel, peopleLine, onBack, chat =
   // a notetaker filed this meeting before its notes: read the note again until they arrive
   useEffect(() => {
     if (!note.pending) return;
-    const t = setInterval(() => { window.quorum.readNote(note.file).then((n) => { if (!n || n.pending || typed.current.note || typed.current.summary) return; setNote(n); if (n.parts?.summary) setShowing('summary'); setEditKey((k) => k + 1); }).catch(() => {}); }, 30000);
+    const t = setInterval(() => { window.quorum.readNote(note.file, { silent: true }).then((n) => { if (!n || n.pending || typed.current.note || typed.current.summary) return; setNote(n); if (n.parts?.summary) setShowing('summary'); setEditKey((k) => k + 1); }).catch(() => {}); }, 30000);
     return () => clearInterval(t);
   }, [note.pending, note.file]);
   // named after its first answer, the file can move: the reader follows it

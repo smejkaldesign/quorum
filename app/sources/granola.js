@@ -127,7 +127,7 @@ export function noteMarkdown(m) {
 export const fileNameFor = (m) => `${String(m.meetingAt ?? '').slice(0, 10) || 'undated'}-${slug(m.title || 'meeting')}.md`;
 
 // lists everything since `since`, skips what the vault has, fetches the rest ten at a time and writes each note.
-// write(fileName, text, meeting) returns the path it wrote; existing is a Set of meeting ids already in the vault;
+// write(fileName, text, meeting) returns the path it wrote, or null when the note was already as written; existing is a Set of meeting ids already in the vault;
 // elsewhere(meeting) is true when another source already filed the same calendar event (sameMeeting.mjs)
 export async function sync({ mcp, existing, since = '2015-01-01', write, progress = () => {}, batch = 10, elsewhere = () => false }) {
   const listed = [];
@@ -163,7 +163,7 @@ export async function sync({ mcp, existing, since = '2015-01-01', write, progres
     for (const id of ids) {
       const m = details.find((d) => d.id === id);
       if (!m) { failed.push({ id, title: todo.find((x) => x.id === id)?.title ?? '', error: 'Granola did not return this meeting.' }); done += 1; continue; }
-      try { await write(fileNameFor(m), noteMarkdown(m), m); imported += 1; existing.add(id); }
+      try { if (await write(fileNameFor(m), noteMarkdown(m), m)) imported += 1; existing.add(id); }
       catch (err) { failed.push({ id, title: m.title, error: err.message }); }
       done += 1;
     }

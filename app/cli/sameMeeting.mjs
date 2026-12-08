@@ -16,10 +16,24 @@ export const WINDOW_MS = 10 * 60 * 1000;
 export const COPY_MS = 2 * 60 * 1000;
 const field = (head, key) => { const m = new RegExp(`^${key}:\\s*(.+)$`, 'm').exec(head); if (!m) return null; const v = m[1].trim(); try { return String(JSON.parse(v)); } catch { return v.replace(/^"|"$/g, ''); } };
 export const titleKey = (t) => String(t ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-const generic = (t) => /zoom meeting$/.test(t) || /personal meeting room/.test(t);
-const ID_KEYS = /^(?:granola_id|source_id|zoom_note_id):\s*"?([^"\s]+)"?\s*$/gm;
-// the ids a note's frontmatter gives its meeting, and the person who recorded it (the participant marked recorder)
-export const idsOf = (head) => [...String(head ?? '').matchAll(ID_KEYS)].map((m) => m[1]);
+// titles that name no meeting: Zoom's defaults and a notetaker's untitled note
+const generic = (t) => /zoom meeting$/.test(t) || /personal meeting room/.test(t) || /^(untitled|new)( (meeting|note|call))?( \d+)?$/.test(t) || /^(meeting|note|call)$/.test(t);
+// the frontmatter keys that hold a meeting's id in its source; copy_ids holds the ids of copies merged into the note
+// (rules/meetingCopies.js), space-separated
+export const ID_FIELDS = ['granola_id', 'source_id', 'zoom_note_id'];
+const unq = (v) => String(v ?? '').trim().replace(/^"|"$/g, '');
+// the ids a note's frontmatter gives its meeting, from its raw head or from parsed props
+export function idsOf(head) {
+  const t = String(head ?? '');
+  const ids = ID_FIELDS.flatMap((k) => [...t.matchAll(new RegExp(`^${k}:\\s*(.+)$`, 'gm'))].map((m) => unq(m[1])));
+  const merged = /^copy_ids:\s*(.+)$/m.exec(t);
+  return [...ids, ...(merged ? unq(merged[1]).split(/\s+/) : [])].filter(Boolean);
+}
+export function idsOfProps(props = {}) {
+  const one = (v) => (Array.isArray(v) ? v : [v]).map(unq).filter(Boolean);
+  return [...ID_FIELDS.flatMap((k) => one(props[k])), ...one(props.copy_ids).flatMap((v) => v.split(/\s+/))];
+}
+// the person who recorded a meeting (the participant marked recorder)
 export const recorderOf = (head) => { const m = /^\s*-\s*"?(.+?)\s*\((?:recorder|creator)\)"?\s*$/m.exec(String(head ?? '')); return m ? m[1].replace(/^"|"$/g, '').trim().toLowerCase() : null; };
 
 // two notes from one source that are copies of one meeting: { source, date (ms), title (titleKey), ids, recorder }
@@ -72,14 +86,16 @@ export function sameMeeting(index, { date, title, source, id = null, recorder = 
 }
 
 // a list of meeting rows with one row per meeting: of the copies one source filed under two ids, the row better(a, b)
-// prefers stays (a row needs source, date, title, ids, recorder). Rows from different sources are left alone here
+// prefers stays (a row needs source, date, title, ids, recorder). Rows from different sources are left alone here.
+// The row that stays lists the rows it stands for in copies
 export function dropCopies(rows, better = () => false) {
   const out = [];
   for (const r of rows) {
     const me = { ...r, date: Date.parse(r.date ?? ''), title: titleKey(r.title) };
     const i = out.findIndex((o) => sameCopy(o.key, me));
-    if (i < 0) out.push({ row: r, key: me });
-    else if (better(r, out[i].row)) out[i] = { row: r, key: me };
+    if (i < 0) { out.push({ row: r, key: me, copies: [] }); continue; }
+    if (better(r, out[i].row)) out[i] = { row: r, key: me, copies: [...out[i].copies, out[i].row] };
+    else out[i].copies.push(r);
   }
-  return out.map((o) => o.row);
+  return out.map((o) => (o.copies.length ? { ...o.row, copies: o.copies } : o.row));
 }

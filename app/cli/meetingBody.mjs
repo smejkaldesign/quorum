@@ -8,7 +8,7 @@ const PLACEHOLDER = [
   /^(the )?(summary|notes?) (is|are) (not ready|still being generated|being generated|pending)\b/i,
   /^(none|n\/a|no notes( yet)?)\.?$/i,
 ];
-const HEADING = /^#{1,6}\s/;
+const HEADING = /^#{1,6}(\s|$)/;
 
 // the lines of a note body that say something: no headings, no blank lines, no notetaker stand-ins
 export function contentLines(body) {

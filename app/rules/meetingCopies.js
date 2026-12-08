@@ -5,49 +5,50 @@
 // neither is a copy. The duplicate rules leave meeting notes out (rules/common.js meetingInstance); this rule is the
 // one place a meeting note can go to the Trash, and only as an exact copy of another.
 // Approve keeps the copy more notes link to, then the longer one; the links to the other point at it, any text only
-// the other holds is added to it, and the other goes to the Trash (memorySetup.js dropcopy). When the kept note
-// already holds the other's text the fix is safe to run on its own.
-import { sameCopy, titleKey } from '../cli/sameMeeting.mjs';
-import { bodyOf, finding, plural, quote, skipped } from './common.js';
+// the other holds is added to it, its ids go on the kept note (copy_ids, so its links and a later import find the kept
+// note), and the other goes to the Trash (memorySetup.js dropcopy). When the kept note already holds every line of the
+// other the fix is safe to run on its own. Only meeting notes count (rules/common.js meetingInstance), and a title that
+// names no meeting ("Untitled meeting") matches nothing.
+import { idsOfProps, sameCopy, titleKey } from '../cli/sameMeeting.mjs';
+import { bodyOf, finding, meetingInstance, plural, quote, skipped } from './common.js';
 import { confidentialSet } from './entities.js';
 import { contentLines } from '../cli/meetingBody.mjs';
 
 export const rule = { id: 'note.meeting-copy', version: 1, label: 'Duplicate meeting notes' };
-// the share of the dropped copy's words the kept note must hold before the fix runs without a review
-export const COVERED = 0.9;
 
 const one = (v) => (Array.isArray(v) ? v[0] : v);
 const str = (v) => (v === null || v === undefined ? '' : v instanceof Date ? v.toISOString() : String(v));
 // a note as sameCopy reads it, or null when it is not an imported meeting note
-export function copyEntry(props = {}) {
+export function copyEntry(props = {}, rel = '') {
+  if (!meetingInstance(rel, props)) return null;
   const source = str(one(props.source)).trim();
   if (!source || source === 'quorum' || source === 'quorum-dev') return null;
   const date = Date.parse(str(one(props.date)));
   const title = titleKey(str(one(props.title)));
   if (Number.isNaN(date) || !title) return null;
-  const ids = ['granola_id', 'source_id'].map((k) => str(one(props[k])).trim()).filter(Boolean);
+  const ids = idsOfProps(props);
   const people = Array.isArray(props.participants) ? props.participants.map(str) : [];
   const rec = people.find((p) => /\((recorder|creator)\)/.test(p));
   const recorder = rec ? rec.replace(/\s*<[^>]*>/, '').replace(/\s*\((recorder|creator)\)/, '').replace(/^"|"$/g, '').trim().toLowerCase() : null;
   return { source, date, title, ids, recorder };
 }
 
-// the words of a body's content lines: headings and a notetaker's stand-in lines say nothing either copy lacks
-const wordsOf = (t) => new Set(contentLines(bodyOf(t)).join(' ').toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []);
-// the share of drop's words that keep holds: 1 when drop says nothing keep does not
-export function covers(keepText, dropText) {
-  const d = wordsOf(dropText);
-  if (!d.size) return 1;
-  const k = wordsOf(keepText);
-  let both = 0;
-  for (const w of d) if (k.has(w)) both++;
-  return both / d.size;
+// a content line as two copies may each write it: no markdown escapes, straight quotes, no emphasis or link brackets,
+// one space, lower case. Headings and a
+// notetaker's stand-in lines are no content (cli/meetingBody.mjs)
+const lineKey = (l) => l.replace(/\\([\\`*_{}[\]()#+\-.!~>|$])/g, '$1').replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[*_`]+/g, '').replace(/\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/g, '$1').replace(/\s+/g, ' ').trim().toLowerCase();
+// the lines of drop the kept note does not hold, as drop writes them; none when keep holds all of drop. A kept line
+// that goes on past the copy's (a date Quorum added after it) holds it
+export function missingLines(keepText, dropText) {
+  const keys = contentLines(bodyOf(keepText)).map(lineKey);
+  const have = new Set(keys);
+  return contentLines(bodyOf(dropText)).filter((l) => { const k = lineKey(l); return !have.has(k) && !keys.some((x) => x.startsWith(`${k} `)); });
 }
 
 export function run(ctx) {
   const { notes, graph = null } = ctx;
   const secret = confidentialSet(ctx);
-  const live = notes.map((n) => ({ n, e: skipped(n) ? null : copyEntry(n.note?.props ?? {}) })).filter((x) => x.e);
+  const live = notes.map((n) => ({ n, e: skipped(n) ? null : copyEntry(n.note?.props ?? {}, n.rel) })).filter((x) => x.e);
   const buckets = new Map();
   for (const x of live) { const k = `${x.e.source}\n${x.e.title}`; (buckets.get(k) ?? buckets.set(k, []).get(k)).push(x); }
   const inbound = (r) => (graph ? graph.inbound(r).length : notes.find((n) => n.rel === r)?.inbound ?? 0);
@@ -65,7 +66,7 @@ export function run(ctx) {
       if (new Set(set.map((s) => secret(s.n))).size > 1) continue;
       const kept = [...set].sort((a, b) => inbound(b.n.rel) - inbound(a.n.rel) || b.n.text.length - a.n.text.length || a.n.rel.localeCompare(b.n.rel))[0];
       const drops = set.filter((s) => s !== kept);
-      const safe = drops.every((d) => covers(kept.n.text, d.n.text) >= COVERED);
+      const safe = drops.every((d) => missingLines(kept.n.text, d.n.text).length === 0);
       const list = set.map((s) => s.n.rel).sort();
       const title = kept.n.note?.title ?? kept.n.rel;
       out.push(finding(rule, {

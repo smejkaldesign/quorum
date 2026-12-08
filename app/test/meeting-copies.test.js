@@ -84,6 +84,29 @@ describe('Duplicate meeting notes rule', () => {
     expect(checkFirst(findingItem(f))).toMatch(/adds that text/);
   });
 
+  it('asks first when one line differs, though every word is in the kept note', () => {
+    put('granola/a.md', meeting({ id: 'uuid-1', body: '## Summary\n\n- Ana owns the copy.\n- Bo owns the header.\n- Ship it.\n' }));
+    put('granola/b.md', meeting({ id: 'not_1', body: '## Summary\n\n- Bo owns the copy.\n' }));
+    const [f] = meetingCopies.run({ notes: notes(['granola/a.md', 'granola/b.md']) });
+    expect(f.autoFix).toBe(false);
+    expect(meetingCopies.missingLines(read('granola/a.md'), read('granola/b.md'))).toEqual(['Bo owns the copy.']);
+    // escapes, quote styles, a lone #, and a kept line that goes on past the copy's are no difference; the other way
+    // round, the copy's longer line is text the kept note lacks
+    expect(meetingCopies.missingLines('# T\n\n- ~$850K ARR, it’s up\n- Bo owns it (as of 2026-07-02)\n', '# T\n\n#\n\n- \\~$850K ARR, it\'s up\n- Bo owns it\n')).toEqual([]);
+    expect(meetingCopies.missingLines('# T\n\n- Bo owns it\n', '# T\n\n- Bo owns it (as of 2026-07-02)\n')).toEqual(['Bo owns it (as of 2026-07-02)']);
+    // emphasis, link brackets and heading levels are no difference
+    expect(meetingCopies.missingLines('# T\n\n### Notes\n\n- **Ana** owns [[Pricing]].\n', '# T\n\n## Notes\n\n* Ana owns Pricing.\n')).toEqual([]);
+  });
+
+  it('leaves untitled notes and notes that are not meetings alone', () => {
+    put('granola/a.md', meeting({ id: 'g1', title: 'Untitled meeting' }));
+    put('granola/b.md', meeting({ id: 'g2', title: 'Untitled meeting', body: '## Summary\n\n- Something else.\n' }));
+    put('clips/c.md', '---\nsource: web\ntitle: "Pricing"\ndate: 2026-12-07T17:00:00Z\n---\n# Pricing\n\nA\n');
+    put('clips/d.md', '---\nsource: web\ntitle: "Pricing"\ndate: 2026-12-07T17:01:00Z\n---\n# Pricing\n\nB\n');
+    expect(meetingCopies.run({ notes: notes(['granola/a.md', 'granola/b.md', 'clips/c.md', 'clips/d.md']) })).toEqual([]);
+    expect(sameCopy({ source: 'granola', title: 'untitled meeting', date: 0, ids: ['a'] }, { source: 'granola', title: 'untitled meeting', date: 0, ids: ['b'] })).toBe(false);
+  });
+
   it('leaves a series, two recorders and Quorum\'s own notes alone', () => {
     put('granola/a.md', meeting({ id: 'g1' }));
     put('granola/b.md', meeting({ id: 'g2', date: '2026-12-14T17:00:00Z' }));
@@ -103,8 +126,11 @@ describe('Duplicate meeting notes rule', () => {
     const o = { op: 'dropcopy', rel: 'granola/keep.md', drop: 'granola/drop.md' };
     await runSetupOp({}, o, { step: async () => {}, keep: () => {}, vault: dir }, { vindex: idx, trash: async (abs) => { trashed.push(abs); rmSync(abs); } });
     expect(trashed).toEqual([path.join(dir, 'granola/drop.md')]);
-    expect(read('granola/keep.md')).toMatch(/## From the other copy\n\n## Summary\n\n- Pricing moves to March\./);
+    expect(read('granola/keep.md')).toMatch(/## From the other copy\n\n- Pricing moves to March\.\n$/);
+    expect(read('granola/keep.md')).toMatch(/^copy_ids: "not_1"$/m);
     expect(read('people/Bo.md')).toContain('[[keep]]');
+    // a later import of the copy's id finds the kept note
+    expect(meetingIndex(dir).find((n) => n.file.endsWith('keep.md')).ids).toEqual(['uuid-1', 'not_1']);
   });
 
   it('the step refuses a note that is no longer a copy', async () => {
@@ -144,6 +170,33 @@ describe('a meeting filed before its notes', () => {
       const file = path.join(meetings, 'zoom', '2026-12-07-roadmap.md');
       expect(readFileSync(file, 'utf8')).toMatch(/^---\nsource_id: "?z1"?[\s\S]*\n---\n\n# Roadmap\n\n- Ship it in March\.\n$/);
       expect(call('- Something else.')).toMatchObject({ skipped: true });
+    } finally { rmSync(home, { recursive: true, force: true }); }
+  });
+
+  it('import_meeting fills in a note only after the opt-out check, and keeps the person\'s choices', () => {
+    const home = mkdtempSync(path.join(tmpdir(), 'quorum-home-'));
+    try {
+      const meetings = path.join(home, 'vault', '08-meetings');
+      mkdirSync(path.join(meetings, 'zoom'), { recursive: true });
+      const support = path.join(home, 'Library', 'Application Support', 'Quorum');
+      mkdirSync(support, { recursive: true });
+      writeFileSync(path.join(support, 'settings.json'), JSON.stringify({ meetingsDir: meetings, workspace: { optOuts: [{ name: 'Globex' }] } }));
+      const file = path.join(meetings, 'zoom', '2026-12-07-roadmap.md');
+      writeFileSync(file, '---\nsource_id: "z1"\ntitle: "Roadmap"\ndate: 2026-12-07T17:00:00.000Z\nparticipants:\nparticipant_count: 0\nsource: zoom\nvisibility: public\nkeep_private: true\nimported_by: agent\n---\n\n# Roadmap\n\n\n');
+      const call = (args) => {
+        const req = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'import_meeting', arguments: { source: 'zoom', id: 'z1', title: 'Roadmap', date: '2026-12-07T17:00:00Z', ...args } } };
+        const r = spawnSync(process.execPath, [CLI, 'mcp'], { input: `${JSON.stringify(req)}\n`, env: { ...process.env, HOME: home, QUORUM_ENV: '' }, encoding: 'utf8', timeout: 15000 });
+        return JSON.parse(JSON.parse(r.stdout.trim().split('\n').pop()).result.content[0].text);
+      };
+      expect(call({ participants: ['Pat (Globex)'], body: '- Globex terms.' })).toMatchObject({ skipped: true, withheld: 'opt-out' });
+      expect(readFileSync(file, 'utf8')).not.toContain('Globex');
+      expect(call({ participants: ['Bo Chen'], body: '- Ship it in March.' })).toMatchObject({ updated: true });
+      const t = readFileSync(file, 'utf8');
+      expect(t).toContain('  - "Bo Chen"');
+      expect(t).toMatch(/^visibility: public$/m);
+      expect(t).not.toMatch(/^visibility: private$/m);
+      expect(t).toMatch(/^keep_private: true$/m);
+      expect(t).toMatch(/\n- Ship it in March\.\n$/);
     } finally { rmSync(home, { recursive: true, force: true }); }
   });
 

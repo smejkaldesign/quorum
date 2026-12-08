@@ -518,7 +518,7 @@ declare global {
       pickMeetingsDir(): Promise<true | null>;
       neverListTemplate(): Promise<boolean>;
       history(): Promise<{ meetings: MeetingRow[]; chats: ChatRow[] }>;
-      readNote(file: string): Promise<NoteDoc | null>;
+      readNote(file: string, opts?: { silent?: boolean }): Promise<NoteDoc | null>;
       onNoteRenamed(fn: (d: { from: string; to: string }) => void): () => void;
       noteActivity(file: string): Promise<NoteActivity | null>;
       onKeeperStep?(fn: (d: { file: string; text: string }) => void): () => void;
