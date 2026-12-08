@@ -34,6 +34,9 @@ export function sourceApp(source: string) {
   return c ? { id: c.id, name: c.name } : { id: source, name: source[0].toUpperCase() + source.slice(1) };
 }
 
+// a note's source when another app took its notes (Quorum's own notes say nothing a logo would add)
+export const notetaker = (source?: string | null) => !!source && source !== 'quorum' && source !== 'quorum-dev';
+
 // An app's logo, the letter of its name when there is no logo
 export function AppLogo({ id, name }: { id: string; name: string }) {
   const icons = useAppIcons();
@@ -75,8 +78,9 @@ export function peopleText(event: { organizer?: string; others?: number; count?:
   return count > 1 ? `${count} people` : 'Self';
 }
 
-// A meeting's details on Home and in Up next: who (opening the calendar event when there is one), the meeting app (its
-// call link), and the notetaker (its note)
+// A meeting's details on Home and in Up next: who (opening the calendar event when there is one) and one app logo. The
+// row's icon already says which calendar the event is on, so the logo says where the notes came from: the notetaker
+// (its note) when one filed the meeting, else the meeting app (its call link)
 export function RowDetails({ who, onCalendar, calendarName, platform, meetingUrl, source, sourceUrl, after }: {
   who: string; onCalendar?: (() => void) | null; calendarName?: string; platform?: Platform | null; meetingUrl?: string | null;
   source?: string | null; sourceUrl?: string | null; after?: ReactNode;
@@ -84,8 +88,9 @@ export function RowDetails({ who, onCalendar, calendarName, platform, meetingUrl
   return (
     <span className="hist-sub">
       {onCalendar ? <AppLink onOpen={onCalendar} name={calendarName ?? 'Calendar'}>{who}</AppLink> : <span className="hist-sub-text">{who}</span>}
-      {platform && PLATFORM_APP[platform] && <AppChip id={PLATFORM_APP[platform].id} name={PLATFORM_APP[platform].short} url={meetingUrl} />}
-      {source && source !== 'quorum' && <AppChip {...sourceApp(source)} url={sourceUrl} />}
+      {notetaker(source)
+        ? <AppChip {...sourceApp(source!)} url={sourceUrl} />
+        : platform && PLATFORM_APP[platform] && <AppChip id={PLATFORM_APP[platform].id} name={PLATFORM_APP[platform].short} url={meetingUrl} />}
       {after}
     </span>
   );
