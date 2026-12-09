@@ -8,6 +8,26 @@ const START_DELAY_MS = 350;
 
 const frames = new WeakMap<HTMLElement, number>();
 const saved = new WeakMap<HTMLElement, string>();
+// text painted through its background (background-clip: text, the shimmer) draws twice once its box scrolls: once where
+// it moved and once where it was. While such a line moves it paints in plain text colour; its inline style comes back
+// when it slides home
+const painted = new WeakMap<HTMLElement, string>();
+const clipsText = (el: HTMLElement) => { const cs = getComputedStyle(el); return cs.backgroundClip === 'text' || cs.getPropertyValue('-webkit-background-clip') === 'text'; };
+function plain(el: HTMLElement) {
+  if (painted.has(el) || !clipsText(el)) return;
+  painted.set(el, el.getAttribute('style') ?? '');
+  el.style.background = 'none';
+  el.style.animation = 'none';
+  el.style.color = 'var(--text)';
+}
+function unplain(el: HTMLElement) {
+  if (!painted.has(el)) return;
+  const was = painted.get(el)!;
+  painted.delete(el);
+  const overflow = el.style.textOverflow;
+  if (was) el.setAttribute('style', was); else el.removeAttribute('style');
+  el.style.textOverflow = overflow;
+}
 let current: HTMLElement | null = null;
 let timer = 0;
 
@@ -41,7 +61,7 @@ function leave() {
   const el = current;
   current = null;
   if (!el) return;
-  slide(el, 0, BACK_MS, true, () => { if (current !== el && saved.has(el)) { el.style.textOverflow = saved.get(el)!; saved.delete(el); } });
+  slide(el, 0, BACK_MS, true, () => { if (current !== el) { unplain(el); if (saved.has(el)) { el.style.textOverflow = saved.get(el)!; saved.delete(el); } } });
 }
 
 function enter(el: HTMLElement) {
@@ -52,6 +72,7 @@ function enter(el: HTMLElement) {
     // the ellipsis would ride along at the end of the moving text, so the line clips while it moves
     if (!saved.has(el)) saved.set(el, el.style.textOverflow);
     el.style.textOverflow = 'clip';
+    plain(el);
     const distance = el.scrollWidth - el.clientWidth;
     slide(el, distance, (distance / READ_PX_PER_S) * 1000, false);
   }, START_DELAY_MS);
