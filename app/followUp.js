@@ -10,11 +10,14 @@ export function freshItems(items, { start, ran, touched, notesOf }) {
   return items.filter((i) => !start.has(i.id) && !ran.has(i.id) && [...relsOf(i, notesOf)].some((r) => touched.has(r)));
 }
 
-// the next follow-up round's items: the approved items still in review (waiting, read from Needs review), less any that
-// failed in this chain (Blocked, not retried), then the new safe items not already among them
-export function roundItems({ waiting = [], safe = [], approved = new Set(), failed = new Set() }) {
-  const held = waiting.filter((i) => approved.has(i.id) && !failed.has(i.id));
-  return [...held, ...safe.filter((i) => !approved.has(i.id))];
+// the next follow-up round's items: the approved items still in review (waiting, read by id, so archived ones come
+// too) that no batch of this chain has run yet (ran: fixed or failed), and the round runs as the person's. With none
+// of those left, the new safe items Quorum picked, as its own (auto); they wait a round rather than run under the
+// person's name
+export function roundItems({ waiting = [], safe = [], approved = new Set(), ran = new Set() }) {
+  const held = waiting.filter((i) => approved.has(i.id) && !ran.has(i.id));
+  if (held.length) return { items: held, auto: false };
+  return { items: safe.filter((i) => !approved.has(i.id)), auto: true };
 }
 
 // what the chain did: items fixed (and by the follow-ups), the items that failed with their top reasons, the new items

@@ -55,12 +55,13 @@ export function callNotesText({ state, waitingOn }) {
 }
 
 // a note filed from SAME_CALL_MS before a call's start to its end is the call's (the same test waitingCalls uses):
-// filed [{ file, date }], the newest first when several match
+// filed [{ file, date }]. When several match, the one nearest the call's start: a note filed just before the end may be
+// the next call's, back to back
 export function callNoteFile(filed = [], { start, end } = {}) {
   const s = Date.parse(start ?? ''), e = Date.parse(end ?? '');
   if (Number.isNaN(s) || Number.isNaN(e)) return null;
   const hits = filed.map((n) => ({ file: n.file, t: Date.parse(n.date ?? '') })).filter((n) => n.file && n.t >= s - SAME_CALL_MS && n.t <= e);
-  return hits.sort((a, b) => b.t - a.t)[0]?.file ?? null;
+  return hits.sort((a, b) => Math.abs(a.t - s) - Math.abs(b.t - s))[0]?.file ?? null;
 }
 
 // the tip on a call no connected tool files: where notes can come from

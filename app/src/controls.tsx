@@ -52,7 +52,7 @@ export function Modal({ titleId, title, className, role = 'dialog', describedBy,
           if (next) { e.preventDefault(); next.focus(); }
         }}>
         {onBack
-          ? <div className="modal-head"><button className="icon-btn modal-back" aria-label={backLabel} data-tip={backLabel} disabled={locked} onClick={onBack}><IconBack width={18} height={18} /></button><h2 id={titleId}>{title}</h2></div>
+          ? <div className="modal-head"><button className="icon-btn modal-back" aria-label={backLabel} data-tip={backLabel} disabled={locked} onClick={onBack}><IconBack width={18} height={18} /></button><h2 id={titleId} tabIndex={-1} autoFocus>{title}</h2></div>
           : <h2 id={titleId}>{title}</h2>}
         {children}
       </div>

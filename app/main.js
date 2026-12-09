@@ -4867,6 +4867,8 @@ async function settle(gated = false) {
 // what could not be fixed and why, the approved items still waiting and why, the new items left for the person and
 // Needs review now
 const FOLLOW_ROUNDS = 8;
+// the row ids every batch of a bulk Approve ran, fixed or failed
+const chainRan = (batch) => new Set(fixRunList().filter((r) => r.kind === 'batch' && r.batch === batch).flatMap((r) => (r.items ?? []).filter((i) => i.status === 'success' || i.status === 'error').map((i) => i.id)));
 const followBase = new Map();
 async function followUp(run) {
   const b = brain();
@@ -4883,19 +4885,19 @@ async function followUp(run) {
     if (same() && !recordingNow()) {
       const fresh = freshItems(gatedItems(), { ...base, notesOf });
       const safe = safeItems(fresh, b);
-      // the approved items a batch held back, still in review; one that failed in this chain is Blocked, not retried
-      const failed = new Set(fixRunList().filter((r) => r.kind === 'batch' && r.batch === run.batch).flatMap((r) => (r.items ?? []).filter((i) => i.status === 'error').map((i) => i.id)));
+      // the approved items a batch held back: every item a batch of this chain ran (fixed, or failed and so Blocked) is out
+      const ranIds = chainRan(run.batch);
       const approved = base.approved ?? new Set();
-      const list = roundItems({ waiting: approved.size ? gatedItems({ ids: [...approved] }) : [], safe, approved, failed });
+      const round = roundItems({ waiting: approved.size ? gatedItems({ ids: [...approved] }) : [], safe, approved, ran: ranIds });
+      const list = round.items;
       const busy = fixRunList().some((r) => r.vault === b.vault && (r.status === 'queued' || r.status === 'running'));
       const plan = list.length && !busy ? buildPlan(list) : null;
       if (plan?.ok.length) {
-        for (const i of safe) base.ran.add(i.id);
-        const held = plan.ok.filter((id) => base.approved?.has(id)).length;
-        log('memory follow-up', `round ${run.round + 1}`, `${plan.ok.length} items`, `${held} held back before`);
-        following(run, held ? `Applying the ${plan.ok.length === 1 ? 'fix' : `${plan.ok.length} fixes`} that had to wait for the ones before` : `Applying ${plan.ok.length} follow-up ${plan.ok.length === 1 ? 'fix' : 'fixes'} the first ones made possible`);
-        // the person approved the held-back items, so a round that runs any of them runs as theirs
-        startPlan(plan, list, { actor: held ? base.actor ?? currentActor() : 'auto', batch: run.batch, round: run.round + 1 });
+        if (round.auto) for (const i of safe) base.ran.add(i.id);
+        log('memory follow-up', `round ${run.round + 1}`, `${plan.ok.length} items`, round.auto ? 'new' : 'held back before');
+        following(run, round.auto ? `Applying ${plan.ok.length} follow-up ${plan.ok.length === 1 ? 'fix' : 'fixes'} the first ones made possible` : `Applying the ${plan.ok.length === 1 ? 'fix' : `${plan.ok.length} fixes`} that had to wait for the ones before`);
+        // held-back items the person approved run as theirs; the items Quorum picked run as its own
+        startPlan(plan, list, { actor: round.auto ? 'auto' : base.actor ?? currentActor(), batch: run.batch, round: run.round + 1 });
         return;
       }
     }
@@ -4906,7 +4908,8 @@ async function followUp(run) {
   delete root.following;
   const fresh = base && same() ? freshItems(gatedItems(), { ...base, notesOf }).length : 0;
   // the approved items still waiting, with the reasons the planner gives for each (no automatic fix, a note that changed)
-  const still = base?.approved && same() ? gatedItems({ ids: [...base.approved] }) : [];
+  const ranIds = chainRan(run.batch);
+  const still = base?.approved && same() ? gatedItems({ ids: [...base.approved] }).filter((i) => !ranIds.has(i.id)) : [];
   const stillPlan = still.length ? buildPlan(still) : null;
   const waiting = stillPlan ? [...stillPlan.held, ...stillPlan.skipped] : [];
   feedCache.touch();

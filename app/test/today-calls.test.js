@@ -66,10 +66,12 @@ describe('a call\'s own page while its notes are not filed', () => {
     expect(callNotesText({ state: 'none', waitingOn: [] }).title).toBe('No notes for this call');
   });
 
-  it('finds the note filed for the call: from 15 minutes before its start to its end, the newest first', () => {
+  it('finds the note filed for the call: from 15 minutes before its start to its end, the nearest its start', () => {
     const call = { start: at(9), end: at(10) };
     const filed = [{ file: '/v/early.md', date: at(8, 30) }, { file: '/v/a.md', date: at(8, 50) }, { file: '/v/b.md', date: at(9, 2) }, { file: '/v/after.md', date: at(10, 5) }];
     expect(callNoteFile(filed, call)).toBe('/v/b.md');
+    // back to back: the next call's note, filed at 9:50, is not this call's while this call has its own
+    expect(callNoteFile([...filed, { file: '/v/next.md', date: at(9, 50) }], call)).toBe('/v/b.md');
     expect(callNoteFile(filed.slice(3), call)).toBeNull();
     expect(callNoteFile(filed, { start: 'soon', end: at(10) })).toBeNull();
   });

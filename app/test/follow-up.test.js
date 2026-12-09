@@ -79,9 +79,13 @@ describe('throttled', () => {
 });
 
 describe('roundItems', () => {
-  it('runs again the approved items a batch held back, never one that failed, then the new safe ones', () => {
-    const it = (id) => ({ id });
-    const r = roundItems({ waiting: [it('a'), it('b'), it('x')], safe: [it('b'), it('n')], approved: new Set(['a', 'b', 'c']), failed: new Set(['a']) });
-    expect(r.map((i) => i.id)).toEqual(['b', 'n']);
+  const it2 = (id) => ({ id });
+  it('runs again the approved items a batch held back, never one this chain already ran, as the person\'s', () => {
+    const r = roundItems({ waiting: [it2('a'), it2('b'), it2('done'), it2('x')], safe: [it2('n')], approved: new Set(['a', 'b', 'done']), ran: new Set(['a', 'done']) });
+    expect(r).toEqual({ items: [it2('b')], auto: false });
+  });
+  it('runs the new safe items as Quorum\'s own once no approved item waits', () => {
+    const r = roundItems({ waiting: [it2('a')], safe: [it2('a'), it2('n')], approved: new Set(['a']), ran: new Set(['a']) });
+    expect(r).toEqual({ items: [it2('n')], auto: true });
   });
 });
