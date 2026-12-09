@@ -1,7 +1,7 @@
 // The follow-up pass of a bulk Approve (followUp.js): which new items count, the chain's summary, and the throttle a
 // run's progress goes through to the window
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { chainSummary, freshItems, throttled } from '../followUp.js';
+import { chainSummary, freshItems, roundItems, throttled } from '../followUp.js';
 
 const notesOf = (i) => (i.ops ?? []).flatMap((o) => [o.rel, o.to].filter(Boolean));
 
@@ -35,8 +35,14 @@ describe('chainSummary', () => {
     ];
     expect(chainSummary(chain, { fresh: 2, left: 5, at: 1 })).toEqual({
       at: 1, fixed: 3, followed: 1, failed: 3, blocked: 2, fresh: 2, left: 5,
-      reasons: [{ text: 'The line changed', n: 2 }, { text: 'No note fits', n: 1 }],
+      reasons: [{ text: 'The line changed', n: 2 }, { text: 'No note fits', n: 1 }], waiting: 0, waitReasons: [],
     });
+  });
+  it('counts the approved items no batch could run, by the reason the planner gave', () => {
+    const waiting = [{ reason: 'Quorum has no automatic fix for it.' }, { reason: 'Quorum has no automatic fix for it.' }, { reason: 'The note changed. Plan again' }];
+    const s = chainSummary([{ round: 0, items: [{ status: 'success' }] }], { fresh: 0, left: 3, waiting, at: 1 });
+    expect(s.waiting).toBe(3);
+    expect(s.waitReasons).toEqual([{ text: 'Quorum has no automatic fix for it.', n: 2 }, { text: 'The note changed', n: 1 }]);
   });
 });
 
@@ -69,5 +75,17 @@ describe('throttled', () => {
     emit('b', { status: 'success', n: 2 });
     vi.advanceTimersByTime(100);
     expect(sent).toEqual([2, 1]);
+  });
+});
+
+describe('roundItems', () => {
+  const it2 = (id) => ({ id });
+  it('runs again the approved items a batch held back, never one this chain already ran, as the person\'s', () => {
+    const r = roundItems({ waiting: [it2('a'), it2('b'), it2('done'), it2('x')], safe: [it2('n')], approved: new Set(['a', 'b', 'done']), ran: new Set(['a', 'done']) });
+    expect(r).toEqual({ items: [it2('b')], auto: false });
+  });
+  it('runs the new safe items as Quorum\'s own once no approved item waits', () => {
+    const r = roundItems({ waiting: [it2('a')], safe: [it2('a'), it2('n')], approved: new Set(['a']), ran: new Set(['a']) });
+    expect(r).toEqual({ items: [it2('n')], auto: true });
   });
 });

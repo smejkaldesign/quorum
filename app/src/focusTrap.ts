@@ -6,4 +6,4 @@ export function trapTarget<T>(items: T[], active: T | null, back: boolean): T | 
   if (back) return i <= 0 ? items[items.length - 1] : null;
   return i === -1 || i === items.length - 1 ? items[0] : null;
 }
-export const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+export const FOCUSABLE = 'a[href], summary, button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';

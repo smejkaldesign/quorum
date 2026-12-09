@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { WAIT_MS, waitingCalls, waitingLine } from '../todayCalls.js';
+import { WAIT_MS, callNoteFile, callNotesText, waitingCalls, waitingLine } from '../todayCalls.js';
 
 const now = new Date(2026, 11, 4, 15, 0).getTime();
 const at = (h, m = 0) => new Date(2026, 11, 4, h, m).toISOString();
@@ -19,7 +19,7 @@ describe('Today: calls that ended with no note yet', () => {
     const sources = { granola: { connected: true }, zoom: { connected: true } };
     const events = [ev('Design review', 14, [14, 45], { url: 'https://zoom.us/j/1' }), ev('1:1', 11, [11, 30])];
     const [late, waiting] = waitingCalls({ events, sources, platformOf: zoom, now });
-    expect(waiting).toMatchObject({ title: 'Design review', platform: 'zoom', waitingOn: ['Granola', 'Zoom My Notes'], state: 'waiting' });
+    expect(waiting).toMatchObject({ title: 'Design review', platform: 'zoom', waitingOn: ['Granola', 'Zoom My Notes'], sources: ['granola', 'zoom'], state: 'waiting' });
     expect(waiting.event).toMatchObject({ title: 'Design review', platform: 'zoom', start: at(14) });
     expect(late).toMatchObject({ title: '1:1', platform: null, waitingOn: ['Granola'], state: 'late' });
     expect(now - Date.parse(late.end)).toBeGreaterThan(WAIT_MS);
@@ -56,5 +56,23 @@ describe('Today: calls that ended with no note yet', () => {
   it('gives each call the calendar event Home opens', () => {
     const [c] = waitingCalls({ events: [ev('Design review', 14, [14, 45], { url: 'https://zoom.us/j/1', source: 'google-calendar', item: 'x' })], platformOf: zoom, joinOf: () => 'https://zoom.us/j/1', now });
     expect(c.event).toEqual({ id: 'Design review', title: 'Design review', start: at(14), end: at(14, 45), item: 'x', link: null, recurring: false, platform: 'zoom', join: 'https://zoom.us/j/1', calendar: 'google-calendar' });
+  });
+});
+
+describe('a call\'s own page while its notes are not filed', () => {
+  it('says which tool files them and whether they are on the way, late or not coming', () => {
+    expect(callNotesText({ state: 'waiting', waitingOn: ['Zoom My Notes'] })).toEqual({ title: 'Notes from Zoom My Notes are on their way', line: expect.stringContaining('a few minutes after a call ends') });
+    expect(callNotesText({ state: 'late', waitingOn: ['Granola', 'Zoom My Notes'] }).title).toBe('No notes from Granola or Zoom My Notes yet');
+    expect(callNotesText({ state: 'none', waitingOn: [] }).title).toBe('No notes for this call');
+  });
+
+  it('finds the note filed for the call: from 15 minutes before its start to its end, the nearest its start', () => {
+    const call = { start: at(9), end: at(10) };
+    const filed = [{ file: '/v/early.md', date: at(8, 30) }, { file: '/v/a.md', date: at(8, 50) }, { file: '/v/b.md', date: at(9, 2) }, { file: '/v/after.md', date: at(10, 5) }];
+    expect(callNoteFile(filed, call)).toBe('/v/b.md');
+    // back to back: the next call's note, filed at 9:50, is not this call's while this call has its own
+    expect(callNoteFile([...filed, { file: '/v/next.md', date: at(9, 50) }], call)).toBe('/v/b.md');
+    expect(callNoteFile(filed.slice(3), call)).toBeNull();
+    expect(callNoteFile(filed, { start: 'soon', end: at(10) })).toBeNull();
   });
 });

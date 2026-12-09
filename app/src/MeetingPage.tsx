@@ -10,6 +10,7 @@ import { AgentRun } from './AgentActivity';
 import { AppIcon } from './NoteMeta';
 import { TypedTitle, toPageTop, useStuck, useToolbarDock, useAtEnd } from './StickyBar';
 import { JoinButton } from './UpNext';
+import { CallNotes } from './CallNotes';
 import { NoteEditor } from './editor/NoteEditor';
 import { IconLogs, IconNotes, IconRecord, IconSound } from './icons';
 import { Composer } from './Composer';
@@ -267,6 +268,8 @@ export function MeetingPage({ event: e, onBack, onOpenNote }: { event: CalendarE
       });
   };
   const at = new Date(e.start), end = new Date(e.end);
+  // a call that has ended: no Join, and its notes on the way show at the top (CallNotes)
+  const [ended] = useState(() => Date.parse(e.end) <= Date.now());
   const platform = e.platform ? PLATFORM_APP[e.platform] : null;
   const brief = data?.brief;
   // a meeting with too few past meetings, where Generate anyways is offered
@@ -298,7 +301,7 @@ export function MeetingPage({ event: e, onBack, onOpenNote }: { event: CalendarE
             <button className={tab === 'note' ? 'on' : ''} aria-pressed={tab === 'note'} aria-label="Note" data-tip="Note" onClick={() => pick('note')}><IconNotes width={16} height={16} /></button>
             <button className={tab === 'transcript' ? 'on' : ''} aria-pressed={tab === 'transcript'} aria-label="Transcript" data-tip="Transcript" onClick={() => pick('transcript')}><IconSound width={16} height={16} /></button>
           </div>}
-          {platform && e.join && <JoinButton id={platform.id} label="Join" name={platform.short} url={e.join} />}
+          {platform && e.join && !ended && <JoinButton id={platform.id} label="Join" name={platform.short} url={e.join} />}
           <button className="act-pill" onClick={record}><IconRecord width={15} height={15} /> Record</button>
           {mine.trim() && <button className="act-pill primary" disabled={savingMine} onClick={saveMine}>{savingMine ? 'Saving…' : 'Save updates'}</button>}
         </div>
@@ -318,6 +321,7 @@ export function MeetingPage({ event: e, onBack, onOpenNote }: { event: CalendarE
           </div>
         </div>
 
+        {ended && <CallNotes event={e} onNote={onOpenNote} />}
         {tab === 'note' && (
           <section className="mp-mine">
             <div className="my-notes-editor"><NoteEditor value={mine} onChange={keep} readOnly={false} placeholder="Type your notes for this meeting" autoFocus /></div>

@@ -299,3 +299,20 @@ export function needsReview(rows, opts = {}) {
   }
   return { items, total: items.length, files, folders };
 }
+
+// The marks of finding rows the decision log no longer counts as archived (main.js dropStaleFindingMarks): a batch
+// archived the row when it fixed the finding, and a later check flagged it again with new evidence. Clears the
+// archive, done and read marks on each such row, so it lists again, unread, in every count. Returns how many changed
+export function clearStaleFindingMarks(state, findings = [], prefix = 'r:find:') {
+  let n = 0;
+  for (const f of findings) {
+    if (f.archived) continue;
+    const id = `${prefix}${f.key}`;
+    if (!state.archived?.[id] && !state.done?.[id]) continue;
+    if (state.archived) delete state.archived[id];
+    if (state.done) delete state.done[id];
+    if (state.read) delete state.read[id];
+    n += 1;
+  }
+  return n;
+}

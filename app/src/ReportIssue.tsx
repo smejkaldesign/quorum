@@ -6,8 +6,9 @@ import { DESCRIPTION_MAX, MAX_SHOTS, MAX_SHOT_BYTES, MAX_TOTAL_SHOT_BYTES, TITLE
 
 // The Report issue sheet. openReport() (issueReport.ts) opens it from the avatar menu, the crash page or any error that
 // stays on screen. Two steps: Write (title, description, screenshots by drag and drop, paste or file pick) and Review,
-// which shows exactly the text that goes out and lets the person remove any screenshot or log line before Send. Note
-// names and paths stay masked unless the person turns them on. Mounted once beside the window's root error boundary
+// which reads back the title, description and screenshots, with Include app logs on. More details folds open to the
+// exact text that goes out and the log lines, each of which can be removed before Send. Note names and paths stay
+// masked unless the person turns them on. Mounted once beside the window's root error boundary
 // (main.tsx), so the crash page of the whole window can open it too.
 type Step = 'write' | 'review' | 'sent';
 type Open = { req: ReportRequest; prep: IssueReportPrep; n: number };
@@ -65,6 +66,8 @@ function ReportSheet({ req, prep, onClose }: { req: ReportRequest; prep: IssueRe
   const [description, setDescription] = useState(start.description);
   const [shots, setShots] = useState<string[]>(prep.screenshot ? [prep.screenshot] : []);
   const [withPaths, setWithPaths] = useState(false);
+  // the app's recent log lines go with the report unless the person turns them off
+  const [logs, setLogs] = useState(true);
   // indexes of the log lines the person removed; the same index in either masked or unmasked list
   const [dropped, setDropped] = useState<Set<number>>(new Set());
   // off until the person turns it on: a report is anonymous by default
@@ -86,7 +89,8 @@ function ReportSheet({ req, prep, onClose }: { req: ReportRequest; prep: IssueRe
     setShots(r.shots);
     setNote(r.dropped ? `A report holds ${MAX_SHOTS} screenshots; ${r.dropped} did not fit.` : unreadable ? `${unreadable === 1 ? 'One image' : `${unreadable} images`} could not be read or stayed over 2 MB.` : '');
   };
-  const lines = (withPaths ? prep.linesWithPaths : prep.lines).filter((_l, i) => !dropped.has(i));
+  const allLines = withPaths ? prep.linesWithPaths : prep.lines;
+  const lines = logs ? allLines.filter((_l, i) => !dropped.has(i)) : [];
   const draft = { at, view: prep.view, title: title.slice(0, TITLE_MAX), description: description.slice(0, DESCRIPTION_MAX), logLines: lines, runId: prep.runId, screenshots: shots, attachAccount: attach && !!prep.account };
   const empty = !title.trim() && !description.trim();
   const tooBig = shotsTotal(shots) > MAX_TOTAL_SHOT_BYTES;
@@ -115,26 +119,36 @@ function ReportSheet({ req, prep, onClose }: { req: ReportRequest; prep: IssueRe
     </ul>
   );
 
+  const back = () => setStep('write');
   if (step === 'review') return (
-    <Modal titleId="report-title" title="Review the report" className="report-sheet" onClose={sending ? undefined : onClose} locked={sending}>
-      <p>This is everything that will be sent, to the Quorum team only. Remove anything you would rather keep.</p>
-      <pre className="report-preview" aria-label="The text that will be sent">{reportPreview(draft, prep)}</pre>
+    <Modal titleId="report-title" title="Review the report" className="report-sheet" onClose={sending ? undefined : onClose} onBack={back} backLabel="Back to editing" locked={sending}>
+      <p className="muted">Check it over, then send it to the Quorum team.</p>
+      <dl className="report-read">
+        <dt>Title</dt><dd>{title.trim() || <span className="muted">No title</span>}</dd>
+        <dt>Description</dt><dd>{description.trim() || <span className="muted">No description</span>}</dd>
+      </dl>
       {shotList}
-      {(withPaths ? prep.linesWithPaths : prep.lines).length > 0 && (
-        <>
-          <h3 className="report-h">Log lines</h3>
-          <ul className="report-lines">
-            {(withPaths ? prep.linesWithPaths : prep.lines).map((l, i) => (dropped.has(i) ? null : (
-              <li key={i}><code>{l}</code><button className="report-remove" aria-label={`Remove log line ${i + 1}`} data-tip="Remove" onClick={() => setDropped(new Set(dropped).add(i))}><IconClose width={12} height={12} /></button></li>
-            )))}
-          </ul>
-          <div className="report-switch"><Toggle on={withPaths} onChange={setWithPaths} label="Include note names and paths" /><span>Include note names and paths in the log lines</span></div>
-        </>
-      )}
+      {allLines.length > 0 && <div className="report-switch"><Toggle on={logs} onChange={setLogs} label="Include app logs" /><span>Include app logs, so the team can see what Quorum was doing</span></div>}
       {prep.account && <div className="report-switch"><Toggle on={attach} onChange={setAttach} label="Attach my account" /><span>Attach my account ({prep.account.email}) so the team can reply</span></div>}
+      <details className="report-more">
+        <summary>More details</summary>
+        <p className="muted">This is everything that will be sent, to the Quorum team only. Remove anything you would rather keep.</p>
+        <pre className="report-preview" aria-label="The text that will be sent">{reportPreview(draft, prep)}</pre>
+        {logs && allLines.length > 0 && (
+          <>
+            <h3 className="report-h">Log lines</h3>
+            <ul className="report-lines">
+              {allLines.map((l, i) => (dropped.has(i) ? null : (
+                <li key={i}><code>{l}</code><button className="report-remove" aria-label={`Remove log line ${i + 1}`} data-tip="Remove" onClick={() => setDropped(new Set(dropped).add(i))}><IconClose width={12} height={12} /></button></li>
+              )))}
+            </ul>
+            <div className="report-switch"><Toggle on={withPaths} onChange={setWithPaths} label="Include note names and paths" /><span>Include note names and paths in the log lines</span></div>
+          </>
+        )}
+      </details>
       {tooBig && <p className="set-error" role="alert">The screenshots add up to more than 5 MB. Remove one to send.</p>}
       {error && <p className="set-error" role="alert">{error}</p>}
-      <ModalActions start={<button className="link-btn" disabled={sending} onClick={() => setStep('write')}>Back</button>}>
+      <ModalActions start={<button className="link-btn" disabled={sending} onClick={back}>Back</button>}>
         <button className="pill" disabled={sending} onClick={onClose}>Cancel</button>
         <button className="pill primary" disabled={sending || empty || tooBig} onClick={send}>{sending ? 'Sending…' : 'Send report'}</button>
       </ModalActions>
