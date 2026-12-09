@@ -260,6 +260,7 @@ contextBridge.exposeInMainWorld('quorum', {
   connectorKeyTest: (id, key, baseUrl) => ipcRenderer.invoke('connector-key-test', id, key, baseUrl),
   calendar: () => ipcRenderer.invoke('calendar'),
   calendarTodayCalls: () => ipcRenderer.invoke('calendar-today-calls'),
+  callNote: (ev) => ipcRenderer.invoke('call-note', ev),
   calendarStatus: () => ipcRenderer.invoke('calendar-status'),
   calendarSync: () => ipcRenderer.invoke('calendar-sync'),
   onCalendarChanged: on('calendar-changed'),

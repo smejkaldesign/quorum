@@ -2,7 +2,7 @@ import './startup-flags.js';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, net, powerMonitor, screen, session, shell, systemPreferences, Tray, utilityProcess } from 'electron';
 import { NEEDS_SOURCE, NEEDS_TOOLS, SOURCES, claudeText, modelLabel, runModel, sourceStatus, stopClaudeText } from './models.js';
 import { BY_ID, cleanConnectors, cleanProviders, needsKey, providerFor, providersFromSource, sourceFromProviders } from './connectors/catalog.js';
-import { waitingCalls } from './todayCalls.js';
+import { waitingCalls, callNoteFile } from './todayCalls.js';
 import { connectorKey, removeConnectorKey, setConnectorKey, testSavedConnector } from './connectors/keys.js';
 import { createConnectGuard, guardIpc } from './connectors/connectGuard.js';
 import { createOverlap } from './connectors/mcpOverlap.js';
@@ -18,7 +18,7 @@ import { createTopics } from './graph/topics.js';
 import { applyUndo, sha, undoRecord } from './fixUndo.js';
 import { changedSince, createFixJournal, createNoteHashes, fixCheck, hashNotes, noteMemo, recoveryReason, rollback, writeCheckedNote } from './fixJournal.js';
 import { cancelError, cancelRuns, endFailed, holdFailed } from './fixFailures.js';
-import { chainSummary, freshItems, throttled } from './followUp.js';
+import { chainSummary, freshItems, roundItems, throttled } from './followUp.js';
 import { createGateStore, gatePasses, gateTriggers, verdictOf } from './gateRun.js';
 import { addAlias, linkSources, relinkMoved, retargetLinks, rewriteLinks, unlinkLine, unlinkTarget, writeAtomic } from './relink.js';
 import store from './store/index.js';
@@ -79,7 +79,7 @@ import { createGuardrails } from './guardrails.js';
 import { createPlatformCache, eventRef, matchPlatforms } from './meetingPlatforms.js';
 import { joinAdvice } from './joinAdvice.js';
 import { calendarWindow, normalizeDays } from './calendarWindow.js';
-import { ARCHIVE_AFTER, feedPage, feedRows, labelOf, needsReview } from './activityFeed.js';
+import { ARCHIVE_AFTER, clearStaleFindingMarks, feedPage, feedRows, labelOf, needsReview } from './activityFeed.js';
 import { groupByLine, issueMeta, issueOf } from './memoryHealth.js';
 import { LINK_RULE, LINK_RULE_VERSION, contextNote, isGenerated } from './linkRules.js';
 import { createDecisionLog, fingerprint } from './decisionLog.js';
@@ -142,7 +142,7 @@ const FEED_READS = new Set([
   'vault-file-issues', 'vault-link-health', 'vault-links-left', 'agent-activity-get', 'live-runs', 'keeper-status', 'memory-dots', 'memory-versions', 'memory-version',
   'fix-runs', 'guardrail-denials', 'guardrails-get', 'get-settings', 'confidential-marks', 'note-activity', 'history', 'brain', 'user', 'record-status', 'models-status',
   'update-status', 'env-status', 'calendar-status', 'meeting-sources', 'meetings-sources', 'meetings-dir', 'source-icons', 'library-icons', 'synced-folders',
-  'read-note', 'memory-review', 'meeting-brief', 'meeting-providers', 'memory-findings', 'memory-gate', 'memory-draft-status', 'memory-ignore-list', 'memory-rule-records',
+  'read-note', 'call-note', 'memory-review', 'meeting-brief', 'meeting-providers', 'memory-findings', 'memory-gate', 'memory-draft-status', 'memory-ignore-list', 'memory-rule-records',
   'memory-catchup-status', 'note-chats', 'read-chat', 'event-chats', 'calendar', 'oauth-accounts', 'mcp-status', 'cli-status', 'agents-status', 'claude-status',
   'model-source-status', 'decisions-status', 'screen-context-status', 'ax-status', 'kb-list', 'kb-notes', 'kb-files', 'kb-files-usage', 'kb-file-data', 'kb-hosted',
   'kb-hosted-note', 'kb-drive-status', 'kb-sync-list', 'kb-sync-grants', 'kb-import-progress',
@@ -2278,7 +2278,19 @@ function feedSources() {
   const links = linkItems.map((m) => { const a = says.get(`${ROW.link}${m.target.toLowerCase()}`); return { ...withMarks(m, left, declined), abs: path.join(b.vault, m.sources?.[0] ?? ''), ...(a ? { approve: a } : {}) }; });
   const v = b.vault;
   const runs = fixRunList().filter((r) => r.vault === v && (r.endedAt ?? r.queuedAt) > Date.now() - 7 * 86400000);
-  return { notes, memories, denials, junk: keeper.junk(), heldFacts: keeper.heldFacts(), links, runs, pastFixes: pastFixRows(), findings: findingsNow(), drafts: draftViews(), ignores: ignoreRows(), held: gateHeld(), state, guardFile: DENIAL_LOG };
+  const findings = findingsNow();
+  dropStaleFindingMarks(findings);
+  return { notes, memories, denials, junk: keeper.junk(), heldFacts: keeper.heldFacts(), links, runs, pastFixes: pastFixRows(), findings, drafts: draftViews(), ignores: ignoreRows(), held: gateHeld(), state, guardFile: DENIAL_LOG };
+}
+// Whether a finding is archived is the decision log's to say (findingsNow): a batch that fixed it, or an archive by hand,
+// records it there with the evidence it had. The Notifications marks only follow. A finding the log no longer counts
+// as archived (its evidence changed, so a check flagged it again) loses the archive and done marks a batch left on its
+// row and comes back unread, so Needs review, Unread and the Memory health list all count it. Saved without marking
+// the feed changed: the rows being built already read the marks after this
+function dropStaleFindingMarks(findings) {
+  const st = feedState();
+  if (!clearStaleFindingMarks(st, findings, ROW.finding)) return;
+  try { writeFileSync(feedStateFile, JSON.stringify(st)); } catch (e) { log('notifications state', e?.message); }
 }
 // the files the last build read, stat'ed 16 at a time; a file whose head or title is kept but out of date is read again
 async function feedPrefetch(files) {
@@ -4847,12 +4859,14 @@ async function settle(gated = false) {
   while (gateRunning) await new Promise((r) => setTimeout(r, 250));
   if (waiting || !gated) await gateNow();
 }
-// A batch the person approved, and its follow-ups: a batch's own writes can make new items (a person note it wrote
-// leaves meetings that name the person unlinked). Once a batch ends, a full sweep and the gate run, and the new items
-// Quorum may fix on its own (safeItems) run as the next batch of the same bulk Approve, at most FOLLOW_ROUNDS times.
-// When the chain ends, its summary goes on the run the person started: what was fixed, what could not be fixed and why,
-// what the follow-ups fixed, the new items left for the person and Needs review now
-const FOLLOW_ROUNDS = 2;
+// A batch the person approved, and its follow-ups. A batch holds back an item another item in it already changes the
+// note of, and its own writes can make new items (a person note it wrote leaves meetings that name the person
+// unlinked). Once a batch ends, a full sweep and the gate run; then the approved items still waiting, and the new items
+// Quorum may fix on its own (safeItems), run as the next batch of the same bulk Approve, while a round has something to
+// run, at most FOLLOW_ROUNDS times. When the chain ends, its summary goes on the run the person started: what was fixed,
+// what could not be fixed and why, the approved items still waiting and why, the new items left for the person and
+// Needs review now
+const FOLLOW_ROUNDS = 8;
 const followBase = new Map();
 async function followUp(run) {
   const b = brain();
@@ -4869,13 +4883,19 @@ async function followUp(run) {
     if (same() && !recordingNow()) {
       const fresh = freshItems(gatedItems(), { ...base, notesOf });
       const safe = safeItems(fresh, b);
+      // the approved items a batch held back, still in review; one that failed in this chain is Blocked, not retried
+      const failed = new Set(fixRunList().filter((r) => r.kind === 'batch' && r.batch === run.batch).flatMap((r) => (r.items ?? []).filter((i) => i.status === 'error').map((i) => i.id)));
+      const approved = base.approved ?? new Set();
+      const list = roundItems({ waiting: approved.size ? gatedItems({ ids: [...approved] }) : [], safe, approved, failed });
       const busy = fixRunList().some((r) => r.vault === b.vault && (r.status === 'queued' || r.status === 'running'));
-      const plan = safe.length && !busy ? buildPlan(safe) : null;
+      const plan = list.length && !busy ? buildPlan(list) : null;
       if (plan?.ok.length) {
         for (const i of safe) base.ran.add(i.id);
-        log('memory follow-up', `round ${run.round + 1}`, `${plan.ok.length} items`);
-        following(run, `Applying ${plan.ok.length} follow-up ${plan.ok.length === 1 ? 'fix' : 'fixes'} the first ones made possible`);
-        startPlan(plan, safe, { actor: 'auto', batch: run.batch, round: run.round + 1 });
+        const held = plan.ok.filter((id) => base.approved?.has(id)).length;
+        log('memory follow-up', `round ${run.round + 1}`, `${plan.ok.length} items`, `${held} held back before`);
+        following(run, held ? `Applying the ${plan.ok.length === 1 ? 'fix' : `${plan.ok.length} fixes`} that had to wait for the ones before` : `Applying ${plan.ok.length} follow-up ${plan.ok.length === 1 ? 'fix' : 'fixes'} the first ones made possible`);
+        // the person approved the held-back items, so a round that runs any of them runs as theirs
+        startPlan(plan, list, { actor: held ? base.actor ?? currentActor() : 'auto', batch: run.batch, round: run.round + 1 });
         return;
       }
     }
@@ -4885,7 +4905,12 @@ async function followUp(run) {
   const root = chain.find((r) => r.round === 0) ?? run;
   delete root.following;
   const fresh = base && same() ? freshItems(gatedItems(), { ...base, notesOf }).length : 0;
-  root.summary = chainSummary(chain, { fresh, left: (await feedCounts()).review.total });
+  // the approved items still waiting, with the reasons the planner gives for each (no automatic fix, a note that changed)
+  const still = base?.approved && same() ? gatedItems({ ids: [...base.approved] }) : [];
+  const stillPlan = still.length ? buildPlan(still) : null;
+  const waiting = stillPlan ? [...stillPlan.held, ...stillPlan.skipped] : [];
+  feedCache.touch();
+  root.summary = chainSummary(chain, { fresh, left: (await feedCounts()).review.total, waiting });
   followBase.delete(run.batch);
   fixEmit(root);
   fixRunsSave();
@@ -4978,11 +5003,14 @@ ipcMain.handle('fix-plan', (_e, ids, exclude, include) => planView(gatedItems({ 
 handleAction('fix-plan-apply', (_e, ids, exclude, opts, include) => {
   const items = gatedItems({ ids: pickedIds(ids) });
   const note = opts?.saveNote === true ? savePlanNote(planView(items, idList(exclude), idList(include))) : null;
-  const plan = buildPlan(items, { exclude: [...planExclude(items, idList(exclude), idList(include))] });
+  const left = planExclude(items, idList(exclude), idList(include));
+  const plan = buildPlan(items, { exclude: [...left] });
   // the review items there are now, so the follow-up pass tells the items this batch's writes made from the ones before
   const start = plan.ok.length ? new Set(reviewItems({ drafts: false }).map((i) => i.id)) : null;
-  const run = plan.ok.length ? startPlan(plan, items, { round: 0 }) : null;
-  if (run) followBase.set(run.batch, { start, ran: new Set(), touched: new Set() });
+  const actor = currentActor();
+  const run = plan.ok.length ? startPlan(plan, items, { actor, round: 0 }) : null;
+  // approved: every item the person approved, so the follow-ups run the ones this batch held back (two fixes of one note)
+  if (run) followBase.set(run.batch, { start, ran: new Set(), touched: new Set(), approved: new Set(items.filter((i) => !left.has(i.id)).map((i) => i.id)), actor });
   return { run, note };
 });
 
@@ -5521,6 +5549,8 @@ ipcMain.handle('calendar-today-calls', async () => {
   const mine = [userCache?.email, gcal.status?.().account].map((x) => String(x ?? '').toLowerCase()).filter(Boolean);
   return waitingCalls({ events, filed: meetingIndex(), sources: settings.sources ?? {}, platformOf: (e) => callLink(e).platform, joinOf: (e) => callLink(e).join, isSelf: (a) => !!a.self || mine.includes(String(a.email ?? '').toLowerCase()) });
 });
+// the note filed for a call that has ended, once there is one: its meeting page then opens the note (MeetingPage.tsx)
+ipcMain.handle('call-note', (_e, ev) => callNoteFile(meetingIndex(), { start: ev?.start, end: ev?.end }));
 ipcMain.handle('calendar', async () => {
   const c = calSettings();
   const win = calendarWindow(c.days);

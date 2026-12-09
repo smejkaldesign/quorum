@@ -332,7 +332,7 @@ export type FeedSort = 'unread' | 'recent' | 'az';
 export type FeedSummary = { line: string; sub: string | null; ask?: { question: string; suggest: 'approve' | 'reject'; why: string; problem: string; solution: string; value: string; recommendation: string }; problem?: string; solution?: string; value?: string; recommendation?: string };
 export type FixStep = { label: string; at: number; endedAt: number | null };
 // what a bulk Approve and its follow-up batches did, once the last one ended (main.js followUp)
-export type FixSummary = { at: number; fixed: number; followed: number; failed: number; blocked: number; reasons: { text: string; n: number }[]; fresh: number; left: number };
+export type FixSummary = { at: number; fixed: number; followed: number; failed: number; blocked: number; reasons: { text: string; n: number }[]; waiting?: number; waitReasons?: { text: string; n: number }[]; fresh: number; left: number };
 export type FixRun = { round?: number; summary?: FixSummary; following?: string; id: string; key: string; target: string; title: string; rel: string; status: 'queued' | 'running' | 'success' | 'error'; queuedAt: number; startedAt: number | null; endedAt: number | null; steps: FixStep[]; outcome: string | null; error: string | null; dismissedAt: number | null; batch?: string | null; itemAt?: number | null; undoable?: boolean; undoneAt?: number | null; problem?: string; solution?: string; value?: string; recommendation?: string; meta?: [string, string][]; showBanner?: boolean; kind?: 'batch'; auto?: boolean; actor?: string; by?: string; items?: BatchItem[]; groups?: { id: string; label: string; count: number }[]; rolledBack?: boolean; cancelled?: boolean; interrupted?: boolean };
 // one item of a batch run, with its own state while the batch works
 // error: why the item failed on its own; rolledBack: it was fixed, then put back when the whole batch rolled back
@@ -660,6 +660,7 @@ declare global {
       pickPhoto(): Promise<Settings>;
       calendar(): Promise<{ connected: boolean; status: string; events: CalendarEvent[]; days: number | 'week'; showAll: boolean; hidden: number }>;
       calendarTodayCalls(): Promise<TodayCall[]>;
+      callNote(ev: { start: string; end: string }): Promise<string | null>;
       calendarStatus(): Promise<CalendarSettings>;
       calendarSync(): Promise<{ ok: true } | { error: string }>;
       onCalendarChanged(cb: () => void): Unsub;
@@ -934,4 +935,4 @@ declare global {
 
 // a call that ended today with no note yet (todayCalls.js): which connected tools should file it, and whether the
 // notes are still expected (waiting), overdue (late) or not coming from any connected tool (none)
-export type TodayCall = { id: string; title: string; start: string; end: string; platform: 'zoom' | 'meet' | 'teams' | null; waitingOn: string[]; state: 'waiting' | 'late' | 'none'; event: CalendarEvent };
+export type TodayCall = { id: string; title: string; start: string; end: string; platform: 'zoom' | 'meet' | 'teams' | null; waitingOn: string[]; sources: string[]; state: 'waiting' | 'late' | 'none'; event: CalendarEvent };

@@ -623,6 +623,12 @@ export function LinkHealth({ focus, isLive, onReview, onClose, onChanged }: {
               <ul className="fix-summary-why">{summary.reasons.map((r) => <li key={r.text}>{r.n} × {r.text}</li>)}</ul>
             </>
           )}
+          {(summary.waiting ?? 0) > 0 && (
+            <>
+              <p>{summary.waiting} of the items you approved could not run in a batch, so {summary.waiting === 1 ? 'it waits' : 'they wait'} in Needs review for your decision:</p>
+              <ul className="fix-summary-why">{(summary.waitReasons ?? []).map((r) => <li key={r.text}>{r.n} × {r.text}</li>)}</ul>
+            </>
+          )}
           {summary.fresh > 0 && <p>The fixes turned up {summary.fresh} new {summary.fresh === 1 ? 'item' : 'items'} that {summary.fresh === 1 ? 'needs' : 'need'} your decision.</p>}
           <p>{summary.left ? `Needs review now: ${summary.left}.` : 'Nothing is left to review.'}</p>
           <ModalActions>

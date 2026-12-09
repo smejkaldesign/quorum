@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FEED_KINDS, FEED_SORTS, feedPage, feedRows, labelOf } from '../activityFeed.js';
+import { FEED_KINDS, FEED_SORTS, clearStaleFindingMarks, feedPage, feedRows, labelOf, needsReview } from '../activityFeed.js';
 import { detailsOf } from '../notificationSummary.js';
 
 const T = (m) => new Date(Date.UTC(2026, 10, 1, 9, m)).toISOString();
@@ -319,5 +319,23 @@ describe('past fixes to check', () => {
     const page = feedPage([r], { tab: 'archived', archived: [r.id], done: [r.id] });
     expect(page.items[0]).toMatchObject({ archived: true, done: true });
     expect(feedPage([r], { review: true, archived: [r.id], done: [r.id] }).items).toEqual([]);
+  });
+});
+
+describe('a fixed finding flagged again', () => {
+  const finding = (key, archived) => ({ key, at: '2026-12-09T18:36:00.000Z', rel: `notes/${key}.md`, title: key, problem: 'p', proposal: 'q', rule: 'note.meeting-links', archived });
+  it('loses the marks a batch left, so Needs review counts it the same as the list', () => {
+    const findings = [finding('a', false), finding('b', true), finding('c', false)];
+    const at = '2026-12-09T18:35:00.000Z';
+    // a batch fixed a and b; c was never fixed
+    const state = { archived: { 'r:find:a': at, 'r:find:b': at }, done: { 'r:find:a': at, 'r:find:b': at }, read: { 'r:find:a': at, 'r:find:b': at }, unread: {} };
+    const rows = feedRows({ findings });
+    const marks = () => ({ archived: Object.keys(state.archived), done: Object.keys(state.done) });
+    expect(needsReview(rows, marks()).total).toBe(1);
+    expect(clearStaleFindingMarks(state, findings)).toBe(1);
+    expect(state.archived).toEqual({ 'r:find:b': at });
+    expect(state.read['r:find:a']).toBeUndefined();
+    expect(needsReview(rows, marks()).items.map((r) => r.id).sort()).toEqual(['r:find:a', 'r:find:c']);
+    expect(clearStaleFindingMarks(state, findings)).toBe(0);
   });
 });

@@ -25,14 +25,15 @@ export function waitingCalls({ events = [], filed = [], sources = {}, platformOf
     // a meeting has a call link or someone else invited; a block such as Lunch or Focus time has neither and gets no notes
     if (!platform && !(e.attendees ?? []).some((a) => !isSelf(a))) continue;
     const waitingOn = [];
-    if (sources.granola?.connected) waitingOn.push('Granola');
-    if (platform === 'zoom' && sources.zoom?.connected) waitingOn.push('Zoom My Notes');
+    const from = [];
+    if (sources.granola?.connected) { waitingOn.push('Granola'); from.push('granola'); }
+    if (platform === 'zoom' && sources.zoom?.connected) { waitingOn.push('Zoom My Notes'); from.push('zoom'); }
     const state = !waitingOn.length ? 'none' : now - end < WAIT_MS ? 'waiting' : 'late';
     const id = e.id ?? `${e.start}|${e.title ?? ''}`;
     const title = e.title || 'Untitled meeting';
     // the calendar event as Home opens one: its meeting page, the same as an upcoming call's
     const event = { id, title, start: e.start, end: e.end, item: e.item ?? null, link: e.link ?? null, recurring: !!e.recurring, platform, join: joinOf(e) ?? null, calendar: e.source ?? e.calendar ?? null };
-    out.push({ id, title, start: e.start, end: e.end, platform, waitingOn, state, event });
+    out.push({ id, title, start: e.start, end: e.end, platform, waitingOn, sources: from, state, event });
   }
   return out.sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
 }
@@ -43,6 +44,23 @@ export function waitingLine({ state, waitingOn }) {
   if (state === 'waiting') return `Waiting for your notes. They show up here once ${names} finishes them.`;
   if (state === 'late') return `No notes from ${names} yet. If ${names} did not record this call, none will come.`;
   return 'No notes for this call.';
+}
+
+// what a call's own page says while its notes are not filed: a heading and a line under it
+export function callNotesText({ state, waitingOn }) {
+  const names = waitingOn.length > 1 ? `${waitingOn.slice(0, -1).join(', ')} or ${waitingOn.at(-1)}` : waitingOn[0];
+  if (state === 'waiting') return { title: `Notes from ${names} are on their way`, line: `${names} finishes its notes a few minutes after a call ends. They show here as soon as Quorum has them.` };
+  if (state === 'late') return { title: `No notes from ${names} yet`, line: `If ${names} did not record this call, none will come. Check now asks again.` };
+  return { title: 'No notes for this call', line: `${NONE_TIP} None of them is set up to file this call.` };
+}
+
+// a note filed from SAME_CALL_MS before a call's start to its end is the call's (the same test waitingCalls uses):
+// filed [{ file, date }], the newest first when several match
+export function callNoteFile(filed = [], { start, end } = {}) {
+  const s = Date.parse(start ?? ''), e = Date.parse(end ?? '');
+  if (Number.isNaN(s) || Number.isNaN(e)) return null;
+  const hits = filed.map((n) => ({ file: n.file, t: Date.parse(n.date ?? '') })).filter((n) => n.file && n.t >= s - SAME_CALL_MS && n.t <= e);
+  return hits.sort((a, b) => b.t - a.t)[0]?.file ?? null;
 }
 
 // the tip on a call no connected tool files: where notes can come from
