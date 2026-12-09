@@ -69,7 +69,7 @@ contextBridge.exposeInMainWorld('quorum', {
   pickMeetingsDir: () => ipcRenderer.invoke('pick-meetings-dir'),
   neverListTemplate: () => ipcRenderer.invoke('never-list-template'),
   history: () => ipcRenderer.invoke('history'),
-  readNote: (file) => ipcRenderer.invoke('read-note', file),
+  readNote: (file, opts) => ipcRenderer.invoke('read-note', file, opts),
   newChat: () => ipcRenderer.invoke('new-chat'),
   loadChat: (id) => ipcRenderer.invoke('load-chat', id),
   vaultTree: () => ipcRenderer.invoke('vault-tree'),

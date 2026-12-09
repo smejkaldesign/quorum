@@ -1,5 +1,6 @@
 import { BackButton } from './BackButton';
 import { NoteMeta } from './NoteMeta';
+import { sourceApp } from './AppChip';
 import { TypedTitle, toPageTop, useStuck, useToolbarDock, useAtEnd } from './StickyBar';
 import markProd from '../assets/quorum-mark.png';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -223,6 +224,12 @@ export function NoteReader({ note: initial, dayLabel, peopleLine, onBack, chat =
   }, [turns, live, step]);
 
   const reload = async () => { const n = await window.quorum.readNote(note.file); if (n) setNote(n); };
+  // a notetaker filed this meeting before its notes: read the note again until they arrive
+  useEffect(() => {
+    if (!note.pending) return;
+    const t = setInterval(() => { window.quorum.readNote(note.file, { silent: true }).then((n) => { if (!n || n.pending || typed.current.note || typed.current.summary) return; setNote(n); if (n.parts?.summary) setShowing('summary'); setEditKey((k) => k + 1); }).catch(() => {}); }, 30000);
+    return () => clearInterval(t);
+  }, [note.pending, note.file]);
   // named after its first answer, the file can move: the reader follows it
   useEffect(() => window.quorum.onNoteRenamed((d) => { if (d.from === note.file) window.quorum.readNote(d.to).then((n) => { if (n) setNote(n); }); }), [note.file]);
 
@@ -303,6 +310,7 @@ export function NoteReader({ note: initial, dayLabel, peopleLine, onBack, chat =
           )}
           {note.transcript?.length ? <SavedTranscript turns={note.transcript} /> : !note.summarizable && <p className="no-transcript">No transcript yet. Start recording now to create one.</p>}
         </>}
+        {(showing === 'note' || showing === 'summary') && note.pending && <PendingNotes source={note.source ?? null} date={note.date ?? null} />}
         {(showing === 'note' || showing === 'summary') && note.withheld && <p className="muted withheld-note">This note has withheld lines, so edit it in your vault.</p>}
         {(showing === 'note' || showing === 'summary') && (
           // Note and Summary edit in place; a note with withheld lines stays read-only
@@ -365,3 +373,24 @@ export function NoteReader({ note: initial, dayLabel, peopleLine, onBack, chat =
 }
 
 export { joinParts };
+
+// What a meeting note shows while its notetaker has not written the notes yet. In the first hours after the start the
+// meeting may still be on, or the notetaker still writing; after that the notetaker had none when Quorum filed it
+const RECENT_MS = 3 * 60 * 60 * 1000;
+function PendingNotes({ source, date }: { source: string | null; date: string | null }) {
+  const app = source ? sourceApp(source).name : 'The notetaker';
+  const at = Date.parse(date ?? '');
+  // the time the page opened, so the line holds still while the page stays open
+  const [now] = useState(() => Date.now());
+  const recent = Number.isNaN(at) || now - at < RECENT_MS;
+  return (
+    <div className="notes-pending" role="status">
+      {recent
+        ? <p className="shimmer">Notes are still being made</p>
+        : <p>No notes from {app} yet</p>}
+      <p className="muted">{recent
+        ? `If the meeting is still going, ${app} writes its notes after it ends. They show here as soon as Quorum gets them.`
+        : `${app} had no notes for this meeting when Quorum filed it. Quorum checks again each time it syncs ${app}.`}</p>
+    </div>
+  );
+}

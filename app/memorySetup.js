@@ -30,9 +30,12 @@ import { BUDGET, INSTRUCTION_NAME } from './rules/instructions.js';
 import { bodyOf, DAY, meetingInstance } from './rules/common.js';
 import { ENTITY_FOLDERS, entityId, folderKind, noteKind } from './graph/extract.js';
 import { CAPS as MODEL_CAPS, DEFAULT_CAP as MODEL_CAP } from './memoryModelPass.js';
+import { copyEntry, missingLines } from './rules/meetingCopies.js';
+import { idsOfProps, sameCopy } from './cli/sameMeeting.mjs';
+import { setFrontmatterKey } from './frontmatter.js';
 
 // the ops this module runs for a finding item (main.js runOp hands them here)
-export const SETUP_OPS = new Set(['create', 'mention', 'alias', 'merge', 'split', 'movefacts', 'summary', 'confirm']);
+export const SETUP_OPS = new Set(['create', 'mention', 'alias', 'merge', 'split', 'movefacts', 'summary', 'confirm', 'dropcopy']);
 // the model pass's choice per vault (memoryModelPass.js): off until the person turns it on, and its token cap per run
 export { CAPS as MODEL_CAPS, DEFAULT_CAP as MODEL_CAP } from './memoryModelPass.js';
 export const FRESH_DAYS = 90;
@@ -188,6 +191,36 @@ export async function runSetupOp(item, o, { step, keep, vault, written = new Set
     keep(o.rel);
     writeAtomic(vaultPath(vault, o.rel), mergeText(read(o.rel), drop, { title: dn.title, names: [o.alias, dn.title, base(o.drop), ...dn.aliases] }));
     await step(`Moving ${o.drop} to the Trash`);
+    keep(o.drop, false, true);
+    await trash(vaultPath(vault, o.drop));
+  } else if (o.op === 'dropcopy') {
+    // a second copy of one meeting (rules/meetingCopies.js): checked again here, since a meeting note is otherwise
+    // never sent to the Trash
+    need(o.rel); need(o.drop);
+    const keepText = read(o.rel), dropText = read(o.drop);
+    const kp = parseNote(o.rel, keepText).props, dp = parseNote(o.drop, dropText).props;
+    const a = copyEntry(kp, o.rel), b = copyEntry(dp, o.drop);
+    if (!sameCopy(a, b)) throw new Error(`“${o.drop}” is no longer a copy of “${o.rel}”, so Quorum kept both. Review it again`);
+    fresh(o.rel); fresh(o.drop);
+    const hidden = unindexedLinkers(vault, o.drop, new Set(vindex.rels()));
+    if (hidden.length) throw new Error(`${hidden.length === 1 ? 'A note' : `${hidden.length} notes`} Quorum does not read ${hidden.length === 1 ? 'links' : 'link'} to “${o.drop}”, so Quorum kept it. Their links would open nothing`);
+    const sources = [...new Set(vindex.backlinks(o.drop).map((x) => x.rel))].filter((r) => r !== o.rel && r !== o.drop);
+    for (const r of sources) fresh(r);
+    if (sources.length) {
+      await step(`Pointing the links in ${sources.length} ${sources.length === 1 ? 'note' : 'notes'} at ${o.rel}`);
+      for (const r of sources) keep(r);
+      rewriteLinks({ vault, mapping: new Map([[o.drop, o.rel]]), sources, resolve: (t, f) => vindex.resolve(t, f), allRels: vindex.rels(), aliasesOf: () => [] });
+    }
+    // the lines only the copy holds go under a heading in the kept note, so nothing the copy says is lost, and the
+    // copy's ids go on the kept note: a link to the copy and a later import of it reach the kept note
+    const extra = missingLines(keepText, dropText);
+    const ids = [...new Set([...String(kp.copy_ids ?? '').split(/\s+/), ...idsOfProps(dp)].filter(Boolean))];
+    await step(extra.length ? `Adding the ${extra.length === 1 ? 'line' : `${extra.length} lines`} only ${o.drop} holds to ${o.rel}` : `Noting ${o.drop} as a copy of ${o.rel}`);
+    keep(o.rel);
+    let next = setFrontmatterKey(read(o.rel), 'copy_ids', JSON.stringify(ids.join(' ')));
+    if (extra.length) next = `${next.replace(/\s*$/, '')}\n\n## From the other copy\n\n${extra.map((l) => `- ${l}`).join('\n')}\n`;
+    writeAtomic(vaultPath(vault, o.rel), next);
+    await step(`Moving the copy ${o.drop} to the Trash`);
     keep(o.drop, false, true);
     await trash(vaultPath(vault, o.drop));
   } else if (o.op === 'split') {

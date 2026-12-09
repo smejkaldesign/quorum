@@ -36,8 +36,9 @@ export function importPrompt({ source, server, since = null, limit = LIMIT, tran
     ] : []),
     `3. Call the "quorum" MCP server's import_meeting tool once per meeting with: source "${source.id}", id (the meeting's id in ${source.name}), title, date (ISO 8601), participants (names), url, and body (the notes as markdown, kept as close to the original wording as the tool allows; do not summarize further).`,
     ...(transcripts ? [`   The person asked Quorum to file transcripts: when ${source.name} has the meeting's transcript, pass it as transcript, word for word.`] : []),
-    '4. import_meeting answers skipped:true for a meeting Quorum already has or must not file; move on without changes.',
-    '5. When done, answer with one line: "Imported N, skipped M" and nothing else.',
+    `   When ${source.name} has no notes for a meeting yet, still call import_meeting with an empty body; Quorum fills the note in when a later run imports it with its notes.`,
+    '4. import_meeting answers skipped:true for a meeting Quorum already has or must not file, and updated:true when it filled in a note that had no notes yet; move on without changes.',
+    '5. When done, answer with one line: "Imported N, updated U, skipped M" and nothing else.',
   ].join('\n');
 }
 
@@ -82,10 +83,11 @@ export function runnerCommand(runnerId, { server, prompt, quorum, model = null }
   throw new Error(`Unknown runner ${runnerId}`);
 }
 
-// the last line of a json or text answer that reads "Imported N, skipped M"
+// the last line of a json or text answer that reads "Imported N, updated U, skipped M" (or, from an older prompt,
+// "Imported N, skipped M"); a filled-in note counts as imported
 export function parseSummary(text) {
-  const m = String(text ?? '').match(/Imported\s+(\d+),\s*skipped\s+(\d+)/i);
-  return m ? { imported: Number(m[1]), skipped: Number(m[2]) } : null;
+  const m = String(text ?? '').match(/Imported\s+(\d+),\s*(?:updated\s+(\d+),\s*)?skipped\s+(\d+)/i);
+  return m ? { imported: Number(m[1]) + Number(m[2] ?? 0), skipped: Number(m[3]) } : null;
 }
 
 const countNotes = (dir) => { try { return readdirSync(dir).filter((f) => f.endsWith('.md')).length; } catch { return 0; } };

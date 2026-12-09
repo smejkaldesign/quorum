@@ -50,7 +50,8 @@ export const DATED = /\d{4}-\d{2}-\d{2}/;
 // same monthly all-hands on two dates, two 1:1s with the same person) are separate notes: no rule proposes merging one
 // into another or sending it to the Trash, and the merge steps refuse to (memorySetup.js runSetupOp, reviewItems.js
 // findingItem, memoryDraft.js). The duplicate rules leave them out, byte-identical copies too: a copy of one meeting is
-// for a person to sort out, and Quorum offers no fix that could remove a meeting note
+// for a person to sort out. The one exception is a copy one notetaker filed twice for the same meeting, same title and
+// start time (rules/meetingCopies.js), which its own step checks again before the copy goes to the Trash
 const MEETING_DIR = /(^|\/)(\d+[-_ ]*)?(meetings?|meeting[-_ ]?notes?|1[-_:]?(on[-_ ]?)?1s?|one[-_ ]?on[-_ ]?ones?|standups?)(\/|$)/i;
 const MEETING_TYPE = /^(meetings?|meeting[-_ ]?notes?|1[-_:]?(on[-_ ]?)?1|one[-_ ]?on[-_ ]?one|standup)$/i;
 export function meetingInstance(rel, props = {}) {

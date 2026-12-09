@@ -16,6 +16,7 @@ import { keeperHome, learnedFileIn, learnedLines } from './learned.mjs';
 import { MEMORY_TOOLS, memoryTool } from './memoryTools.mjs';
 import { untrusted } from './untrusted.mjs';
 import { meetingIndex, sameMeeting } from './sameMeeting.mjs';
+import { notesPending } from './meetingBody.mjs';
 import { devBlocked } from './devGuard.mjs';
 
 // a development copy of the app keeps its data in Quorum Dev (app/edition.js); QUORUM_ENV=development reads that folder
@@ -222,6 +223,23 @@ function statusline() {
 // transcript filing for that source in Quorum; otherwise it is dropped and the answer says so. A meeting another source
 // already filed for the same calendar event is skipped (sameMeeting.mjs)
 const yamlStr = (s) => JSON.stringify(String(s));
+// next with every frontmatter key of prev that next does not set, each with its indented lines; the person's own
+// choices (PREV_WINS) keep prev's value
+const PREV_WINS = new Set(['visibility']);
+function keepOwnKeys(prev, next) {
+  const block = (t) => { const m = /^---\n([\s\S]*?)\n---\n/.exec(t); return m ? m[1].split('\n') : null; };
+  const keyOf = (l) => /^([\w-]+):/.exec(l)?.[1] ?? null;
+  const was = block(prev);
+  if (!was || !block(next)) return next;
+  const mine = new Set(was.map(keyOf).filter((k) => k && PREV_WINS.has(k)));
+  next = next.replace(/^---\n([\s\S]*?)\n---\n/, (_m, b) => `---\n${b.split('\n').filter((l) => !mine.has(keyOf(l))).join('\n')}\n---\n`);
+  const now = block(next);
+  const have = new Set(now.map(keyOf).filter(Boolean));
+  const extra = [];
+  let on = false;
+  for (const l of was) { const k = keyOf(l); if (k) on = !have.has(k); if (on) extra.push(l); }
+  return extra.length ? next.replace(/^---\n([\s\S]*?)\n---\n/, (_m, b) => `---\n${b}\n${extra.join('\n')}\n---\n`) : next;
+}
 const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'meeting';
 async function importMeeting({ source, id, title, date, participants = [], url = null, body = '', transcript = '' }) {
   const src = String(source ?? '').toLowerCase();
@@ -234,10 +252,16 @@ async function importMeeting({ source, id, title, date, participants = [], url =
   const root = meetingsDir();
   if (!root) throw new Error('Quorum has no meeting notes folder yet. Connect your memory system in Quorum first.');
   const dir = path.join(root, src);
+  // a meeting Quorum has is skipped, unless it was filed before the source had its notes (meetingBody.mjs) and the
+  // notes are here now: then its note is filled in where it is, after the same checks a new meeting gets
+  let refill = null;
   for (const f of existsSync(dir) ? readdirSync(dir) : []) {
     if (!f.endsWith('.md')) continue;
-    const head = readFileSync(path.join(dir, f), 'utf8').slice(0, 2000);
-    if (new RegExp(`^(?:source_id|${src.replace(/-/g, '_')}_id):\\s*"?${sid.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"?\\s*$`, 'm').test(head)) return { skipped: true, file: path.relative(root, path.join(dir, f)) };
+    const had = readFileSync(path.join(dir, f), 'utf8');
+    if (!new RegExp(`^(?:source_id|${src.replace(/-/g, '_')}_id):\\s*"?${sid.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"?\\s*$`, 'm').test(had.slice(0, 2000))) continue;
+    const close = had.indexOf('\n---', 3);
+    if (close > 0 && notesPending(had.slice(had.indexOf('\n', close + 1) + 1)) && !notesPending(String(body ?? ''))) { refill = { file: path.join(dir, f), had }; break; }
+    return { skipped: true, file: path.relative(root, path.join(dir, f)) };
   }
   const when = date && !isNaN(Date.parse(date)) ? new Date(date).toISOString() : new Date().toISOString();
   // a meeting that names an opted-out company is never filed; the running app also checks the calendar invite at that time
@@ -247,7 +271,7 @@ async function importMeeting({ source, id, title, date, participants = [], url =
   const withheld = await ask('meeting_withheld', { title: title ?? '', start: when }, 5000).then((r) => r?.reason ?? null, () => null);
   if (withheld) return { skipped: true, withheld };
   // one calendar event, one note: a meeting another source already filed is skipped too (cli/sameMeeting.mjs)
-  if (date && !isNaN(Date.parse(date))) { const other = sameMeeting(meetingIndex(root), { date: when, title, source: src }); if (other) return { skipped: true, elsewhere: other.source, file: path.relative(root, other.file) }; }
+  if (!refill && date && !isNaN(Date.parse(date))) { const other = sameMeeting(meetingIndex(root), { date: when, title, source: src, id: sid }); if (other) return { skipped: true, elsewhere: other.source, file: path.relative(root, other.file) }; }
   const people = (Array.isArray(participants) ? participants : []).map((p) => String(p?.name ?? p).replace(/[\r\n]+/g, ' ').trim()).filter(Boolean).slice(0, 50);
   // the link is written unquoted, so it must be one line: a line break would add keys such as visibility: public
   const link = url && /^https?:\/\/\S+$/.test(String(url)) ? String(url) : null;
@@ -258,17 +282,22 @@ async function importMeeting({ source, id, title, date, participants = [], url =
     '---', '', `# ${title || 'Untitled meeting'}`, '', String(body ?? '').slice(0, 200000).trim(), '',
   ].join('\n');
   mkdirSync(dir, { recursive: true });
-  let file = path.join(dir, `${when.slice(0, 10)}-${slug(title || 'meeting')}.md`);
-  if (existsSync(file)) file = file.replace(/\.md$/, `-${sid.slice(0, 8).replace(/[^a-z0-9]/gi, '')}.md`);
-  if (existsSync(file)) throw new Error('A note with this name already exists');
+  let file = refill?.file ?? path.join(dir, `${when.slice(0, 10)}-${slug(title || 'meeting')}.md`);
+  if (!refill && existsSync(file)) file = file.replace(/\.md$/, `-${sid.slice(0, 8).replace(/[^a-z0-9]/gi, '')}.md`);
+  if (!refill && existsSync(file)) throw new Error('A note with this name already exists');
   const said = String(transcript ?? '').slice(0, 2000000).trim();
   const fileIt = !!said && settings().sources?.[src]?.syncTranscripts === true;
   let out = text;
   if (fileIt) {
     const rel = `transcripts/${path.basename(file)}`;
     mkdirSync(path.join(dir, 'transcripts'), { recursive: true });
-    writeFileSync(path.join(dir, rel), ['---', 'type: transcript', `transcript_of: ${yamlStr(sid)}`, `title: ${yamlStr(`${title || 'Untitled meeting'} (transcript)`)}`, `date: ${when}`, `source: ${src}`, 'visibility: private', '---', '', `# ${title || 'Untitled meeting'} · Transcript`, '', said, ''].join('\n'), { flag: 'wx' });
+    writeFileSync(path.join(dir, rel), ['---', 'type: transcript', `transcript_of: ${yamlStr(sid)}`, `title: ${yamlStr(`${title || 'Untitled meeting'} (transcript)`)}`, `date: ${when}`, `source: ${src}`, 'visibility: private', '---', '', `# ${title || 'Untitled meeting'} · Transcript`, '', said, ''].join('\n'), { flag: refill ? 'w' : 'wx' });
     out = text.replace('\nimported_by: agent', `\nimported_by: agent\ntranscript: ${rel}`);
+  }
+  if (refill) {
+    // keys Quorum or the person set on the note since (visibility, keep_private, a confidential mark) stay
+    writeFileSync(file, keepOwnKeys(refill.had, out));
+    return { updated: true, file: path.relative(root, file), transcript: !said ? 'none' : fileIt ? 'filed' : 'not filed: transcript filing is off for this source in Quorum' };
   }
   writeFileSync(file, out, { flag: 'wx' });
   return { skipped: false, file: path.relative(root, file), transcript: !said ? 'none' : fileIt ? 'filed' : 'not filed: transcript filing is off for this source in Quorum' };
