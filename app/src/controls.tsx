@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { FOCUSABLE, trapTarget } from './focusTrap';
+import { IconBack } from './icons';
 
 export function Row({ icon, title, desc, hint, children, busy }: { icon: ReactNode; title: ReactNode; desc: ReactNode; hint?: string; children?: ReactNode; busy?: boolean }) {
   return (
@@ -34,9 +35,10 @@ export function useMenu() {
 
 // a centered sheet over a dimmed scrim. A press on the scrim or Escape calls onClose; locked ignores both while work runs.
 // escape={false} is for sheets that listen for Escape on the window themselves
-export function Modal({ titleId, title, className, role = 'dialog', describedBy, onClose, escape = true, locked, children }: {
+// onBack: a step after the first one; a back arrow sits left of the title and goes to the step before
+export function Modal({ titleId, title, className, role = 'dialog', describedBy, onClose, onBack, backLabel = 'Back', escape = true, locked, children }: {
   titleId: string; title: ReactNode; className?: string; role?: 'dialog' | 'alertdialog'; describedBy?: string;
-  onClose?: () => void; escape?: boolean; locked?: boolean; children?: ReactNode;
+  onClose?: () => void; onBack?: () => void; backLabel?: string; escape?: boolean; locked?: boolean; children?: ReactNode;
 }) {
   return (
     <div className="palette-scrim" onMouseDown={onClose && ((e) => { if (e.target === e.currentTarget && !locked) onClose(); })}
@@ -49,7 +51,9 @@ export function Modal({ titleId, title, className, role = 'dialog', describedBy,
           const next = trapTarget(items, document.activeElement as HTMLElement | null, e.shiftKey);
           if (next) { e.preventDefault(); next.focus(); }
         }}>
-        <h2 id={titleId}>{title}</h2>
+        {onBack
+          ? <div className="modal-head"><button className="icon-btn modal-back" aria-label={backLabel} data-tip={backLabel} disabled={locked} onClick={onBack}><IconBack width={18} height={18} /></button><h2 id={titleId}>{title}</h2></div>
+          : <h2 id={titleId}>{title}</h2>}
         {children}
       </div>
     </div>

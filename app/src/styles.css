@@ -2553,6 +2553,9 @@ button.meta-pill:hover:not(:disabled), a.meta-pill:hover, .nf-toggle:hover, .nf-
    text lines up with the buttons above it. Only the heading # links and the hover backgrounds of list rows reach past
    it, by their own negative margins */
 .doc { max-width: var(--page-w); padding-left: 0; padding-right: 0; width: calc(100% - 80px); box-sizing: border-box; }
+/* a note or meeting in the reader sits in .history, whose own 40px sides already hold it in: its text spans the full
+   width, edge to edge with the bar above and the dock below */
+.reader .doc { width: 100%; }
 .end.embedded .end-bar, .end-bar, .end-dock, .chat-thread { max-width: var(--page-w); }
 .end.embedded .end-bar, .end-dock { width: calc(100% - 80px); }
 .set-col { max-width: calc(var(--page-w) + 80px); box-sizing: border-box; }
@@ -2924,6 +2927,17 @@ button.meta-pill:hover:not(:disabled), a.meta-pill:hover, .nf-toggle:hover, .nf-
 .report-lines li { display: flex; align-items: flex-start; gap: 8px; }
 .report-lines code { flex: 1; min-width: 0; font-size: 11.5px; line-height: 1.45; overflow-wrap: anywhere; color: var(--muted); }
 .report-switch { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: 13.5px; }
+/* a modal step after the first: the back arrow sits left of the title */
+.modal-head { display: flex; align-items: center; gap: 6px; margin: 0 0 8px -6px; }
+.modal-head h2 { margin: 0; }
+.modal-back { flex: none; }
+/* Review reads the report back: what the person wrote, as text and not as fields */
+.report-read { margin: 14px 0; display: grid; gap: 4px; }
+.report-read dt { font-size: 12px; font-weight: 500; color: var(--muted); }
+.report-read dd { margin: 0 0 10px; font-size: 15px; line-height: 1.5; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.report-more { margin-top: 16px; border-top: 1px solid var(--line-2); padding-top: 12px; }
+.report-more summary { cursor: pointer; font-size: 13.5px; color: var(--text-soft); }
+.report-more[open] summary { margin-bottom: 8px; }
 .crash-report { margin-top: 14px; }
 /* the sign-in choice: Google, the word or, then email, in one row that wraps on a narrow window */
 .set-card.form .set-line.acct-google { justify-content: flex-start; flex-wrap: wrap; gap: 12px; border-bottom: 0; }
