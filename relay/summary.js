@@ -53,7 +53,7 @@ export async function handleNotes(req, res, { clients, config, log = () => {}, f
     if (!notesLimit.allow(user.userId)) throw new RelayError('rate_limit', 'Too many notes requests in the last minute. Try again shortly.', 429);
     const connector = user.voice[r.kind] ? await connectorSecret(clients.db, user.voice[r.kind], r.kind) : null;
     try { model = pickModel({ step: r.kind, connector, quorumKey: config.keys.anthropic, openaiModel: config.openaiModel }); }
-    catch (err) { throw new RelayError('connector', err.message, 400); }
+    catch (err) { log('notes_connector_unusable', { kind: r.kind, message: err.message }); throw new RelayError('connector', 'This step has no model it can use. Check the connectors in Settings, Admin.', 400); }
     if (model.counted) {
       const a = await allowance(clients.db, r.workspaceId);
       if (a.remaining <= 0) throw new RelayError('allowance', 'This workspace has used its managed hours for the month.', 402);

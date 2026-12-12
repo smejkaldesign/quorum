@@ -102,6 +102,14 @@ describe('notes route limits', () => {
     assert.equal(JSON.parse(res.body).code, 'rate_limit');
     assert.equal(called, false);
   });
+  it('answers a fixed sentence when the step cannot use a model, and logs why', async () => {
+    const logged = [];
+    const res = fakeRes();
+    await handleNotes(fakeReq(body()), res, deps({ config: relayConfig({ keys: {} }), log: (event, data) => logged.push({ event, data }) }));
+    assert.equal(res.status, 400);
+    assert.equal(JSON.parse(res.body).error, 'This step has no model it can use. Check the connectors in Settings, Admin.');
+    assert.match(logged.find((l) => l.event === 'notes_connector_unusable').data.message, /not set up/);
+  });
   it('refuses a body over 1 MB', async () => {
     const res = fakeRes();
     await handleNotes(fakeReq(body({ about: 'x'.repeat(1024 * 1024) })), res, deps());
