@@ -1,6 +1,6 @@
 // text in, streamed text out, for the two model shapes the relay speaks: Anthropic Messages and OpenAI chat completions
 // (which also covers openai_compatible connectors by base URL). onDelta gets each new piece of text.
-import { checkConnectorUrl } from './safeUrl.js';
+import { checkConnectorUrl, pinnedFetch } from './safeUrl.js';
 
 const ANTHROPIC = { url: 'https://api.anthropic.com/v1/messages', version: '2023-06-01' };
 export const ANTHROPIC_MODELS = { summary: 'claude-haiku-5-5', notes: 'claude-sonnet-5-5' };
@@ -40,16 +40,18 @@ export async function streamAnthropic({ key, model, system, prompt, maxTokens = 
   return acc.trim();
 }
 
-// the base URL can come from a workspace admin, so it passes the public-https guard first and redirects are refused
-export async function streamOpenAI({ key, baseUrl = 'https://api.openai.com/v1', model, system, prompt, maxTokens = 8192, onDelta, signal, fetchImpl = fetch, lookup }) {
-  await checkConnectorUrl(baseUrl, { lookup });
-  const r = await fetchImpl(`${baseUrl.replace(/\/+$/, '')}/chat/completions`, {
+export const OPENAI_BASE = 'https://api.openai.com/v1';
+
+// the base URL can come from a workspace admin, so it passes the public-https guard first and the request connects to
+// the address the guard approved (pinnedFetch), never to a second DNS answer. connect is replaceable for tests.
+export async function streamOpenAI({ key, baseUrl = OPENAI_BASE, model, system, prompt, maxTokens = 8192, onDelta, signal, lookup, pin = null, connect = pinnedFetch }) {
+  const approved = pin ?? await checkConnectorUrl(baseUrl, { lookup });
+  const r = await connect(`${baseUrl.replace(/\/+$/, '')}/chat/completions`, {
     method: 'POST',
-    redirect: 'error',
     headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
     body: JSON.stringify({ model, max_tokens: maxTokens, stream: true, messages: [{ role: 'system', content: system }, { role: 'user', content: prompt }] }),
     signal,
-  });
+  }, approved);
   if (!r.ok) { const data = await r.json().catch(() => ({})); throw new Error(`${new URL(baseUrl).host} ${r.status}: ${data.error?.message ?? r.statusText}`); }
   let acc = '';
   await readLines(r.body, (line) => {

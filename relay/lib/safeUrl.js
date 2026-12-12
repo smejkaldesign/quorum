@@ -2,7 +2,9 @@
 // public internet. The relay runs inside a private network, so an admin-set URL could otherwise reach internal
 // services or the cloud metadata address with the connector key attached.
 import { lookup as dnsLookup } from 'node:dns/promises';
+import { request as httpsRequest } from 'node:https';
 import { isIP } from 'node:net';
+import { Readable } from 'node:stream';
 
 export const CONNECTOR_URL_REFUSED = 'The connector base URL is not allowed. Use a public https:// address.';
 
@@ -62,7 +64,8 @@ export function isBlockedAddress(ip) {
   return true;
 }
 
-// the parsed URL when it is safe to call, else an error carrying the fixed message; detail says why, for the log only
+// the parsed URL and the one address the request must use when it is safe to call, else an error carrying the fixed
+// message; detail says why, for the log only
 export async function checkConnectorUrl(raw, { lookup = dnsLookup } = {}) {
   const refuse = (detail) => Object.assign(new Error(CONNECTOR_URL_REFUSED), { code: 'connector_url', detail });
   let url;
@@ -80,5 +83,30 @@ export async function checkConnectorUrl(raw, { lookup = dnsLookup } = {}) {
   if (!addresses.length) throw refuse('no addresses');
   const bad = addresses.find(isBlockedAddress);
   if (bad) throw refuse(`address ${bad}`);
-  return url;
+  return { url, host, address: addresses[0], family: isIP(addresses[0]) };
+}
+
+// a fetch-shaped POST over node:https that connects only to the address checkConnectorUrl approved. DNS is never asked
+// again, so a name that answers a public address to the check and a private one a moment later cannot redirect the
+// request. TLS still verifies the certificate against the host name, and a redirect is refused.
+export function pinnedFetch(target, { method = 'GET', headers = {}, body = null, signal } = {}, pin, requestImpl = httpsRequest) {
+  return new Promise((resolve, reject) => {
+    const u = new URL(target);
+    const pinned = (_name, opts, cb) => (opts?.all ? cb(null, [{ address: pin.address, family: pin.family }]) : cb(null, pin.address, pin.family));
+    const host = u.hostname.replace(/^\[|\]$/g, '');
+    const req = requestImpl({
+      protocol: u.protocol, hostname: host, port: u.port || undefined, path: `${u.pathname}${u.search}`, method, signal,
+      headers: body ? { ...headers, 'content-length': Buffer.byteLength(body) } : headers,
+      lookup: pinned, ...(isIP(host) ? {} : { servername: host }),
+    }, (res) => {
+      const status = res.statusCode ?? 0;
+      if (status >= 300 && status < 400) { res.resume(); reject(new Error(`The connector answered a redirect (${status}), which is refused.`)); return; }
+      const h = new Headers();
+      for (const [k, v] of Object.entries(res.headers)) if (v != null) h.set(k, Array.isArray(v) ? v.join(', ') : String(v));
+      resolve(new Response([204, 205, 304].includes(status) ? null : Readable.toWeb(res), { status, statusText: res.statusMessage ?? '', headers: h }));
+    });
+    req.on('error', reject);
+    if (body) req.write(body);
+    req.end();
+  });
 }

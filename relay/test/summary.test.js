@@ -65,19 +65,19 @@ describe('streamed replies', () => {
   });
   it('collects OpenAI chat deltas up to [DONE] and honours the base URL', async () => {
     const calls = [];
-    const fetchImpl = async (url, init) => { calls.push({ url, init }); return new Response(sseBody(['data: {"choices":[{"delta":{"role":"assistant"}}]}', 'data: {"choices":[{"delta":{"content":"Hel"}}]}', 'data: {"choices":[{"delta":{"content":"lo"}}]}', 'data: [DONE]']), { status: 200 }); };
-    const text = await streamOpenAI({ key: 'k', baseUrl: 'https://llm.example.com/v1/', model: 'm', system: 's', prompt: 'p', onDelta: () => {}, fetchImpl, lookup: publicLookup });
+    const connect = async (url, init, pin) => { calls.push({ url, init, pin }); return new Response(sseBody(['data: {"choices":[{"delta":{"role":"assistant"}}]}', 'data: {"choices":[{"delta":{"content":"Hel"}}]}', 'data: {"choices":[{"delta":{"content":"lo"}}]}', 'data: [DONE]']), { status: 200 }); };
+    const text = await streamOpenAI({ key: 'k', baseUrl: 'https://llm.example.com/v1/', model: 'm', system: 's', prompt: 'p', onDelta: () => {}, connect, lookup: publicLookup });
     assert.equal(text, 'Hello');
     assert.equal(calls[0].url, 'https://llm.example.com/v1/chat/completions');
     assert.equal(calls[0].init.headers.authorization, 'Bearer k');
-    assert.equal(calls[0].init.redirect, 'error');
+    assert.equal(calls[0].pin.address, '93.184.215.14', 'the request goes to the address the check approved');
   });
   it('refuses a connector base URL on a private address before sending the key', async () => {
     let called = false;
-    const fetchImpl = async () => { called = true; return new Response('', { status: 200 }); };
+    const connect = async () => { called = true; return new Response('', { status: 200 }); };
     const privateLookup = async () => [{ address: '10.0.0.5', family: 4 }];
-    await assert.rejects(streamOpenAI({ key: 'k', baseUrl: 'https://llm.example.com/v1', model: 'm', system: 's', prompt: 'p', onDelta: () => {}, fetchImpl, lookup: privateLookup }), { code: 'connector_url', message: 'The connector base URL is not allowed. Use a public https:// address.' });
-    await assert.rejects(streamOpenAI({ key: 'k', baseUrl: 'http://llm.example.com/v1', model: 'm', system: 's', prompt: 'p', onDelta: () => {}, fetchImpl, lookup: publicLookup }), { code: 'connector_url' });
+    await assert.rejects(streamOpenAI({ key: 'k', baseUrl: 'https://llm.example.com/v1', model: 'm', system: 's', prompt: 'p', onDelta: () => {}, connect, lookup: privateLookup }), { code: 'connector_url', message: 'The connector base URL is not allowed. Use a public https:// address.' });
+    await assert.rejects(streamOpenAI({ key: 'k', baseUrl: 'http://llm.example.com/v1', model: 'm', system: 's', prompt: 'p', onDelta: () => {}, connect, lookup: publicLookup }), { code: 'connector_url' });
     assert.equal(called, false);
   });
 });
