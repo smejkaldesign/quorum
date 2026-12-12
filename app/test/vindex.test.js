@@ -148,6 +148,75 @@ describe('graph reuse', () => {
   });
 });
 
+describe('relinking only the edited notes', () => {
+  // everything the index says about links, read through its public calls, so two indexes can be compared
+  const linksOf = (index) => Object.fromEntries(index.rels().sort().map((rel) => [rel, {
+    // a new note sits last in an index that grew and in walk order in a fresh one, so backlinks compare as a set here;
+    // the order test below covers order
+    back: index.backlinks(rel).map((b) => `${b.rel}:${b.line}`).sort(),
+    out: index.outgoing(rel).map((o) => JSON.stringify(o)),
+    missing: index.unresolved(rel),
+  }]));
+  it('gives the same links as a full relink after edits, alias changes, adds and removals', async () => {
+    vault = mkdtempSync(path.join(tmpdir(), 'vindex-'));
+    const N = 40;
+    let seed = 7;
+    const rnd = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; };
+    const body = (i) => {
+      const links = Array.from({ length: 1 + rnd(4) }, () => (rnd(6) === 0 ? `[[missing-${rnd(5)}]]` : rnd(5) === 0 ? `[[alias-${rnd(N)}]]` : `[[n-${rnd(N)}]]`));
+      const alias = rnd(4) === 0 ? `aliases: [alias-${rnd(N)}]\n` : '';
+      return `---\ntitle: N${i}\n${alias}---\n# N${i}\n\n${links.join(' ')}\n`;
+    };
+    for (let i = 0; i < N; i++) write(`${i % 3 ? 'a' : 'b'}/n-${i}.md`, body(i));
+    const index = await openReady();
+    for (let round = 0; round < 30; round++) {
+      const i = rnd(N + 5);
+      const rel = `${i % 3 ? 'a' : 'b'}/n-${i}.md`;
+      const kind = rnd(10);
+      if (kind === 0 && index.rels().includes(rel)) rmSync(path.join(vault, rel));
+      else write(rel, body(i));
+      index.syncPaths([rel]);
+      const fresh = await openReady();
+      expect(linksOf(index)).toEqual(linksOf(fresh));
+      fresh.stop();
+    }
+    index.stop();
+  });
+
+  it('keeps backlinks in index order when a note in the middle is edited', async () => {
+    vault = mkdtempSync(path.join(tmpdir(), 'vindex-'));
+    for (const n of ['a', 'b', 'c', 'd']) write(`${n}.md`, `# ${n}\n\n[[t]]\n`);
+    write('t.md', '# t\n');
+    const index = await openReady();
+    const order = index.backlinks('t.md').map((b) => b.rel);
+    expect(order).toEqual(['a.md', 'b.md', 'c.md', 'd.md']);
+    write('b.md', '# b\n\nNo link now.\n');
+    index.syncPaths(['b.md']);
+    expect(index.backlinks('t.md').map((b) => b.rel)).toEqual(['a.md', 'c.md', 'd.md']);
+    write('b.md', '# b\n\nBack: [[t]] and [[t]]\n');
+    index.syncPaths(['b.md']);
+    expect(index.backlinks('t.md').map((b) => b.rel)).toEqual(['a.md', 'b.md', 'b.md', 'c.md', 'd.md']);
+    index.stop();
+  });
+
+  it('resolves a link again when the note it named gains or loses an alias', async () => {
+    vault = mkdtempSync(path.join(tmpdir(), 'vindex-'));
+    write('a.md', '# a\n\n[[Acme]]\n');
+    write('b.md', '# b\n');
+    const index = await openReady();
+    expect(index.unresolved('a.md')).toEqual(['Acme']);
+    write('b.md', '---\naliases: [Acme]\n---\n# b\n');
+    index.syncPaths(['b.md']);
+    expect(index.unresolved('a.md')).toEqual([]);
+    expect(index.backlinks('b.md').map((x) => x.rel)).toEqual(['a.md']);
+    write('b.md', '# b\n');
+    index.syncPaths(['b.md']);
+    expect(index.unresolved('a.md')).toEqual(['Acme']);
+    expect(index.backlinks('b.md')).toEqual([]);
+    index.stop();
+  });
+});
+
 describe('linkHealth', () => {
   it('keeps its answer until the index changes, then reflects edits and deletes', async () => {
     vault = mkdtempSync(path.join(tmpdir(), 'vindex-'));

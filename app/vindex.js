@@ -152,21 +152,63 @@ export function createVaultIndex({ vault, root = null, onLinks = () => {}, isExc
       forward.set(rel, out);
       if (missing.length) unresolved.set(rel, missing);
     }
+    resolved = true;
   }
+
+  // An edit that neither adds nor removes a note nor changes a note's aliases leaves every name resolving as before, so
+  // only the edited notes' own links are resolved again and their entries in backward patched. Each touched backward
+  // list is put back in index order, the order a full relink gives. resolved: a full relink ran since the last note
+  // was added or removed, so resolve() knows every note
+  let resolved = false;
+  function relinkSome(rels) {
+    dirty();
+    const touched = new Set();
+    for (const rel of rels) {
+      for (const { to } of forward.get(rel) ?? []) {
+        touched.add(to);
+        const left = (backward.get(to) ?? []).filter((b) => b.from !== rel);
+        if (left.length) backward.set(to, left); else backward.delete(to);
+      }
+      const out = [];
+      const missing = [];
+      for (const link of files.get(rel).note.links) {
+        const to = resolve(link.target, rel);
+        if (to && to !== rel) { out.push({ to, link }); touched.add(to); (backward.get(to) ?? backward.set(to, []).get(to)).push({ from: rel, link }); }
+        else if (!to && linksReady && !paths.at(link.target, rel)) missing.push(link);
+      }
+      forward.set(rel, out);
+      if (missing.length) unresolved.set(rel, missing); else unresolved.delete(rel);
+    }
+    if (!touched.size) return;
+    const at = new Map();
+    let i = 0;
+    for (const rel of files.keys()) at.set(rel, i++);
+    for (const to of touched) backward.get(to)?.sort((a, b) => at.get(a.from) - at.get(b.from));
+  }
+  // re-reads one indexed note; true when the change can be relinked on its own (see relinkSome)
+  function reload(rel, st) {
+    const before = files.get(rel);
+    const aliases = before ? noteAliases(before.note).join('\n') : null;
+    load(rel, st);
+    const after = files.get(rel);
+    return !!before && !!after && noteAliases(after.note).join('\n') === aliases;
+  }
+  const relinkChanged = (changed, local) => { if (local && resolved) relinkSome(changed); else { relink(); rememberAll(); } };
 
   // compare what's on disk with what's indexed; cheap enough (stat only) to run after every burst of changes
   function syncAll() {
     const seen = new Set();
     const changed = [];
+    let local = true;
     for (const rel of walk(vault, '', isExcludedPath, [])) {
       seen.add(rel);
       let st;
       try { st = statSync(path.join(vault, rel)); } catch { continue; }
       const f = files.get(rel);
-      if (!f || f.mtime !== st.mtimeMs || f.size !== st.size) { load(rel, st); changed.push(rel); }
+      if (!f || f.mtime !== st.mtimeMs || f.size !== st.size) { if (!reload(rel, st)) local = false; changed.push(rel); }
     }
-    for (const rel of [...files.keys()]) if (!seen.has(rel)) { files.delete(rel); changed.push(rel); }
-    if (changed.length) { relink(); rememberAll(); }
+    for (const rel of [...files.keys()]) if (!seen.has(rel)) { files.delete(rel); changed.push(rel); local = false; }
+    if (changed.length) relinkChanged(changed, local);
     if (Date.now() - pathsAt >= PATHS_MS) void refreshPaths();
     built = true;
     return changed;
@@ -178,24 +220,30 @@ export function createVaultIndex({ vault, root = null, onLinks = () => {}, isExc
   function syncPathsOnly(rels) {
     const changed = [];
     let everything = false;
+    let local = true;
     for (const rel of rels) {
       if (!rel || skipped(rel)) continue;
       let st = null;
       try { st = statSync(path.join(vault, rel)); } catch {}
       if (st?.isDirectory()) { everything = true; break; }
       if (!st) {
-        if (rel.endsWith('.md')) { if (files.delete(rel)) { dirty(); changed.push(rel); } }
+        if (rel.endsWith('.md')) { if (files.delete(rel)) { dirty(); changed.push(rel); local = false; } }
         else if (dirs.has(rel)) { everything = true; break; }
         continue;
       }
       if (!rel.endsWith('.md')) continue;
-      if (isExcludedPath(rel)) { if (files.delete(rel)) { dirty(); changed.push(rel); } continue; }
+      if (isExcludedPath(rel)) { if (files.delete(rel)) { dirty(); changed.push(rel); local = false; } continue; }
       const f = files.get(rel);
-      if (!f || f.mtime !== st.mtimeMs || f.size !== st.size) { load(rel, st); changed.push(rel); }
+      if (!f || f.mtime !== st.mtimeMs || f.size !== st.size) { if (!reload(rel, st)) local = false; changed.push(rel); }
     }
     // a folder moved: the walk finds the rest and relinks, so the files read above are reported with it
-    if (everything) return [...new Set([...changed, ...syncAll()])];
-    if (changed.length) { relink(); rememberAll(); }
+    if (everything) {
+      resolved = false;
+      const rest = syncAll();
+      if (changed.length && !rest.length) { relink(); rememberAll(); }
+      return [...new Set([...changed, ...rest])];
+    }
+    if (changed.length) relinkChanged(changed, local);
     return changed;
   }
 
@@ -244,6 +292,7 @@ export function createVaultIndex({ vault, root = null, onLinks = () => {}, isExc
   // window's first questions. Answers during the build see what is loaded so far; the watcher starts once it is done
   async function start() {
     const t0 = Date.now();
+    resolved = false;
     const rels = walk(vault, '', isExcludedPath, []);
     for (let i = 0; i < rels.length; i += BATCH) {
       for (const rel of rels.slice(i, i + BATCH)) {
@@ -499,7 +548,7 @@ export function createVaultIndex({ vault, root = null, onLinks = () => {}, isExc
   // the notes the new rules drop are reported too, so the readers beside the index (graph, search) let them go
   function rebuild() {
     const before = [...files.keys()];
-    dirty(); files.clear(); forward = new Map(); backward = new Map(); unresolved = new Map(); void refreshPaths();
+    dirty(); resolved = false; files.clear(); forward = new Map(); backward = new Map(); unresolved = new Map(); void refreshPaths();
     const read = syncAll();
     const changed = [...read, ...before.filter((rel) => !files.has(rel))];
     report(changed);
