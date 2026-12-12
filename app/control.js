@@ -8,6 +8,13 @@ export function privateDir(dir) {
   chmodSync(dir, 0o700);
 }
 
+// Any program running as this user can reach the socket, an AI tool with a shell included. Such a caller may turn
+// automatic listening off but never on: that choice records later calls, so the person makes it in the app
+export const AUTO_LISTEN_REFUSED = 'Turn on Listen automatically in Quorum, under Settings > Listening. The quorum command can only turn it off.';
+export function cliSettingRefusal(key, value) {
+  return key === 'autoListen' && value === true ? AUTO_LISTEN_REFUSED : null;
+}
+
 export function startControl(sockPath, handle, log) {
   rmSync(sockPath, { force: true });
   const server = net.createServer((conn) => {

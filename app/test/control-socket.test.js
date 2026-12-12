@@ -3,7 +3,7 @@ import net from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { privateDir, startControl } from '../control.js';
+import { AUTO_LISTEN_REFUSED, cliSettingRefusal, privateDir, startControl } from '../control.js';
 
 describe('control socket', () => {
   it('gives group and others no access from creation, ends 0600 and restores the umask', async () => {
@@ -32,5 +32,13 @@ describe('control socket', () => {
     chmodSync(loose, 0o755);
     privateDir(loose);
     expect(statSync(loose).mode & 0o777).toBe(0o700);
+  });
+
+  it('lets a caller turn automatic listening off, never on, and leaves other settings alone', () => {
+    expect(cliSettingRefusal('autoListen', true)).toBe(AUTO_LISTEN_REFUSED);
+    expect(AUTO_LISTEN_REFUSED).toMatch(/in Quorum/);
+    expect(cliSettingRefusal('autoListen', false)).toBeNull();
+    expect(cliSettingRefusal('model', 'opus')).toBeNull();
+    expect(cliSettingRefusal('suggestions', true)).toBeNull();
   });
 });

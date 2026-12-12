@@ -67,7 +67,7 @@ import { emptyState, finalNotes, mergeState, notesFromState, notesMarkdown, note
 import { buildTerms, orgOf, topNames } from './terms.js';
 import { MIX, TONES, addSound, addVoices, pickTone, spansOf, splitPiece } from './voices.js';
 import { applySpeakers, correctSpeaker, speakerOf, parseSpeakers, participantList, soloSpeakers, speakerView, speakersPrompt, speakersSystem } from './speakers.js';
-import { privateDir, startControl } from './control.js';
+import { cliSettingRefusal, privateDir, startControl } from './control.js';
 import { PROVIDERS as DECISION_PROVIDERS, connectedProvider, decide as decideRaw, removeDecisionsKey, setDecisionsKey } from './decisions.js';
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
@@ -6546,6 +6546,8 @@ async function control({ cmd, args = {} }) {
       if (value === 'true' || value === 'on') value = true;
       if (value === 'false' || value === 'off') value = false;
       if (!(key in CLI_SETTINGS) || !CLI_SETTINGS[key].includes(value)) throw new Error(`You can set: ${Object.entries(CLI_SETTINGS).map(([k, v]) => `${k} (${v.join(', ')})`).join('; ')}`);
+      const refused = cliSettingRefusal(key, value);
+      if (refused) throw new Error(refused);
       handlers['set-settings'](null, { [key]: value });
       toUI('settings', settings);
       return { [key]: value };
