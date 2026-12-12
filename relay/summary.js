@@ -3,7 +3,8 @@
 // The app redacts the turns before they leave the Mac, so the relay sees what the model sees and nothing more.
 import { notesPrompt, notesSystem, summaryPrompt } from '../app/notes.js';
 import { allowance, authorize, bearer, connectorSecret, RelayError } from './lib/auth.js';
-import { pickModel, streamAnthropic, streamOpenAI } from './lib/models.js';
+import { OPENAI_BASE, pickModel, streamAnthropic, streamOpenAI } from './lib/models.js';
+import { checkConnectorUrl } from './lib/safeUrl.js';
 import { usageEvent, writeUsage } from './lib/usage.js';
 import { createLimiter } from './platform.js';
 
@@ -41,7 +42,7 @@ export function buildPrompt(r) {
 
 const sse = (res, obj) => res.write(`data: ${JSON.stringify(obj)}\n\n`);
 
-export async function handleNotes(req, res, { clients, config, log = () => {}, fetchImpl = fetch, lookup, notesLimit = notesLimiter }) {
+export async function handleNotes(req, res, { clients, config, log = () => {}, fetchImpl = fetch, lookup, connect, notesLimit = notesLimiter }) {
   const t0 = Date.now();
   let r, model;
   try {
@@ -58,12 +59,22 @@ export async function handleNotes(req, res, { clients, config, log = () => {}, f
       const a = await allowance(clients.db, r.workspaceId);
       if (a.remaining <= 0) throw new RelayError('allowance', 'This workspace has used its managed hours for the month.', 402);
     }
+    // an OpenAI-shaped call goes to an admin-set URL: check it before the stream starts, so a refusal is a normal error
+    // answer with its code, and a resolver outage reads as temporary
+    let pin = null;
+    if (model.kind === 'openai') {
+      try { pin = await checkConnectorUrl(model.baseUrl ?? OPENAI_BASE, { lookup }); }
+      catch (err) {
+        log('notes_connector_url', { kind: r.kind, code: err.code ?? null, detail: err.detail ?? err.message });
+        throw err.code === 'connector_dns' ? new RelayError('connector_dns', err.message, 503) : new RelayError('connector', err.message, 400);
+      }
+    }
     const { system, prompt } = buildPrompt(r);
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
     const ac = new AbortController();
     req.on('close', () => ac.abort());
     const call = model.kind === 'anthropic' ? streamAnthropic : streamOpenAI;
-    const text = await call({ ...model, system, prompt, onDelta: (d) => sse(res, { delta: d }), signal: ac.signal, fetchImpl, lookup });
+    const text = await call({ ...model, system, prompt, onDelta: (d) => sse(res, { delta: d }), signal: ac.signal, fetchImpl, pin, ...(connect ? { connect } : {}) });
     sse(res, { done: true, chars: text.length });
     res.end();
     const row = usageEvent({ workspaceId: r.workspaceId, userId: user.userId, role: r.kind, seconds: 0, engine: model.model, connectorId: connector ? user.voice[r.kind] : null, meetingId: r.meetingId });
@@ -71,9 +82,8 @@ export async function handleNotes(req, res, { clients, config, log = () => {}, f
     log('notes_done', { kind: r.kind, model: model.model, counted: model.counted, turns: r.turns.length, chars: text.length, wallMs: Date.now() - t0 });
   } catch (err) {
     const status = err instanceof RelayError ? err.status : 500;
-    // a refused connector URL has a fixed message of its own; any other library or provider text stays in the log
-    const message = err instanceof RelayError || err.code === 'connector_url' ? err.message : 'The notes could not be generated.';
-    log('notes_failed', { kind: r?.kind ?? null, model: model?.model ?? null, status, message: err.message, detail: err.detail ?? null });
+    const message = err instanceof RelayError ? err.message : 'The notes could not be generated.';
+    log('notes_failed', { kind: r?.kind ?? null, model: model?.model ?? null, status, message: err.message });
     if (res.headersSent) { sse(res, { error: message }); res.end(); return; }
     res.writeHead(status, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ error: message, code: err instanceof RelayError ? err.code : 'server' }));

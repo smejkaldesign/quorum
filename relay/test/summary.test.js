@@ -110,6 +110,34 @@ describe('notes route limits', () => {
     assert.equal(JSON.parse(res.body).error, 'This step has no model it can use. Check the connectors in Settings, Admin.');
     assert.match(logged.find((l) => l.event === 'notes_connector_unusable').data.message, /not set up/);
   });
+  describe('an openai_compatible connector URL', () => {
+    const connectorDb = () => fakeDb({ tables: baseTables({ voice: { summary: 'CON1' } }), rpcs: { relay_connector_secret: () => ({ data: [{ workspace_id: WS, provider: 'openai_compatible', base_url: 'https://llm.example.com/v1', roles: ['summary'], secret: 'org-key' }], error: null }) } });
+    const run = async (lookup) => {
+      let connected = false;
+      const res = fakeRes();
+      await handleNotes(fakeReq(body()), res, deps({ clients: { anon, db: connectorDb() }, lookup, connect: async () => { connected = true; return new Response('', { status: 200 }); } }));
+      return { res, connected };
+    };
+    it('on a private address is refused before the stream starts, with the connector code', async () => {
+      const { res, connected } = await run(async () => [{ address: '10.0.0.7', family: 4 }]);
+      assert.equal(res.status, 400);
+      assert.deepEqual(JSON.parse(res.body), { error: 'The connector base URL is not allowed. Use a public https:// address.', code: 'connector' });
+      assert.equal(connected, false);
+    });
+    it('that DNS cannot resolve right now answers a temporary 503', async () => {
+      const { res, connected } = await run(async () => { throw Object.assign(new Error('getaddrinfo EAI_AGAIN'), { code: 'EAI_AGAIN' }); });
+      assert.equal(res.status, 503);
+      assert.deepEqual(JSON.parse(res.body), { error: 'The connector address could not be looked up right now. Try again shortly.', code: 'connector_dns' });
+      assert.equal(connected, false);
+    });
+    it('on a public address streams through the approved address', async () => {
+      let pinned = null;
+      const res = fakeRes();
+      await handleNotes(fakeReq(body()), res, deps({ clients: { anon, db: connectorDb() }, lookup: publicLookup, connect: async (_u, _i, pin) => { pinned = pin.address; return new Response(sseBody(['data: {"choices":[{"delta":{"content":"ok"}}]}', 'data: [DONE]']), { status: 200 }); } }));
+      assert.equal(res.status, 200);
+      assert.equal(pinned, '93.184.215.14');
+    });
+  });
   it('refuses a body over 1 MB', async () => {
     const res = fakeRes();
     await handleNotes(fakeReq(body({ about: 'x'.repeat(1024 * 1024) })), res, deps());

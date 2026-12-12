@@ -35,8 +35,10 @@ describe('connector base URL guard', () => {
     await assert.rejects(checkConnectorUrl('https://llm.example.com', { lookup: resolvesTo('93.184.215.14', '192.168.1.10') }), refused);
   });
 
-  it('refuses a host DNS cannot resolve', async () => {
-    await assert.rejects(checkConnectorUrl('https://llm.example.com', { lookup: async () => { throw new Error('ENOTFOUND'); } }), refused);
+  it('reports a host DNS cannot resolve as a temporary lookup failure', async () => {
+    const unresolved = { code: 'connector_dns', message: 'The connector address could not be looked up right now. Try again shortly.' };
+    await assert.rejects(checkConnectorUrl('https://llm.example.com', { lookup: async () => { throw Object.assign(new Error('getaddrinfo EAI_AGAIN'), { code: 'EAI_AGAIN' }); } }), unresolved);
+    await assert.rejects(checkConnectorUrl('https://llm.example.com', { lookup: async () => [] }), unresolved);
   });
 
   it('refuses IP literals in blocked ranges, including bracketed IPv6 and mapped forms', async () => {

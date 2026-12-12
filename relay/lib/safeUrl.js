@@ -7,6 +7,7 @@ import { isIP } from 'node:net';
 import { Readable } from 'node:stream';
 
 export const CONNECTOR_URL_REFUSED = 'The connector base URL is not allowed. Use a public https:// address.';
+export const CONNECTOR_LOOKUP_FAILED = 'The connector address could not be looked up right now. Try again shortly.';
 
 const BLOCKED_SUFFIXES = ['.internal', '.local', '.localhost'];
 
@@ -77,10 +78,12 @@ export async function checkConnectorUrl(raw, { lookup = dnsLookup } = {}) {
   let addresses;
   if (isIP(host)) addresses = [host];
   else {
+    // a resolver failure is temporary and says nothing about the address, so it has its own code and message
+    const unresolved = (detail) => Object.assign(new Error(CONNECTOR_LOOKUP_FAILED), { code: 'connector_dns', detail });
     try { addresses = (await lookup(host, { all: true, verbatim: true })).map((a) => a.address); }
-    catch { throw refuse('lookup failed'); }
+    catch (err) { throw unresolved(`lookup failed: ${err.code ?? err.message}`); }
+    if (!addresses.length) throw unresolved('no addresses');
   }
-  if (!addresses.length) throw refuse('no addresses');
   const bad = addresses.find(isBlockedAddress);
   if (bad) throw refuse(`address ${bad}`);
   return { url, host, address: addresses[0], family: isIP(addresses[0]) };
