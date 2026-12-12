@@ -305,6 +305,7 @@ contextBridge.exposeInMainWorld('quorum', {
   // Export your notes (exportNotes.js): a save dialog, then the zip, with progress while it is written
   exportNotes: () => ipcRenderer.invoke('export-notes'),
   exportReveal: (file) => ipcRenderer.invoke('export-reveal', file),
+  auditReveal: () => ipcRenderer.invoke('audit-reveal'),
   onExportProgress: on('export-progress'),
   // account (hosted edition): sign-in by email code, workspaces, members, sync. Handlers live in account.js
   accountStatus: () => ipcRenderer.invoke('account-status'),

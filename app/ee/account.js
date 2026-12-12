@@ -16,6 +16,7 @@ import { createMeetingsKb } from './meetingsKb.js';
 import { createGraphSync } from './graphSync.js';
 import { createSessionStore } from './sessionStore.js';
 import { secrets as defaultSecrets } from '../secrets.js';
+import { audit as defaultAudit } from '../auditLog.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(here, '../..');
@@ -121,7 +122,7 @@ export function parseOAuthReturn(url) {
   return code ? { code } : { error: 'Google sign-in did not complete. Try again.' };
 }
 
-export function createAccount({ settings, saveSettings, log = () => {}, brain = () => null, meetingIndex = () => [], isExcluded, isExcludedText, openExternal = null, oauthRedirect = () => null, onMeetingsChange = () => {}, memoryGraph = () => null, secrets = defaultSecrets } = {}) {
+export function createAccount({ settings, saveSettings, log = () => {}, brain = () => null, meetingIndex = () => [], isExcluded, isExcludedText, openExternal = null, oauthRedirect = () => null, onMeetingsChange = () => {}, memoryGraph = () => null, secrets = defaultSecrets, audit = () => {} } = {}) {
   let cloud = resolveCloudConfig(settings);
   // one session store per config; each starts loading when made, before the client that reads it exists
   const sessions = new Map();
@@ -286,6 +287,7 @@ export function createAccount({ settings, saveSettings, log = () => {}, brain = 
     if (!client) return oauthDone(NOT_CONFIGURED);
     const { error } = await client.auth.exchangeCodeForSession(r.code);
     if (error) { log('account oauth', error.message); return oauthDone({ error: plain(error, 'Google sign-in did not complete. Try again.') }); }
+    audit('ui', 'account-sign-in', 'google');
     await refresh();
     kickSync();
     return oauthDone({ ok: true });
@@ -359,6 +361,7 @@ export function createAccount({ settings, saveSettings, log = () => {}, brain = 
       if (token.length !== 6) return { error: 'Enter the 6-digit code from the email.' };
       const { error } = await client.auth.verifyOtp({ email: e, token, type: 'email' });
       if (error) return fail(error, 'That code is wrong or has expired. Ask for a new one.');
+      audit('ui', 'account-sign-in', 'email code');
       const s = await refresh();
       kickSync();
       return s;
@@ -376,6 +379,7 @@ export function createAccount({ settings, saveSettings, log = () => {}, brain = 
     }),
     'account-sign-out': guard(async () => {
       try { await client.auth.signOut({ scope: 'local' }); } catch (err) { log('account sign-out', err?.message ?? err); }
+      audit('ui', 'account-sign-out');
       signedOut(); emit();
       return snapshot();
     }),
@@ -415,6 +419,7 @@ export function createAccount({ settings, saveSettings, log = () => {}, brain = 
       if (String(typed ?? '').trim().toLowerCase() !== String(state.email ?? '').toLowerCase()) return { error: 'Type your email address to confirm.' };
       const { error } = await client.rpc('delete_my_account');
       if (error) return fail(error, 'Your account could not be deleted.');
+      audit('ui', 'account-delete');
       try { await client.auth.signOut({ scope: 'local' }); } catch (err) { log('account sign-out', err?.message ?? err); }
       if (settings.workspaceId) { settings.workspaceId = null; saveSettings?.(); }
       signedOut(); emit();
@@ -431,6 +436,7 @@ export function createAccount({ settings, saveSettings, log = () => {}, brain = 
       const localOnly = status.data?.platform_owner === true;
       const { error } = localOnly ? { error: null } : await client.rpc('delete_my_data');
       if (error) return fail(error, 'Your data could not be deleted.');
+      audit('ui', 'account-data-delete', localOnly ? 'this Mac only' : 'hosted data');
       state.sync = false;
       try { await client.auth.signOut({ scope: 'local' }); } catch (err) { log('account sign-out', err?.message ?? err); }
       signedOut(); emit();
@@ -552,8 +558,8 @@ export function createAccount({ settings, saveSettings, log = () => {}, brain = 
 }
 
 // wires the account into the main process: one IPC handler per entry, and every change goes to the UI as 'account'
-export function registerAccount({ ipcMain, settings, saveSettings, toUI = () => {}, log = () => {}, brain, meetingIndex, isExcluded, isExcludedText, openExternal, oauthRedirect, memoryGraph }) {
-  const acct = createAccount({ settings, saveSettings, log, brain, meetingIndex, isExcluded, isExcludedText, openExternal, oauthRedirect, onMeetingsChange: () => toUI('meetings-sources'), memoryGraph });
+export function registerAccount({ ipcMain, settings, saveSettings, toUI = () => {}, log = () => {}, brain, meetingIndex, isExcluded, isExcludedText, openExternal, oauthRedirect, memoryGraph, audit = defaultAudit }) {
+  const acct = createAccount({ settings, saveSettings, log, brain, meetingIndex, isExcluded, isExcludedText, openExternal, oauthRedirect, onMeetingsChange: () => toUI('meetings-sources'), memoryGraph, audit });
   acct.onChange((s) => toUI('account', s));
   acct.onOAuth((r) => toUI('account-oauth', r));
   for (const [name, fn] of Object.entries(acct.handlers)) ipcMain.handle(name, (_e, ...a) => fn(...a));

@@ -55,7 +55,7 @@ const runBrief = (r) => ({
 // the Cloud knowledge base handlers, or null. accounts(): accounts.list(). readTools(): the connector read tools that
 // are listed now. toast(text): a toast in the window. isExcluded, redact: the opted-out customer filter; withheld(rel):
 // a note in a withheld folder
-export function createAppActions({ call, settings, kbHosted = () => null, kbSync = () => null, accounts = () => [], readTools = () => [], toast = () => {}, isExcluded = () => false, redact = (t) => t, withheld = () => false, log = () => {}, now = Date.now }) {
+export function createAppActions({ call, settings, kbHosted = () => null, kbSync = () => null, accounts = () => [], readTools = () => [], toast = () => {}, isExcluded = () => false, redact = (t) => t, withheld = () => false, log = () => {}, audit = () => {}, now = Date.now }) {
   const shown = (r) => !withheld(String(r.target?.rel ?? '')) && !isExcluded(strings([r.target?.title, r.target?.rel, r.detail?.title, r.detail?.problem]).join('\n'));
   const reviewRows = async () => ((await call('activity-feed', { review: true, kinds: ['memory-health'], sort: 'recent', offset: 0, limit: 1e6 }))?.items ?? []).filter((r) => r.review && shown(r));
   async function rowsFor(ids) {
@@ -183,6 +183,8 @@ export function createAppActions({ call, settings, kbHosted = () => null, kbSync
     },
   };
 
+  // the id an AI tool's write acted on (an item, a batch, a knowledge base), for the audit log; never its text
+  const auditTarget = (a) => { const o = a && typeof a === 'object' ? a : {}; return Array.isArray(o.ids) ? o.ids.map(String).join(',') : String(o.id ?? o.batch ?? o.kb ?? o.name ?? ''); };
   async function run(name, args = {}, via = null) {
     const def = appTool(name);
     if (!def || !tools[name]) throw new Error(`Unknown tool ${name}`);
@@ -193,7 +195,7 @@ export function createAppActions({ call, settings, kbHosted = () => null, kbSync
     return acting.run({ actor }, async () => {
       try {
         const r = await tools[name](args && typeof args === 'object' ? args : {});
-        if (def.write) log('ai action', name, actor);
+        if (def.write) { log('ai action', name, actor); audit('mcp', `app-action ${name}`, auditTarget(args), { via: actor.replace(/^mcp:/, '') }); }
         return deepMap(r, redact);
       } catch (e) {
         log('ai action refused', name, actor);

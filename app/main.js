@@ -40,6 +40,7 @@ import { createErrorReports } from './errorReports.js';
 import { createIssueReports, createLogTail, encodeCapture } from './issueReports.js';
 import { createViews } from './views.js';
 import { lockPermissions, signInNavigationAllowed } from './permissions.js';
+import { AUDIT_FILE, audit } from './auditLog.js';
 import { defaultVaultDir, registerOnboarding } from './onboarding.js';
 import { createAgentOs } from './agentOs.js';
 import { TITLE_FROM, attendeeNames, eventForCall, noteTitle as callNoteTitle } from './callEvent.js';
@@ -1575,6 +1576,7 @@ ipcMain.handle('set-settings', (_e, next) => {
     store.settings.save();
   }
   if (next.access === 'read' || next.access === 'write') {
+    if (settings.access !== next.access) audit('ui', 'access', next.access);
     settings.access = next.access;
     store.settings.save();
   }
@@ -1629,7 +1631,7 @@ ipcMain.handle('set-settings', (_e, next) => {
   }
   if (next.memoryCatchupNudged === true) { settings.memoryCatchupNudged = true; store.settings.save(); }
   // Settings > Memory: Let AI tools change memory and knowledge bases (appActions.js), off by default
-  if (typeof next.memoryAgentActions === 'boolean') { settings.memoryAgentActions = next.memoryAgentActions; store.settings.save(); }
+  if (typeof next.memoryAgentActions === 'boolean') { if ((settings.memoryAgentActions === true) !== next.memoryAgentActions) audit('ui', 'ai-tools-change-memory', next.memoryAgentActions ? 'on' : 'off'); settings.memoryAgentActions = next.memoryAgentActions; store.settings.save(); }
   if (Number.isFinite(next.memoryDraftCap)) { settings.memoryDraftCap = Math.max(1, Math.min(500, Math.round(next.memoryDraftCap))); store.settings.save(); }
   // provider MCPs the person disconnected from Quorum, by connector id
   if (Array.isArray(next.mcpIgnored)) {
@@ -3249,7 +3251,7 @@ function importWrite(file, prev, next) {
 }
 // a vault with no meetings folder yet gets 08-meetings, the same folder a first recording makes, so a first import
 // from Granola has somewhere to go
-const sourcesApi = registerSources({ ipcMain: connectIpc, settings, saveSettings, toUI, log, meetingsDir: () => meetingsDir() ?? (brain()?.vault ? path.join(brain().vault, '08-meetings') : null), keepKeys: (prev, next) => carryKeys(prev, next, keptKeys()), openExternal: (u) => shell.openExternal(u), openFresh: openFreshSignIn, afterWrite: (file) => { account.sync.pushMeetingNote(file); keeper.schedule('import'); }, onNoteWrite: importWrite, linkNote: linkPrepNote, version: app.getVersion(), agentRuntime: { runtime: RUNTIME, cli: CLI, env: RUNTIME_ENV },
+const sourcesApi = registerSources({ ipcMain: connectIpc, settings, saveSettings, toUI, log, meetingsDir: () => meetingsDir() ?? (brain()?.vault ? path.join(brain().vault, '08-meetings') : null), keepKeys: (prev, next) => carryKeys(prev, next, keptKeys()), openExternal: (u) => shell.openExternal(u), openFresh: openFreshSignIn, audit, afterWrite: (file) => { account.sync.pushMeetingNote(file); keeper.schedule('import'); }, onNoteWrite: importWrite, linkNote: linkPrepNote, version: app.getVersion(), agentRuntime: { runtime: RUNTIME, cli: CLI, env: RUNTIME_ENV },
   // the calls that ended in the last two hours, for the after-calls import (sources/index.js watchCalls); a call whose title
   // names an opted-out company or whose invite has someone on the never-listen list is not offered to the agent
   recentCalls: async () => { const out = []; for (const e of await recentCalendarEvents(2)) { if (await withheldMeeting({ title: e.title, start: e.start })) continue; out.push({ title: e.title, start: e.start, end: e.end, attendees: (e.attendees ?? []).map((a) => ({ name: a.name ?? null, email: a.email ?? null })), platform: callLink(e).platform }); } return out; } });
@@ -5621,8 +5623,8 @@ const accountCall = async (fn) => { try { return await fn(); } catch (err) { ret
 ipcMain.handle('oauth-accounts', () => accounts.list());
 ipcMain.handle('oauth-check', (_e, id) => accountCall(() => accounts.check(String(id ?? ''))));
 ipcMain.handle('oauth-github-installations', () => accountCall(() => accounts.githubInstallations()));
-connectIpc.handle('oauth-connect', (_e, id) => accountCall(() => accounts.connect(String(id ?? ''))));
-ipcMain.handle('oauth-disconnect', (_e, id) => accountCall(async () => { const r = await accounts.disconnect(String(id ?? '')); await kbSync?.disconnected(String(id ?? '')); return r; }));
+connectIpc.handle('oauth-connect', (_e, id) => accountCall(async () => { const r = await accounts.connect(String(id ?? '')); if (!r?.error) audit('ui', 'connector-connect', String(id ?? '')); return r; }));
+ipcMain.handle('oauth-disconnect', (_e, id) => accountCall(async () => { const r = await accounts.disconnect(String(id ?? '')); await kbSync?.disconnected(String(id ?? '')); audit('ui', 'connector-disconnect', String(id ?? '')); return r; }));
 // Google Drive files attached to a knowledge base folder through the Google Picker (handlers and the IPC API in
 // ee/kbDrive.js; the picker page and the Drive reads in sources/drive.js)
 if (EDITION === 'cloud') (await loadEE('kbDrive.js')).registerKbDrive({ ipcMain, account, accounts, picker: oauthApps.googlePicker, open: (u) => shell.openExternal(u), log });
@@ -5758,7 +5760,7 @@ ipcMain.handle('pick-meetings-dir', async () => {
 });
 // the first-run wizard shares the connect step with Settings, so both end up in the same state
 // a connect starts the guardrails review of the folder in the background; the Guardrails page shows it when it lands
-const connectBrain = (b) => { const taken = devTaken(b.root) ?? devTaken(b.vault); if (taken) throw new Error(devBlockedText(taken)); Object.assign(settings, { brainRoot: b.root, vaultPath: b.vault, brainMade: null }); store.settings.save(); log('connected Agent OS', b.root); suggester.reset(); openIndex(); guardrails.scan().then(() => vindex?.rebuild()).catch(() => {}); brainChanged(); return b; };
+const connectBrain = (b) => { const taken = devTaken(b.root) ?? devTaken(b.vault); if (taken) throw new Error(devBlockedText(taken)); Object.assign(settings, { brainRoot: b.root, vaultPath: b.vault, brainMade: null }); store.settings.save(); log('connected Agent OS', b.root); audit('ui', 'vault-connect', b.root); suggester.reset(); openIndex(); guardrails.scan().then(() => vindex?.rebuild()).catch(() => {}); brainChanged(); return b; };
 agentOs = createAgentOs({
   settings, saveSettings, meetings: () => meetingIndex(), log,
   decisionsFor: (name) => {
@@ -5842,7 +5844,7 @@ async function pickNotesFolder(root) {
 ipcMain.handle('pick-notes-folder', () => (settings.brainRoot ? pickNotesFolder(settings.brainRoot) : brain()));
 ipcMain.handle('reveal-brain', () => { if (settings.brainRoot) shell.openPath(settings.brainRoot); });
 // forgetting the Agent OS leaves every file where it is; Quorum stops reading it, and a meetings folder found inside it is no longer found
-ipcMain.handle('disconnect-brain', () => { Object.assign(settings, { brainRoot: null, vaultPath: null, brainMade: null }); store.settings.save(); log('disconnected Agent OS'); suggester.reset(); openIndex(); brainChanged(); return null; });
+ipcMain.handle('disconnect-brain', () => { Object.assign(settings, { brainRoot: null, vaultPath: null, brainMade: null }); store.settings.save(); log('disconnected Agent OS'); audit('ui', 'vault-disconnect'); suggester.reset(); openIndex(); brainChanged(); return null; });
 // Delete my data (Settings, Preferences, Danger zone; dataReset.js). Signed in to Cloud, the typed value is the email
 // and the hosted data goes (ee/account.js, migration 0047; the account that runs Quorum keeps its hosted data and only
 // signs out); otherwise it is the phrase. deleteMyData keeps the order: every local refusal and a live recording first,
@@ -5879,6 +5881,8 @@ ipcMain.handle('data-delete', async (_e, typed) => {
     wipe: () => resetData({ dataDir: DATA_DIR, home: homedir(), protect }),
   });
   if (r.error) return { error: r.error };
+  // written after the wipe, so this one line is what the new data folder starts with
+  audit('ui', 'data-delete', hosted ? 'this Mac and the hosted data' : 'this Mac');
   console.log(`delete my data: ${r.removed.length} removed, ${r.kept.length} kept, ${keys.length} Keychain items`);
   app.relaunch();
   app.exit(0);
@@ -5900,6 +5904,7 @@ ipcMain.handle('export-notes', async () => {
     let last = 0;
     const out = await writeZip(entries, r.filePath, { onProgress: (p) => { const now = Date.now(); if (p.done === p.total || now - last > 150) { last = now; toUI('export-progress', p); } } });
     log('export', `${out.files} files`, out.skipped ? `${out.skipped} skipped` : '');
+    audit('ui', 'export', r.filePath);
     return { ok: true, path: r.filePath, ...out };
   } catch (err) {
     log('export failed', err?.message ?? err);
@@ -5907,6 +5912,8 @@ ipcMain.handle('export-notes', async () => {
   } finally { exporting = false; }
 });
 ipcMain.handle('export-reveal', (_e, file) => { if (typeof file === 'string' && file.endsWith('.zip') && existsSync(file)) shell.showItemInFolder(file); });
+// Settings, Audit log: the file of sign-ins, connector changes, AI tool writes and exports (auditLog.js) in Finder
+ipcMain.handle('audit-reveal', () => { if (existsSync(AUDIT_FILE)) shell.showItemInFolder(AUDIT_FILE); else shell.openPath(DATA_DIR); });
 
 ipcMain.handle('end', () => endMeeting());
 // pause keeps everything so far; nothing new is recorded until resume
@@ -6414,7 +6421,7 @@ if (!account.handlers?.['env-status']) {
 const appActions = createAppActions({
   call: (name, ...a) => { const fn = actionHandlers.get(name); if (!fn) throw new Error(`Quorum has no ${name} here.`); return fn(null, ...a); },
   settings: () => settings, kbHosted: () => kbHostedApi, kbSync: () => kbSync, accounts: () => accounts.list(), readTools: () => connectorTools.available(),
-  toast: (text, key) => toUI('agent-action', { text, key }), isExcluded: (t) => suggester.isExcluded(t), redact: (t) => suggester.redactLines(t), withheld: (rel) => !!rel && excludedPath(rel), log,
+  toast: (text, key) => toUI('agent-action', { text, key }), isExcluded: (t) => suggester.isExcluded(t), redact: (t) => suggester.redactLines(t), withheld: (rel) => !!rel && excludedPath(rel), log, audit,
 });
 const CONTROL_WRITES = new Set(['start', 'stop', 'go', 'end', 'ask', 'note-new', 'note-append', 'note-edit', 'settings-set']);
 const CLI_SETTINGS = { model: ['opus', 'sonnet', 'haiku'], autoListen: [true, false], suggestions: [true, false] };
@@ -6434,9 +6441,12 @@ function cliVersion(rel, before, reason) {
   if (b) memoryVersions.record({ vault: b.vault, rel: posixRel(rel), before, after: store.notes.read(path.join(b.vault, rel)), who: 'cli', reason });
 }
 const posixRel = (rel) => String(rel).split(path.sep).join('/');
+// what a control-socket write acted on, for the audit log: the setting and its value or the note, never text
+const controlTarget = (cmd, args) => (cmd === 'settings-set' ? `${args.key}=${args.value}` : cmd === 'note-new' ? String(args.folder || '00-inbox') : cmd.startsWith('note-') ? String(args.rel ?? '') : '');
 const NO_SESSION = 'No session is running. Start one in Quorum; quorum end closes it.';
 async function control({ cmd, args = {} }) {
   if (CONTROL_WRITES.has(cmd) && settings.access === 'read') throw new Error('Quorum is set to read only. Change Access to Read and write in Quorum under Settings > AI tools.');
+  if (CONTROL_WRITES.has(cmd)) audit('cli', cmd, controlTarget(cmd, args));
   const b = brain();
   switch (cmd) {
     case 'ping': return { app: app.isPackaged ? 'Quorum' : 'Quorum Dev', access: settings.access ?? 'write' };
@@ -6522,6 +6532,7 @@ async function control({ cmd, args = {} }) {
     case 'memory-catchup': {
       const action = String(args.action ?? 'status');
       if ((action === 'start' || action === 'cancel') && settings.access === 'read') throw new Error('Quorum is set to read only. Change Access to Read and write in Settings > AI tools.');
+      if (action === 'start' || action === 'cancel') audit('cli', `memory-catchup ${action}`);
       if (action === 'estimate') return catchupEstimate();
       if (action === 'start') return startCatchup();
       if (action === 'cancel') return { cancelled: catchup.cancel() };

@@ -38,7 +38,7 @@ afterEach(() => { delete process.env.QUORUM_SUPABASE_URL; delete process.env.QUO
 
 // an empty secret store that refuses writes, so the test never reads or writes this Mac's real secrets
 const noSecrets = { get: async () => null, set: async () => false, remove: async () => {} };
-const open = () => { const a = createAccount({ settings: {}, saveSettings: () => {}, secrets: noSecrets }); return a; };
+const open = (audit) => { const a = createAccount({ settings: {}, saveSettings: () => {}, secrets: noSecrets, audit }); return a; };
 
 describe('account-data-delete', () => {
   it('asks for the signed-in email, then deletes the hosted data and signs out', async () => {
@@ -52,6 +52,22 @@ describe('account-data-delete', () => {
     expect(fake.client.calls.map(([n]) => n)).toEqual(expect.arrayContaining(['delete_my_data', 'signOut']));
     expect(a.state().signedIn).toBe(false);
     a.stop();
+  });
+});
+
+describe('the audit log', () => {
+  it('records the hosted data delete and a sign-out, with no email or token', async () => {
+    fake.client = makeClient();
+    const seen = [];
+    const a = open((...x) => seen.push(x));
+    await a.refresh();
+    await a.handlers['account-data-delete']('person@example.com');
+    fake.client = makeClient();
+    const b = open((...x) => seen.push(x));
+    await b.refresh();
+    await b.handlers['account-sign-out']();
+    expect(seen).toEqual([['ui', 'account-data-delete', 'hosted data'], ['ui', 'account-sign-out']]);
+    a.stop(); b.stop();
   });
 });
 
