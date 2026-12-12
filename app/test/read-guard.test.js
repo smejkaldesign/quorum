@@ -192,6 +192,17 @@ describe('read guard scope', () => {
     rmSync(notes, { recursive: true, force: true });
   });
 
+  it.runIf(process.platform === 'darwin')('denies the data folder through a path that changes its case', () => {
+    const home = mkdtempSync(path.join(tmpdir(), 'quorum-guard-case-'));
+    const inner = path.join(home, 'Library', 'Quorum');
+    mkdirSync(inner, { recursive: true });
+    writeFileSync(path.join(inner, 'settings.json'), '{}');
+    const variant = path.join(home, 'library', 'QUORUM', 'settings.json');
+    const out = runWith(['--data-dir', inner, '--allow', home], { tool_name: 'Read', tool_input: { file_path: variant } });
+    expect(out).toMatchObject({ permissionDecision: 'deny', permissionDecisionReason: expect.stringContaining('data folder') });
+    rmSync(home, { recursive: true, force: true });
+  });
+
   it('always denies the data folder, even when an allowed folder contains it', () => {
     expect(scoped({ tool_name: 'Read', tool_input: { file_path: path.join(data, 'settings.json') } })).toMatchObject({ permissionDecision: 'deny', permissionDecisionReason: expect.stringContaining('data folder') });
     expect(scoped({ tool_name: 'Glob', tool_input: { pattern: '*', path: data } })).toMatchObject({ permissionDecision: 'deny' });

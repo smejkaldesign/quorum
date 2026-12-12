@@ -100,7 +100,13 @@ def rel_to(root, p):
     return os.path.relpath(ap, rr) if ap == rr or ap.startswith(rr + os.sep) else ap
 
 
+# macOS disks ignore case by default and realpath keeps the case it was given, so paths compare without case there
+CASELESS = sys.platform == "darwin"
+
+
 def under(p, d):
+    if CASELESS:
+        p, d = p.casefold(), d.casefold()
     return p == d or p.startswith(d.rstrip(os.sep) + os.sep)
 
 
