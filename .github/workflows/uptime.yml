@@ -1,7 +1,9 @@
 name: Uptime
 
-# Checks the public endpoints every 15 minutes. A failed run is the alert: GitHub emails the repository owner when a
-# scheduled workflow fails. The run history is the availability record (docs/security/logging-and-monitoring.md).
+# Checks the public endpoints every 15 minutes. A failure opens an issue labelled uptime (or comments on the open one),
+# which notifies everyone watching the repository. GitHub's own email for a failed scheduled run goes to whoever last
+# edited the cron line, so it is not relied on. The run history is the availability record
+# (docs/security/logging-and-monitoring.md).
 on:
   schedule:
     - cron: '*/15 * * * *'
@@ -13,8 +15,24 @@ jobs:
   probe:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      issues: write
     steps:
       - name: Relay health
         run: curl --fail --silent --show-error --max-time 20 --retry 2 --retry-delay 10 https://relay.quorum.watch/healthz
       - name: Site
         run: curl --fail --silent --show-error --max-time 20 --retry 2 --retry-delay 10 --output /dev/null https://quorum.watch/
+      - name: Open or update the uptime issue
+        if: failure() && github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          open=$(gh issue list --label uptime --state open --json number --jq '.[0].number')
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --body "Still failing: $RUN_URL"
+          else
+            gh label create uptime --color B60205 --description "Uptime probe failures" 2>/dev/null || true
+            gh issue create --title "Uptime check failed" --label uptime --body "The uptime probe failed: $RUN_URL. Close this issue once the service is back."
+          fi
