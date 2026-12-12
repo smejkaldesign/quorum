@@ -32,11 +32,11 @@ Because one person holds every production role, separation of duties is replaced
 3. **Changes are reviewed and tested.** Production code and schema change only through the process in [change-management-policy.md](change-management-policy.md).
 4. **Data is classified and kept only as long as needed** ([data-classification-and-retention.md](data-classification-and-retention.md)).
 5. **Encryption** protects data in transit and at rest ([encryption-standard.md](encryption-standard.md)).
-6. **Secrets never enter the repository.** Keys live in vendor secret stores, GitHub Actions secrets, Supabase Vault or the macOS Keychain. CI runs gitleaks over the full history and GitHub secret scanning with push protection is on.
+6. **Secrets never enter the repository.** Keys live in vendor secret stores, GitHub Actions secrets, Supabase Vault or the macOS Keychain. CI runs gitleaks on the commits in every push and pull request, and GitHub secret scanning with push protection is on.
 7. **Vulnerabilities are fixed within set deadlines** ([vulnerability-management.md](vulnerability-management.md)).
 8. **Incidents follow a written plan** ([incident-response-plan.md](incident-response-plan.md)).
 9. **Vendors are reviewed** before they receive customer data ([vendor-management.md](vendor-management.md)).
-10. **Devices** used to administer production run a supported macOS version with FileVault on, automatic updates on, a screen lock of 5 minutes or less and a firewall on.
+10. **Devices** used to administer production must run a supported macOS version with FileVault on, automatic updates on, a screen lock of 5 minutes or less and a firewall on. Evidence comes from MDM once it is set up (Owner action).
 
 ## Procedures
 

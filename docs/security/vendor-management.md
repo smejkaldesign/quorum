@@ -36,7 +36,7 @@ Once a year, for each row: download the latest SOC 2 report (or the vendor lette
 | Vendor | Purpose | Data received | Location | Applies to |
 |---|---|---|---|---|
 | Supabase | Cloud database, Auth, Storage, Vault | Synced notes, meetings, transcript segments, chats, attachments, knowledge bases, account email, workspace membership, connector secrets (in Vault) | United States (privacy policy) | Cloud |
-| Railway | Hosts the relay and the quorum.watch site | Request metadata and IP addresses, call audio in transit, relay logs | To confirm | Cloud; site |
+| Railway | Hosts the relay and the quorum.watch site | Request metadata and IP addresses, call audio in transit, relay logs | To confirm | Cloud; site. Not yet named in the privacy policy subprocessor list (Owner action) |
 | Stripe | Payments and subscriptions | Billing contact and card details (held by Stripe); we keep only customer and subscription ids | To confirm | Cloud |
 | Anthropic | Summaries and notes generation through the relay | Transcript text for managed notes | To confirm | Cloud |
 | AssemblyAI | Managed speech to text | Call audio streamed in real time; account opted out of training, zero retention for streaming | To confirm | Cloud |
@@ -49,7 +49,7 @@ Once a year, for each row: download the latest SOC 2 report (or the vendor lette
 
 Hugging Face serves two open models the app downloads once; it receives an IP address and no customer content, so it is listed in the privacy policy and treated as a low-risk supplier.
 
-Customer-chosen providers in the Local edition (a speech or model provider with the customer's own key) are the customer's vendors, not ours. Data goes from the Mac to that provider directly.
+Customer-chosen providers in the Local edition (a speech or model provider with the customer's own key) are the customer's own vendors. Data goes from the Mac to that provider directly.
 
 ## Evidence
 

@@ -14,14 +14,14 @@ Production vendor accounts (GitHub, Supabase, Railway, Stripe, Apple Developer, 
 
 ### Production access
 
-- The Security Owner is the only person with production access. Nobody else holds a production credential, including AI coding agents, which work in local worktrees and never receive service-role keys.
+- The Security Owner is the only person with production access. AI coding agents work in local worktrees and hold no stored production credentials; when a command needs a key, the secret runner injects it into that one process.
 - Service credentials (Supabase service-role key, Stripe secret key, provider API keys) live only in Railway service variables, GitHub Actions secrets or the local secret runner. They are never committed, printed or pasted into chat.
 - On the Security Owner's Mac, scripts and agents read keys only through the secret runner (`secret-run NAME -- command`), which injects the value into one process without showing it.
 
 ### Multi-factor authentication
 
 - MFA is required on every production vendor account listed in the scope. Passkeys or hardware security keys are the first choice; an authenticator app is acceptable; SMS is used only where a vendor offers nothing else.
-- GitHub: 2FA on the owner account. Google Workspace: 2-step verification enforced for the domain.
+- GitHub: 2FA on the owner account. Google Workspace: 2-step verification must be enforced for the domain (Owner action, see the checklist).
 - Recovery codes are stored offline or in the password manager, never in the repository or email.
 
 ### Platform owner inside Quorum Cloud
@@ -45,7 +45,7 @@ Because the email account can recover the owner passkey, it must have its own MF
 
 - Customers sign in with an email one-time code (Supabase Auth). The app does not use passwords.
 - Workspace roles are owner, admin and member. Row level security on every table limits each user to their workspaces (`supabase/migrations/0001_init.sql` and later). The relay checks the Supabase session, then membership and plan, before every non-public route (`relay/lib/auth.js`).
-- Membership changes only through the invite flow. Direct inserts and `user_id` rewrites on `members` are blocked by the members lock migration from the relay hardening change (fix in review, apply needs the Security Owner).
+- New memberships are created only through workspace creation, the invite flow and domain join. Direct inserts and `user_id` or `workspace_id` rewrites on `members` are blocked by `supabase/migrations/0055_members_insert_lock.sql` (PR #290, in review; applied by the Security Owner after merge).
 
 ## Procedures
 
@@ -66,7 +66,7 @@ Every quarter (January, April, July, October):
 
 ### Access inventory
 
-| System | Accounts with access | Auth | Notes |
+| System | Accounts with access | Required auth (confirm in checklist) | Notes |
 |---|---|---|---|
 | GitHub (`smejkaldesign/quorum`) | Owner account | 2FA | Actions secrets for release and site deploy |
 | Supabase (Quorum project) | Owner account | MFA | Service-role key in Railway only |

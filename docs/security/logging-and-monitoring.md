@@ -12,7 +12,7 @@ The relay, the Supabase project, GitHub, the desktop app's local logs, and uptim
 
 ## Policy
 
-- Logs carry event names and non-sensitive fields. They never carry tokens, keys, audio, transcript or note text. Email addresses are reduced to their domain; install ids are HMAC-hashed with `ERROR_REPORT_SALT` before storage.
+- Logs carry event names and non-sensitive fields. They never carry tokens, keys, audio, transcript or note text. Email addresses are reduced to their domain. Error and issue reports replace the install id with an HMAC keyed by `ERROR_REPORT_SALT` before storage. Beta install records keep the email and machine id for 12 months after the last report (see data-classification-and-retention.md).
 - Security-relevant administrative actions leave a durable record.
 - Failures of security jobs (purges, token storage, webhook handling) are logged as `*_failed` events.
 
@@ -27,7 +27,7 @@ The relay, the Supabase project, GitHub, the desktop app's local logs, and uptim
 - Connectors and OAuth: `oauth_token`, `oauth_token_refused`, `oauth_revoke`, `connect_callback`, `connect_token`, `connect_token_refused`, `connect_webhook`, `connect_account_removed`.
 - Billing: `checkout_started`, `webhook_applied`, `webhook_ignored`, `packs_set`.
 - Knowledge base sync: `kb_sync_attach`, `kb_sync_attach_refused`, `kb_sync_run`, `kb_sync_failed`, `kb_sync_revoke`, `kb_sync_token_store_failed`.
-- Retention jobs: `connect_events_purged`, `errors_purged`, `reports_purged`, `kb_files_cleanup`, and the `*_failed` variant of each.
+- Retention jobs: `connect_events_purged`, `errors_purged`, `reports_purged`, `kb_files_cleanup`; failures log `connect_events_purge_failed`, `errors_purge_failed`, `reports_purge_failed` and `kb_files_cleanup_failed`. The beta install purge (PR #290) adds its own events at merge.
 - Reports: `error_reported`, `issue_reported`, `reports_global_cap`.
 
 ### Database audit table
@@ -36,7 +36,7 @@ The relay, the Supabase project, GitHub, the desktop app's local logs, and uptim
 
 ### Desktop app (on the customer's Mac)
 
-- `DATA_DIR/audit.jsonl` (app hardening change, in review): append-only, mode 0600, rotated at a few MB. Records time, actor (ui, cli, mcp, agent), action and target id, with no secrets or note text, for sign-in and sign-out, account deletion, connector connect and disconnect, access mode and "Let AI tools change memory" changes, AI tool writes, control socket writes, export, data reset, vault connect and disconnect.
+- `DATA_DIR/audit.jsonl` (`app/auditLog.js`, PR #291, in review): append-only, mode 0600, rotated at 5 MB. Records time, actor (ui, cli, mcp, agent), action and target id, with no secrets or note text, for sign-in and sign-out, account deletion, connector connect and disconnect, access mode and "Let AI tools change memory" changes, AI tool writes, control socket writes, export, data reset, vault connect and disconnect.
 - `views.jsonl` and `guard-denials.jsonl`: what the in-app agent read and what the read guard refused.
 - An in-memory tail of 400 log lines, included in issue reports only after the user reviews each line; paths, emails, tokens and note names are masked.
 
@@ -46,7 +46,7 @@ GitHub audit log for the account and repository; Actions run history (CI, releas
 
 ### Uptime
 
-`.github/workflows/uptime.yml` (in review) probes `https://relay.quorum.watch/healthz` and `https://quorum.watch/` every 15 minutes. A failed run emails the repository owner, and the run history is the availability record.
+`.github/workflows/uptime.yml` (PR #288, in review) probes `https://relay.quorum.watch/healthz` and `https://quorum.watch/` every 15 minutes. A failure opens an issue labelled `uptime`, or comments on the open one, so the alert reaches the repository's watchers. The run history and those issues are the availability record.
 
 ## What is not logged or monitored
 
@@ -56,7 +56,7 @@ GitHub audit log for the account and repository; Actions run history (CI, releas
 - No central log store, so events across Railway, Supabase and GitHub cannot be searched together.
 - Customer workspace admins have no audit log view of their own workspace.
 
-## Gaps to close (Eric action)
+## Gaps to close (Owner action)
 
 1. Confirm Railway log retention, or add a log drain (for example Better Stack or Axiom) with 30-day retention to match the privacy policy.
 2. Route uptime failures to a phone alert (an uptime service, or GitHub mobile notifications for failed workflows).

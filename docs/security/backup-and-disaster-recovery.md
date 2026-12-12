@@ -1,6 +1,6 @@
 # Backup and disaster recovery
 
-Owner: Security Owner (founder). Last reviewed: 2026-12-12. Next review: 2027-12. Last restore test: none yet (Eric action).
+Owner: Security Owner (founder). Last reviewed: 2026-12-12. Next review: 2027-12. Last restore test: none yet (Owner action).
 
 ## Purpose
 
@@ -24,10 +24,10 @@ These are targets to confirm once PITR is on and a restore test has been timed.
 
 ## Policy
 
-- Database backups are taken by Supabase on the paid plan. Point-in-time recovery (PITR) should be turned on before SOC 2 Type I (Eric action).
+- Database backups are taken by Supabase on the paid plan. Point-in-time recovery (PITR) should be turned on before SOC 2 Type I (Owner action).
 - A restore test runs at least once a year and after any major schema change, into a separate project, never over production.
 - The repository is the source of truth for schema (`supabase/migrations/`), relay code and infrastructure config (`railway.json`, `Dockerfile`). Production must be rebuildable from `main` plus secrets.
-- Secrets can be reissued from each vendor. The Developer ID certificate `.p12` and the App Store Connect `.p8` key are also kept in an encrypted offline backup.
+- Secrets can be reissued from each vendor. The Developer ID certificate `.p12` and the App Store Connect `.p8` key must also be kept in an encrypted offline backup (Owner action).
 - The relay runs as a single replica. A second replica would break passkey sign-in and rate limits (risk S7), so recovery means restarting or redeploying that one service.
 
 ## Procedures

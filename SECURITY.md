@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Only the latest published release of Quorum (both the Local and Cloud editions) receives security fixes. Installed apps update themselves from GitHub Releases; if you are on an older version, update before reporting. The hosted Quorum Cloud service (relay and database) always runs the current version.
+Only the latest published release of Quorum (both the Local and Cloud editions) receives security fixes. Installed apps update themselves from GitHub Releases; if you are on an older version, update before reporting. The hosted relay deploys from `main`; database migrations are applied after each change merges.
 
 ## Reporting a vulnerability
 
@@ -13,7 +13,7 @@ Please do not file public issues or pull requests for vulnerabilities. Use email
 ## What to expect
 
 - A first response within 5 business days.
-- A fix or mitigation within these times from when we confirm the issue: critical 7 days, high 30 days, medium 90 days, low in the next planned release. These match our [vulnerability management policy](docs/security/vulnerability-management.md).
+- Our target for a fix or mitigation, from when we confirm the issue: critical 7 days, high 30 days, medium 90 days, low in the next planned release. These match our [vulnerability management policy](docs/security/vulnerability-management.md).
 - Updates while we work on it, and credit in the release notes if you want it.
 
 ## Safe harbor

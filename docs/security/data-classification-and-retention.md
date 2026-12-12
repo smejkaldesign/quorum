@@ -15,8 +15,8 @@ Data in Quorum Cloud (Supabase, relay), data the relay receives in transit, data
 | Class | Definition | Examples | Handling |
 |---|---|---|---|
 | Restricted | Secrets and data that would allow access to other data | Service-role key, Stripe keys, provider API keys, signing certificate, OAuth refresh tokens, connector secrets, session tokens | Vault, Keychain or vendor secret stores only; never logged; rotated on exposure |
-| Confidential | Customer content and personal data | Notes, transcripts, call audio, chats, attachments, knowledge bases, email addresses, workspace membership | Encrypted in transit and at rest; RLS; minimum access; deleted on request |
-| Internal | Operational data with no customer content | Relay logs (emails reduced to domain), error reports after scrubbing, usage counts, install ids (HMAC-hashed) | Access limited to the Security Owner; retention windows below |
+| Confidential | Customer content and personal data | Notes, transcripts, call audio, chats, attachments, knowledge bases, email addresses, workspace membership, beta install records (email, machine id, app version) | Encrypted in transit and at rest; RLS; minimum access; deleted on request |
+| Internal | Operational data with no customer content | Relay logs (emails reduced to domain), error and issue reports after scrubbing (install ids HMAC-hashed), usage counts | Access limited to the Security Owner; retention windows below |
 | Public | Published on purpose | Source code, site, docs, release binaries, Supabase anon key | Integrity protected (signing, CI) |
 
 ## Policy
@@ -40,14 +40,14 @@ Data in Quorum Cloud (Supabase, relay), data the relay receives in transit, data
 | Workspace invites | Expire after 14 days | `supabase/migrations/0002_accounts.sql` |
 | Access codes | Expire after 30 days by default (1 to 365 allowed) | `supabase/migrations/0051_access_environments.sql` |
 | Local note versions (on the Mac) | Newest 50 versions per file, none older than 365 days | `app/memoryReview.js` (`MAX_VERSIONS`, `MAX_AGE_DAYS`), `app/memoryVersions.js` |
-| Local audit log (on the Mac) | Rotates at a few MB | `DATA_DIR/audit.jsonl`, app hardening change (in review) |
+| Local audit log (on the Mac) | Rotates at 5 MB (one previous file kept) | `DATA_DIR/audit.jsonl`, `app/auditLog.js` (PR #291, in review) |
 
 ### Promised in the privacy policy, not yet enforced in code
 
 | Data | Promise | Gap and owner |
 |---|---|---|
-| Relay logs | Deleted within 30 days | Depends on Railway log retention. Confirm the plan's retention or set a log drain with 30-day expiry (Eric action). |
-| Beta install records | Kept 12 months after the last report | No purge job found for `beta_installs`. Planned: add an hourly or daily purge. Risk register R-RET1. |
+| Relay logs | Deleted within 30 days | Depends on Railway log retention. Confirm the plan's retention or set a log drain with 30-day expiry (Owner action). |
+| Beta install records (email, machine id) | Kept 12 months after the last report | Daily purge in the relay hardening change (PR #290, in review): `relay/beta.js` (`createBetaInstallsPurge`), started from `relay/server.js`. Moves to "Enforced in code" at merge. Risk register R-RET1. |
 | Cloud notes and account data | Kept while the account is active; deleted within 30 days of a request | Deletion flows exist; requests by email are handled manually. |
 | Stripe records | Kept as billing and tax law require | Held by Stripe; we keep ids only. |
 

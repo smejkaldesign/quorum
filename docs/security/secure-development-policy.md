@@ -17,7 +17,7 @@ All code in the repository, written by the Security Owner, contributors or AI co
 - Every behavior change has a test. Tests check behavior with literal expected values, never values computed by the code under test.
 - Secrets never appear in code, tests, logs, error messages, issue reports or chat. Tests use `@example.com` addresses and `/tmp` paths (the founder content guard checks tracked files).
 - Errors returned to callers use fixed sentences. Internal error text goes to the log.
-- Dependencies: install with `npm ci --ignore-scripts`; keep runtime dependencies few; npm enforces a 7-day minimum release age before a new version can be installed.
+- Dependencies: install with `npm ci --ignore-scripts`; keep runtime dependencies few. Dependabot waits 7 days after a version is published before proposing it (`cooldown: default-days: 7` in `.github/dependabot.yml`, PR #288), and every Dependabot pull request passes the full CI suite.
 
 ## Threat modelling checklist for relay routes
 
@@ -38,7 +38,7 @@ For the desktop app, also check: IPC handlers accept only the app page as sender
 
 ## Review checklist
 
-The pull request template carries this list.
+The pull request template (`.github/pull_request_template.md`, PR #288 in review) carries a short security checklist. Reviewers also check the full list below.
 
 - [ ] Tests added or updated for each behavior change, and they pass locally.
 - [ ] No secrets, personal data, home paths or real email addresses in the diff.
@@ -52,7 +52,7 @@ The pull request template carries this list.
 
 ## Secrets handling
 
-- Production secrets live in Railway variables, GitHub Actions secrets (release secrets in the `release` environment), Supabase Vault and the macOS Keychain.
+- Production secrets live in Railway variables, GitHub Actions secrets (release secrets move into the `release` environment once it has a required reviewer; Owner action), Supabase Vault and the macOS Keychain.
 - On the Security Owner's Mac, scripts and agents run with keys injected by the secret runner (`secret-run NAME -- command`), which never prints the value. Nobody reads `.env` files or credential files into a terminal or chat.
 - `gh secret set` reads values from a file or prompt, never `--body -`.
 - Any secret that reaches a log, commit, chat or screenshot is rotated the same day and treated as an incident.

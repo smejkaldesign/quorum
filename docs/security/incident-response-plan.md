@@ -1,6 +1,6 @@
 # Incident response plan
 
-Owner: Security Owner (founder). Last reviewed: 2026-12-12. Next review: 2027-12. Last tabletop exercise: none yet (Eric action).
+Owner: Security Owner (founder). Last reviewed: 2026-12-12. Next review: 2027-12. Last tabletop exercise: none yet (Owner action).
 
 ## Purpose
 
@@ -14,7 +14,7 @@ Any event that threatens the confidentiality, integrity or availability of Quoru
 
 | Level | Definition | Examples | First response |
 |---|---|---|---|
-| Sev 1 | Confirmed or likely access to customer data, or a compromised release or signing key | Service-role key leaked; a tampered DMG published; RLS bypass in production | Within 1 hour of awareness, any day |
+| Sev 1 | Confirmed or likely access to customer data, or a compromised release or signing key | Service-role key leaked; a tampered DMG published; RLS bypass in production | Target: within 1 hour of awareness, any day |
 | Sev 2 | Serious vulnerability or outage with no confirmed data access | Exploitable bug reported, not yet used; relay down for more than 1 hour; vendor breach that may include our data | Within 4 hours |
 | Sev 3 | Limited weakness or short disruption | Medium finding; failed purge job; short relay restart loop | Next business day |
 | Sev 4 | Low risk or informational | Low finding; scanner false positive; suspicious but harmless traffic | Next planned work session |
@@ -28,13 +28,13 @@ Any event that threatens the confidentiality, integrity or availability of Quoru
 | Outside advisor | Open slot. Fill with a named security consultant or breach counsel and record their contact here. | Second opinion on containment and on whether notice is required; legal advice on breach law |
 | Vendors | Supabase, Railway, Stripe, GitHub, Apple support | Logs, account recovery, key revocation on their side |
 
-If the Security Owner is unavailable for more than 24 hours during a Sev 1, the outside advisor contacts customers with the prepared notice and asks vendors to suspend the affected service.
+Once the outside advisor slot is filled: if the Security Owner is unavailable for more than 24 hours during a Sev 1, the outside advisor contacts customers with the prepared notice and asks vendors to suspend the affected service. Until then this is a gap tracked as R-PPL1.
 
 ## Policy
 
 - Every suspected incident is logged, even when it turns out to be harmless.
 - Evidence is preserved before systems are changed where that does not extend harm.
-- A confirmed breach of customer data is reported to affected customers **within 72 hours** of confirmation. Contract or law that sets a shorter deadline wins.
+- A confirmed breach of customer data is reported to affected customers **within 72 hours** of confirmation. If a contract or law sets a shorter deadline, that deadline applies. This is an internal target; the privacy policy currently promises notice "as the law requires".
 - Every Sev 1 and Sev 2 gets a written postmortem within 10 business days.
 
 ## Procedures
@@ -83,7 +83,7 @@ Actions:                <action, owner, due date, risk register id>
 
 ### Annual tabletop exercise
 
-Once a year, walk through one scenario (for example "service-role key pushed to a public branch") with the outside advisor, follow this plan on paper, and record the date, scenario, gaps found and actions in the incident log.
+Once a year, walk through one scenario (for example "service-role key pushed to a public branch") with the outside advisor, walk through each step of this plan without changing production systems, and record the date, scenario, gaps found and actions in the incident log.
 
 ## Evidence
 

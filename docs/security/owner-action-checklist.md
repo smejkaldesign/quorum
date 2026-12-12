@@ -17,7 +17,7 @@ These controls live in vendor consoles, account settings, devices or contracts, 
 
 ## Supabase (Quorum project)
 
-- [ ] **Apply the migrations from the relay hardening change** after it merges (members lock, S4), then check Advisors and update each migration header. *Why:* the control is only active once applied (CC6.2).
+- [ ] **Apply the migrations from the relay hardening PR (#290)** after it merges: `0054_connector_https_only.sql` (S1) and `0055_members_insert_lock.sql` (S4), then check Advisors and update each migration header. *Why:* the control is only active once applied (CC6.2).
 - [ ] **Leaked password protection**: Authentication, Sign In / Providers (Email), turn on "Prevent use of leaked passwords". *Why:* clears the Supabase advisor warning and is an auditor check (S16).
 - [ ] **Auth connection percentage**: Project Settings, Database (or Auth), Auth connection pool: switch from an absolute number of connections to a percentage. *Why:* clears the advisor warning and keeps Auth available when the instance is resized (A1).
 - [ ] **Auth hardening** (S16): turn off the password provider if unused (the app signs in with email codes only); OTP expiry 600 to 900 seconds; session time-box 7 to 30 days and inactivity timeout; screenshot the page. *Why:* CC6.1 evidence for production settings.
@@ -31,7 +31,7 @@ These controls live in vendor consoles, account settings, devices or contracts, 
 ## Railway
 
 - [ ] **Confirm which config production uses** (`railway.json` Dockerfile build or `relay/railway.json` Nixpacks), tell the repository so the other file can be deleted (S12). *Why:* one documented deploy path for CC8.1.
-- [ ] **Wait for CI**: in the relay and site services, Settings, enable "Wait for CI" (or deploy only on successful checks). *Why:* untested commits never deploy.
+- [ ] **Wait for CI**: in the relay service, Settings, enable "Wait for CI"; for the site, make `.github/workflows/site.yml` deploy only after CI passes. *Why:* untested commits never deploy.
 - [ ] **Log retention**: confirm the plan's log retention or add a log drain with 30-day expiry and alerts on `*_failed` events (R-RET2, R-MON1). *Why:* the privacy policy promises 30 days; CC7.2.
 - [ ] **Single replica**: confirm the relay runs one replica and record it (S7). *Why:* the accepted risk depends on it.
 - [ ] **Record the region** of the relay service in vendor-management.md. *Why:* subprocessor locations for customers.
@@ -80,7 +80,8 @@ These controls live in vendor consoles, account settings, devices or contracts, 
 ## Legal
 
 - [ ] **Name an outside advisor** (security consultant or breach counsel) in the incident response plan. *Why:* CC7.4; covers the one-person team.
-- [ ] **Legal review of the privacy policy and terms**, including the 72-hour breach notice commitment. *Why:* P criteria.
+- [ ] **Legal review of the privacy policy and terms.** Decide whether to publish the 72-hour customer breach notice that incident-response-plan.md sets as an internal target; the privacy policy today says only that customers are notified "as the law requires". *Why:* P criteria and CC2.3.
+- [ ] **Legal review: add Railway to the privacy policy subprocessors.** It carries call audio in transit and holds relay logs; the policy now refers only to "our relay's host". *Why:* CC9.2 and the vendor-management policy.
 - [ ] **DPA template for customers** and a process to sign it. *Why:* enterprise buyers and P criteria.
 - [ ] **Background check and confidentiality agreement policy** for the first hire or contractor. *Why:* CC1.4.
 
