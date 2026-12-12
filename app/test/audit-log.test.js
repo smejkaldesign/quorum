@@ -30,6 +30,8 @@ describe('audit log', () => {
     a.record('someone', 'x');
     a.record('mcp', 'app-action review_approve', 'item-1', { via: 'claude-code' });
     expect(lines(file).map((l) => [l.actor, l.via ?? null])).toEqual([['agent', null], ['mcp', 'claude-code']]);
+    a.record('ui', 'connector-disconnect', 'slack', { outcome: 'error' });
+    expect(lines(file).at(-1)).toMatchObject({ action: 'connector-disconnect', target: 'slack', outcome: 'error' });
   });
 
   it('writes each value as one short line', () => {

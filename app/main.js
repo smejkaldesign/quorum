@@ -68,7 +68,7 @@ import { emptyState, finalNotes, mergeState, notesFromState, notesMarkdown, note
 import { buildTerms, orgOf, topNames } from './terms.js';
 import { MIX, TONES, addSound, addVoices, pickTone, spansOf, splitPiece } from './voices.js';
 import { applySpeakers, correctSpeaker, speakerOf, parseSpeakers, participantList, soloSpeakers, speakerView, speakersPrompt, speakersSystem } from './speakers.js';
-import { cliSettingRefusal, privateDir, startControl } from './control.js';
+import { cliSettingRefusal, controlAudit, privateDir, startControl } from './control.js';
 import { PROVIDERS as DECISION_PROVIDERS, connectedProvider, decide as decideRaw, removeDecisionsKey, setDecisionsKey } from './decisions.js';
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
@@ -5654,8 +5654,12 @@ const accountCall = async (fn) => { try { return await fn(); } catch (err) { ret
 ipcMain.handle('oauth-accounts', () => accounts.list());
 ipcMain.handle('oauth-check', (_e, id) => accountCall(() => accounts.check(String(id ?? ''))));
 ipcMain.handle('oauth-github-installations', () => accountCall(() => accounts.githubInstallations()));
-connectIpc.handle('oauth-connect', (_e, id) => accountCall(async () => { const r = await accounts.connect(String(id ?? '')); if (!r?.error) audit('ui', 'connector-connect', String(id ?? '')); return r; }));
-ipcMain.handle('oauth-disconnect', (_e, id) => accountCall(async () => { const r = await accounts.disconnect(String(id ?? '')); await kbSync?.disconnected(String(id ?? '')); audit('ui', 'connector-disconnect', String(id ?? '')); return r; }));
+connectIpc.handle('oauth-connect', (_e, id) => accountCall(async () => { const r = await accounts.connect(String(id ?? '')); if (!r?.error) audit('ui', 'connector-connect', String(id ?? ''), { outcome: 'ok' }); return r; }));
+ipcMain.handle('oauth-disconnect', async (_e, id) => {
+  const r = await accountCall(async () => { const out = await accounts.disconnect(String(id ?? '')); await kbSync?.disconnected(String(id ?? '')); return out; });
+  audit('ui', 'connector-disconnect', String(id ?? ''), { outcome: r?.error ? 'error' : 'ok' });
+  return r;
+});
 // Google Drive files attached to a knowledge base folder through the Google Picker (handlers and the IPC API in
 // ee/kbDrive.js; the picker page and the Drive reads in sources/drive.js)
 if (EDITION === 'cloud') (await loadEE('kbDrive.js')).registerKbDrive({ ipcMain, account, accounts, picker: oauthApps.googlePicker, open: (u) => shell.openExternal(u), log });
@@ -6472,12 +6476,22 @@ function cliVersion(rel, before, reason) {
   if (b) memoryVersions.record({ vault: b.vault, rel: posixRel(rel), before, after: store.notes.read(path.join(b.vault, rel)), who: 'cli', reason });
 }
 const posixRel = (rel) => String(rel).split(path.sep).join('/');
-// what a control-socket write acted on, for the audit log: the setting and its value or the note, never text
-const controlTarget = (cmd, args) => (cmd === 'settings-set' ? `${args.key}=${args.value}` : cmd === 'note-new' ? String(args.folder || '00-inbox') : cmd.startsWith('note-') ? String(args.rel ?? '') : '');
 const NO_SESSION = 'No session is running. Start one in Quorum; quorum end closes it.';
-async function control({ cmd, args = {} }) {
+// every control-socket write goes to the audit log once it has run, with whether it worked (control.js controlAudit)
+async function control(req) {
+  const entry = controlAudit(req?.cmd, req?.args ?? {}, CONTROL_WRITES, CLI_SETTINGS);
+  if (!entry) return runControl(req);
+  try {
+    const r = await runControl(req);
+    audit('cli', entry.action, entry.target, { outcome: 'ok' });
+    return r;
+  } catch (err) {
+    audit('cli', entry.action, entry.target, { outcome: 'error' });
+    throw err;
+  }
+}
+async function runControl({ cmd, args = {} }) {
   if (CONTROL_WRITES.has(cmd) && settings.access === 'read') throw new Error('Quorum is set to read only. Change Access to Read and write in Quorum under Settings > AI tools.');
-  if (CONTROL_WRITES.has(cmd)) audit('cli', cmd, controlTarget(cmd, args));
   const b = brain();
   switch (cmd) {
     case 'ping': return { app: app.isPackaged ? 'Quorum' : 'Quorum Dev', access: settings.access ?? 'write' };
@@ -6563,7 +6577,6 @@ async function control({ cmd, args = {} }) {
     case 'memory-catchup': {
       const action = String(args.action ?? 'status');
       if ((action === 'start' || action === 'cancel') && settings.access === 'read') throw new Error('Quorum is set to read only. Change Access to Read and write in Settings > AI tools.');
-      if (action === 'start' || action === 'cancel') audit('cli', `memory-catchup ${action}`);
       if (action === 'estimate') return catchupEstimate();
       if (action === 'start') return startCatchup();
       if (action === 'cancel') return { cancelled: catchup.cancel() };

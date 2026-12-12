@@ -15,6 +15,23 @@ export function cliSettingRefusal(key, value) {
   return key === 'autoListen' && value === true ? AUTO_LISTEN_REFUSED : null;
 }
 
+// The audit entry for a control-socket request, or null when it changes nothing. The target names the note, or the
+// setting and its value when both are ones the quorum command may set; anything else a caller typed (an unknown key,
+// a value that could be a pasted secret) is never written.
+export function controlAudit(cmd, args = {}, writes = new Set(), cliSettings = {}) {
+  if (cmd === 'memory-catchup') return ['start', 'cancel'].includes(args.action) ? { action: `memory-catchup ${args.action}`, target: '' } : null;
+  if (!writes.has(cmd)) return null;
+  if (cmd === 'settings-set') {
+    const key = String(args.key ?? '');
+    if (!Object.hasOwn(cliSettings, key)) return { action: cmd, target: 'unknown setting' };
+    const value = args.value === 'true' || args.value === 'on' ? true : args.value === 'false' || args.value === 'off' ? false : args.value;
+    return { action: cmd, target: cliSettings[key].includes(value) ? `${key}=${value}` : key };
+  }
+  if (cmd === 'note-new') return { action: cmd, target: String(args.folder || '00-inbox') };
+  if (cmd.startsWith('note-')) return { action: cmd, target: String(args.rel ?? '') };
+  return { action: cmd, target: '' };
+}
+
 export function startControl(sockPath, handle, log) {
   rmSync(sockPath, { force: true });
   const server = net.createServer((conn) => {

@@ -1,7 +1,7 @@
 // The audit log: one JSON line per security-relevant action in DATA_DIR/audit.jsonl (0600), appended and never
-// rewritten. Each line is { at, actor, action, target } and sometimes via (the AI tool's name). It names what changed
-// (a setting, a connector id, a note path); it never holds a secret, a token or note text. At about 5 MB the file is
-// renamed to audit.1.jsonl, replacing the one before, and a new file starts.
+// rewritten. Each line is { at, actor, action, target }, sometimes with via (the AI tool's name) and outcome (ok or
+// error). It names what changed (a setting, a connector id, a note path); it never holds a secret, a token or note text.
+// At about 5 MB the file is renamed to audit.1.jsonl, replacing the one before, and a new file starts.
 import { appendFileSync, chmodSync, mkdirSync, renameSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { DATA_DIR } from './edition.js';
@@ -18,6 +18,7 @@ export function createAuditLog({ file = AUDIT_FILE, maxBytes = ROTATE_AT, now = 
   function record(actor, action, target = '', extra = {}) {
     const line = { at: now().toISOString(), actor: ACTORS.has(actor) ? actor : 'agent', action: clean(action, 80), target: clean(target) };
     if (extra.via) line.via = clean(extra.via, 40);
+    if (extra.outcome) line.outcome = clean(extra.outcome, 20);
     try {
       mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
       let size = 0;

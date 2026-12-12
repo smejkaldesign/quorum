@@ -260,7 +260,7 @@ export function createSources({ settings, saveSettings, toUI = () => {}, log = (
       await store.tokens.set(id, null);
       delete clients[id];
       const s = stateOf(id); s.connected = false; if (!BY_ID[id].methods.includes('connect')) s.agentSchedule = 'off'; saveSettings();
-      audit('ui', 'connector-disconnect', id);
+      audit('ui', 'connector-disconnect', id, { outcome: 'ok' });
       return { ok: true };
     },
     'source-sync': async (id) => {
