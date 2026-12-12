@@ -118,13 +118,17 @@ describe('checkout', () => {
 
 describe('the webhook', () => {
   const config = { stripe: { key: 'sk', webhookSecret: 'whsec_1', seatPrice: 'price_seat', packPrice: 'price_pack' } };
+  // Stripe's answer to GET /v1/subscriptions/:id, recorded so a test can check the relay asked for the right one
+  const stripeHas = (current, calls = []) => async (url, init) => { calls.push({ url, method: init.method }); return new Response(JSON.stringify(current), { status: 200 }); };
   it('applies a signed subscription update to the workspace row', async () => {
     const db = dbWithUpdate(baseTables());
     const payload = JSON.stringify({ type: 'customer.subscription.updated', data: { object: sub() } });
     const res = fakeRes();
-    await handleWebhook(fakeReq({ body: payload, headers: { 'stripe-signature': sign(payload, 'whsec_1') } }), res, { clients: { db }, config });
+    const calls = [];
+    await handleWebhook(fakeReq({ body: payload, headers: { 'stripe-signature': sign(payload, 'whsec_1') } }), res, { clients: { db }, config, fetchImpl: stripeHas(sub(), calls) });
     await res.finished;
     assert.equal(res.status, 200);
+    assert.deepEqual(calls, [{ url: 'https://api.stripe.com/v1/subscriptions/sub_1', method: 'GET' }]);
     assert.equal(db.updates.length, 1);
     assert.deepEqual(db.updates[0].where, { id: WS });
     assert.equal(db.updates[0].patch.plan, 'paid'); assert.equal(db.updates[0].patch.seats, 3); assert.equal(db.updates[0].patch.hour_packs, 2);
@@ -133,10 +137,31 @@ describe('the webhook', () => {
     const db = dbWithUpdate({ ...baseTables(), workspaces: [{ id: WS, plan: 'internal', seats: 1, hour_packs: 0, deleted_at: null }] });
     const payload = JSON.stringify({ type: 'customer.subscription.deleted', data: { object: sub({ status: 'canceled' }) } });
     const res = fakeRes();
-    await handleWebhook(fakeReq({ body: payload, headers: { 'stripe-signature': sign(payload, 'whsec_1') } }), res, { clients: { db }, config });
+    await handleWebhook(fakeReq({ body: payload, headers: { 'stripe-signature': sign(payload, 'whsec_1') } }), res, { clients: { db }, config, fetchImpl: stripeHas(sub({ status: 'canceled' })) });
     await res.finished;
     assert.equal(res.status, 200);
     assert.equal('plan' in db.updates[0].patch, false); assert.equal(db.updates[0].patch.seats, 1); assert.equal(db.updates[0].patch.hour_packs, 0);
+  });
+  it('applies the subscription as Stripe has it now when a stale update arrives after the cancellation', async () => {
+    const db = dbWithUpdate(baseTables());
+    // the retried event still carries the old active snapshot; the subscription was canceled since
+    const payload = JSON.stringify({ type: 'customer.subscription.updated', created: 1700000000, data: { object: sub({ status: 'active' }) } });
+    const res = fakeRes();
+    await handleWebhook(fakeReq({ body: payload, headers: { 'stripe-signature': sign(payload, 'whsec_1') } }), res, { clients: { db }, config, fetchImpl: stripeHas(sub({ status: 'canceled' })) });
+    await res.finished;
+    assert.equal(res.status, 200);
+    assert.equal(db.updates.length, 1);
+    assert.deepEqual(db.updates[0].patch, { plan: 'free', seats: 1, seats_included: 0, hour_packs: 0, billing_status: 'canceled', current_period_end: '2027-01-15T08:00:00.000Z', stripe_subscription_id: null, stripe_customer_id: 'cus_1' });
+    // only the row that still points at this subscription is cleared
+    assert.deepEqual(db.updates[0].where, { id: WS, stripe_subscription_id: 'sub_1' });
+  });
+  it('answers 500 so Stripe retries when the subscription cannot be read back', async () => {
+    const db = dbWithUpdate(baseTables());
+    const payload = JSON.stringify({ type: 'customer.subscription.updated', data: { object: sub() } });
+    const res = fakeRes();
+    await handleWebhook(fakeReq({ body: payload, headers: { 'stripe-signature': sign(payload, 'whsec_1') } }), res, { clients: { db }, config, fetchImpl: async () => new Response('{"error":{"message":"down"}}', { status: 503 }) });
+    await res.finished;
+    assert.equal(res.status, 500); assert.equal(db.updates.length, 0);
   });
   it('rejects a bad signature without touching the database', async () => {
     const db = dbWithUpdate(baseTables());
