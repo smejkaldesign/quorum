@@ -121,6 +121,9 @@ jobs:
   dependency-review:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    # the review reads the repository's dependency graph, which is off until Settings > Code security > Dependency graph
+    # is turned on; until then the API answers 403 and this job reports without blocking. Remove this line after.
+    continue-on-error: true
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
