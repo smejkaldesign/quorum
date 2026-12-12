@@ -3,7 +3,7 @@
 --   supabase/tests/run.sh connector_https_only.sql
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(5);
+select plan(6);
 
 create or replace function public.auth_user_gate() returns trigger language plpgsql as $$ begin return new; end $$;
 insert into auth.users (id, email, aud, role) values ('00000000-0000-4000-8000-0000000000c1', 'connector-https@example.com', 'authenticated', 'authenticated');
@@ -15,6 +15,9 @@ select lives_ok($$insert into public.workspace_connectors (id, workspace_id, pro
 select lives_ok($$insert into public.workspace_connectors (id, workspace_id, provider, label, base_url, secret_id, roles)
   values ('01AF00000000000000000000H2', '01AF00000000000000000000HC', 'anthropic', 'No url', null, gen_random_uuid(), array['notes'])$$,
   'a connector without a base URL is accepted');
+select lives_ok($$insert into public.workspace_connectors (id, workspace_id, provider, label, base_url, secret_id, roles)
+  values ('01AF00000000000000000000H4', '01AF00000000000000000000HC', 'openai_compatible', 'Upper', 'HTTPS://llm.example.com/v1', gen_random_uuid(), array['notes'])$$,
+  'the scheme is matched without regard to letter case, as the app does');
 select throws_ok($$insert into public.workspace_connectors (id, workspace_id, provider, label, base_url, secret_id, roles)
   values ('01AF00000000000000000000H3', '01AF00000000000000000000HC', 'openai_compatible', 'Plain', 'http://llm.example.com/v1', gen_random_uuid(), array['notes'])$$,
   '23514', null, 'an http base URL is refused on insert');
