@@ -1883,8 +1883,8 @@ function meetingIndex() {
   return kept.sort((a, b2) => String(b2.date).localeCompare(String(a.date)));
 }
 
-function chatIndex() {
-  return allChats().map((c) => ({
+function chatIndex(all = allChats()) {
+  return all.map((c) => ({
     id: c.id, title: c.title, date: c.updatedAt || c.createdAt, turns: c.turns.length,
     meetingFile: c.meetingFile ?? null, meetingTitle: c.meetingTitle ?? null, eventId: c.eventId ?? null, eventEnd: c.eventEnd ?? null,
   })).sort((a, b2) => String(b2.date).localeCompare(String(a.date)));
@@ -1921,13 +1921,14 @@ function folderAppOf(abs) {
   return folderApps().find((f) => r.startsWith(`${f.rel}/`))?.app ?? null;
 }
 
-ipcMain.handle('history', () => { matchMeetingApps(); attachLooseChats(); return { meetings: meetingIndex(), chats: chatIndex() }; });
+// the chat list is read once per call: attachLooseChats updates the same objects chatIndex then summarizes
+ipcMain.handle('history', () => { matchMeetingApps(); const all = allChats(); attachLooseChats(all); return { meetings: meetingIndex(), chats: chatIndex(all) }; });
 
 // A chat is never a thing of its own: it adds on to a note, a meeting or a memory file. A chat saved before that rule
 // (asked from Home with no parent) gets a note made for it once, with the chat attached below the note
-function attachLooseChats() {
+function attachLooseChats(all = allChats()) {
   if (!brain()) return;
-  for (const c of allChats()) {
+  for (const c of all) {
     if (c.meetingFile || c.eventId || c.meetingId || !c.turns?.length) continue;
     const at = new Date(c.createdAt || Date.now());
     const abs = path.join(handNoteDir(), noteFileName({ date: localIso(at).slice(0, 10), title: c.title, id: c.id }));

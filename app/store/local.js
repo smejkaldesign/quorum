@@ -98,14 +98,42 @@ export const meetings = {
   saveNote: (file, text) => { mkdirSync(path.dirname(file), { recursive: true }); writeFileSync(file, text); },
 };
 
-// every conversation is kept locally so it shows up in History
-export const chats = {
-  dir: CHATS,
-  list: () => (existsSync(CHATS) ? readdirSync(CHATS).filter((f) => f.endsWith('.json')).map((f) => { try { return JSON.parse(readFileSync(path.join(CHATS, f), 'utf8')); } catch { return null; } }).filter(Boolean) : []),
-  read: (id) => { const file = path.join(CHATS, `${String(id).replace(/[^\w-]/g, '')}.json`); return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null; },
-  write: (c) => { mkdirSync(CHATS, { recursive: true }); writeFileSync(path.join(CHATS, `${c.id}.json`), JSON.stringify(c, null, 2)); },
-  remove: (id) => rmSync(path.join(CHATS, `${id}.json`), { force: true }),
-};
+// every conversation is kept locally so it shows up in History. A chat file holds every answer in full, and History,
+// the note pages and the call pages list all chats many times per change, so each parsed file stays in memory with the
+// mtime and size it was read at. A file is parsed again only when either changed (an edit from outside Quorum), and a
+// file that is gone drops out. Callers that change a chat they got here write it back, as they always have
+export function chatStore(dir) {
+  const cache = new Map();
+  const fileOf = (id) => path.join(dir, `${id}.json`);
+  const load = (file) => {
+    let st;
+    try { st = statSync(file); } catch { cache.delete(file); return null; }
+    const hit = cache.get(file);
+    if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) return hit.chat;
+    let chat = null;
+    try { chat = JSON.parse(readFileSync(file, 'utf8')); } catch { cache.delete(file); return null; }
+    cache.set(file, { mtimeMs: st.mtimeMs, size: st.size, chat });
+    return chat;
+  };
+  return {
+    dir,
+    list: () => {
+      if (!existsSync(dir)) { cache.clear(); return []; }
+      const files = new Set(readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => path.join(dir, f)));
+      for (const f of cache.keys()) if (!files.has(f)) cache.delete(f);
+      return [...files].map(load).filter(Boolean);
+    },
+    read: (id) => load(fileOf(String(id).replace(/[^\w-]/g, ''))),
+    write: (c) => {
+      mkdirSync(dir, { recursive: true });
+      const file = fileOf(c.id);
+      writeFileSync(file, JSON.stringify(c, null, 2));
+      try { const st = statSync(file); cache.set(file, { mtimeMs: st.mtimeMs, size: st.size, chat: c }); } catch { cache.delete(file); }
+    },
+    remove: (id) => { const file = fileOf(id); rmSync(file, { force: true }); cache.delete(file); },
+  };
+}
+export const chats = chatStore(CHATS);
 
 export const attachments = {
   stage: (from) => {
