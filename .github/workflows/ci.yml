@@ -86,6 +86,12 @@ jobs:
       - name: Relay
         run: npm ci --ignore-scripts && npm test
         working-directory: relay
+      # a high or critical advisory in what ships (the relay's and the app's runtime dependencies) fails the build;
+      # build tools are left out because their advisories do not reach users (docs/security/vulnerability-management.md)
+      - name: Audit shipped dependencies
+        run: |
+          npm audit --omit=dev --audit-level=high --prefix relay
+          npm audit --omit=dev --audit-level=high --prefix app
       # the image copies only what the root Dockerfile lists from app/; this imports the relay inside that same tree
       - name: Relay image imports
         run: npm run check:image
@@ -109,6 +115,20 @@ jobs:
         run: npx --yes supabase@2.105.0 start -x edge-runtime,imgproxy,logflare,mailpit,postgres-meta,realtime,studio,vector
       - name: Database tests
         run: supabase/tests/run.sh
+
+  # a pull request that adds a dependency with a known high or critical advisory, or a copyleft license that cannot
+  # ship in the app, fails here before it merges
+  dependency-review:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
+          deny-licenses: GPL-2.0-only, GPL-2.0-or-later, GPL-3.0-only, GPL-3.0-or-later, AGPL-3.0-only, AGPL-3.0-or-later
 
   gitleaks:
     runs-on: ubuntu-latest
