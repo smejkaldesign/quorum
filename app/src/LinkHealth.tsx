@@ -38,6 +38,7 @@ import { feedCounts, onFeedChange } from './feedEvents';
 import { AgentActivityBanner, WorkBanner } from './WorkBanner';
 import { CatchupNudge, CatchupSummary } from './Catchup';
 import { NO_SELECTION, bulkView, dropAcross, selectedIds, toggleAcross, toggleOne, togglePage, type BulkSel } from './bulkSelect';
+import { settle } from './settle';
 
 // Memory health: one list of everything that waits on the memory, in the same list pattern as Notifications: links
 // that point at a note that does not exist (one row per missing note), the review rules' findings, past fixes to check,
@@ -180,17 +181,19 @@ export function LinkHealth({ focus, isLive, onReview, onClose, onChanged }: {
   useEffect(() => { window.quorum.fixRuns().then((rs) => { const last = rs.filter((r) => r.round === 0 && r.summary).sort((x, y) => y.summary!.at - x.summary!.at)[0]; if (last) showSummary(last, setSummary); }).catch(() => {}); }, []);
   // the count reads the same counts as the Memory health button and refreshes on the same changes, so the two agree
   useEffect(() => { const read = () => { feedCounts().then((c) => setReviewN(c.review.total)).catch(() => {}); }; read(); return onFeedChange(read); }, []);
-  // a batch writes many notes in a row; while a fix runs the list reloads from vault changes at most every 3 seconds
+  // a batch writes many notes in a row; while a fix runs the list reloads from vault changes at most every 3 seconds,
+  // and otherwise once the changes settle for half a second
   useEffect(() => {
     let timer: number | null = null;
+    const later = settle(() => load(), 500);
     let lastAt = 0;
     const off = window.quorum.onVaultChanged(() => {
       const busyNow = runsRef.current.some((r) => r.status === 'queued' || r.status === 'running');
-      if (!busyNow) { load(); return; }
+      if (!busyNow) { later.poke(); return; }
       if (timer !== null) return;
       timer = window.setTimeout(() => { timer = null; lastAt = Date.now(); load(); }, Math.max(0, 3000 - (Date.now() - lastAt)));
     });
-    return () => { off(); if (timer !== null) clearTimeout(timer); };
+    return () => { off(); if (timer !== null) clearTimeout(timer); later.cancel(); };
   }, [load]);
   // a run's progress, and the list again once it ends
   // the Approve mark of every item the run holds gives way to the run: a batch reports under its own key, so its items
