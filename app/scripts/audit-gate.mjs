@@ -3,6 +3,10 @@
 // them. The accepted packages run only on the build machine inside electron-builder 26 and have no fixed release on
 // that line; each is entry V1 in docs/security/vulnerability-management.md. Remove a name once its fix is installed.
 import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+// audits app/ wherever the script is started from
+const APP = fileURLToPath(new URL('..', import.meta.url));
 
 const ACCEPTED = new Set(['tar', 'glob', 'minimatch', 'rimraf', 'temp', '@electron/asar', '@electron/universal',
   'app-builder-lib', 'dmg-builder', 'electron-builder', 'electron-builder-squirrel-windows', 'electron-winstaller']);
@@ -10,7 +14,7 @@ const BLOCKING = new Set(['high', 'critical']);
 
 let out;
 try {
-  out = execFileSync('npm', ['audit', '--json'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  out = execFileSync('npm', ['audit', '--json'], { cwd: APP, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 } catch (err) {
   // npm audit exits non-zero when it finds anything; the report is still on stdout
   out = err.stdout;
