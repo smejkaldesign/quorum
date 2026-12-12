@@ -1,0 +1,20 @@
+name: Uptime
+
+# Checks the public endpoints every 15 minutes. A failed run is the alert: GitHub emails the repository owner when a
+# scheduled workflow fails. The run history is the availability record (docs/security/logging-and-monitoring.md).
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Relay health
+        run: curl --fail --silent --show-error --max-time 20 --retry 2 --retry-delay 10 https://relay.quorum.watch/healthz
+      - name: Site
+        run: curl --fail --silent --show-error --max-time 20 --retry 2 --retry-delay 10 --output /dev/null https://quorum.watch/
