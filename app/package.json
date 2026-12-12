@@ -47,7 +47,7 @@
     "@vitejs/plugin-react": "^6.2.1",
     "electron": "^45.2.3",
     "electron-builder": "26.17.0",
-    "eslint": "^10.14.0",
+    "eslint": "^10.16.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "globals": "^17.14.0",
     "react": "^19.3.1",
@@ -63,7 +63,7 @@
     "electron-updater": "^6.8.11",
     "onnxruntime-node": "1.31.1",
     "source-map-js": "1.2.2",
-    "ws": "^8.22.2"
+    "ws": "^8.23.1"
   },
   "productName": "Quorum",
   "description": "Meetings and your second brain, on your Mac",
