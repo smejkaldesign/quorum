@@ -41,7 +41,7 @@ export function buildPrompt(r) {
 
 const sse = (res, obj) => res.write(`data: ${JSON.stringify(obj)}\n\n`);
 
-export async function handleNotes(req, res, { clients, config, log = () => {}, fetchImpl = fetch, notesLimit = notesLimiter }) {
+export async function handleNotes(req, res, { clients, config, log = () => {}, fetchImpl = fetch, lookup, notesLimit = notesLimiter }) {
   const t0 = Date.now();
   let r, model;
   try {
@@ -63,7 +63,7 @@ export async function handleNotes(req, res, { clients, config, log = () => {}, f
     const ac = new AbortController();
     req.on('close', () => ac.abort());
     const call = model.kind === 'anthropic' ? streamAnthropic : streamOpenAI;
-    const text = await call({ ...model, system, prompt, onDelta: (d) => sse(res, { delta: d }), signal: ac.signal, fetchImpl });
+    const text = await call({ ...model, system, prompt, onDelta: (d) => sse(res, { delta: d }), signal: ac.signal, fetchImpl, lookup });
     sse(res, { done: true, chars: text.length });
     res.end();
     const row = usageEvent({ workspaceId: r.workspaceId, userId: user.userId, role: r.kind, seconds: 0, engine: model.model, connectorId: connector ? user.voice[r.kind] : null, meetingId: r.meetingId });
@@ -71,8 +71,9 @@ export async function handleNotes(req, res, { clients, config, log = () => {}, f
     log('notes_done', { kind: r.kind, model: model.model, counted: model.counted, turns: r.turns.length, chars: text.length, wallMs: Date.now() - t0 });
   } catch (err) {
     const status = err instanceof RelayError ? err.status : 500;
-    const message = err instanceof RelayError ? err.message : 'The notes could not be generated.';
-    log('notes_failed', { kind: r?.kind ?? null, model: model?.model ?? null, status, message: err.message });
+    // a refused connector URL has a fixed message of its own; any other library or provider text stays in the log
+    const message = err instanceof RelayError || err.code === 'connector_url' ? err.message : 'The notes could not be generated.';
+    log('notes_failed', { kind: r?.kind ?? null, model: model?.model ?? null, status, message: err.message, detail: err.detail ?? null });
     if (res.headersSent) { sse(res, { error: message }); res.end(); return; }
     res.writeHead(status, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ error: message, code: err instanceof RelayError ? err.code : 'server' }));
