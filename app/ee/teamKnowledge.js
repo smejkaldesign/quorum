@@ -231,7 +231,9 @@ export function createTeamKnowledge({ account, settings = {}, saveSettings = () 
       } catch (err) { return fail(err, 'The note could not be read.'); }
     },
   };
-  return { handlers, stop: dropIndex };
+  // the folder the index reads on this Mac, or null; main.js lets Show in Finder reveal notes inside it
+  const root = () => { try { return rootOf(); } catch { return null; } };
+  return { handlers, stop: dropIndex, root };
 }
 
 export function registerTeamKnowledge({ ipcMain, account, settings, saveSettings, dataDir, log, pickFolder, toUI = () => {} }) {

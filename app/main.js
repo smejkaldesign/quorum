@@ -10,7 +10,7 @@ import { appScheme, createConnectorLinks, isAppLink, setLinkScheme } from './con
 import { createAgentLink } from './agentLink.js';
 import { checkConnection } from './connectionCheck.js';
 import { openSpeech, SPEECH_ENGINES } from './speech/provider.js';
-import { SKIP as TREE_SKIP, createFolder, createNote, duplicateItem, moveItem, readVaultNote, renameItem, vaultPath, vaultTarget, vaultTree } from './vault.js';
+import { SKIP as TREE_SKIP, createFolder, createNote, duplicateItem, insideAny, moveItem, readVaultNote, renameItem, vaultPath, vaultTarget, vaultTree } from './vault.js';
 import { createVaultIndex } from './vindex.js';
 import { connectQuestion, inspectBrain, savedBrain } from './brainDetect.js';
 import { createMemoryGraph } from './graph/index.js';
@@ -1054,11 +1054,11 @@ function noteLink(abs) {
   return { app: b ? path.basename(b.vault) : 'Finder', url: `quorum://note/${encodeURIComponent(b ? path.relative(b.vault, abs) : abs)}` };
 }
 
-// only a file in the Agent OS, the vault or a meeting notes folder is shown in Finder
+// only a file in a folder Quorum reads (the Agent OS, the vault, the meeting notes folders, the folders included for
+// chat, the team knowledge folder) is shown in Finder, never an arbitrary path the page names
 function openNote(abs) {
-  const b = brain();
-  const within = (dir) => !!dir && !!vaultPath(dir, path.relative(dir, path.resolve(abs)));
-  if (within(b?.vault) || within(b?.root) || meetingFile(abs)) shell.showItemInFolder(path.resolve(abs));
+  const roots = [brain()?.root, ...readRoots(), ...meetingRoots(), ...includedPaths(), teamKnowledge?.root?.()];
+  if (existsSync(String(abs)) && insideAny(abs, roots)) shell.showItemInFolder(path.resolve(String(abs)));
 }
 
 const suggester = createSuggester({
@@ -1750,6 +1750,8 @@ function readRoots() {
   const b = brain();
   return [...new Set([b?.vault, meetingsDir(), ...meetingSources().map((s) => s.path)].filter((p) => p && existsSync(p)))];
 }
+// the files and folders included for chat in settings.memory
+const includedPaths = () => (settings.memory?.items ?? []).filter((i) => i.include === true && i.path).map((i) => i.path);
 function agentContext() {
   const inc = (settings.memory?.items ?? []).filter((i) => i.include === true && existsSync(i.path));
   const tools = connectorTools.available();
@@ -3216,7 +3218,7 @@ const connectIpc = guardIpc(ipcMain, connectGuard);
 if (EDITION === 'cloud') { const conn = (await loadEE('connectors.js')).registerConnectors({ ipcMain, account, log, connectGuard }); guardrails.setRemote(async () => { const r = await conn.handlers['workspace-guardrails-get'](); return r?.rules ?? null; }); }
 if (EDITION === 'cloud') (await loadEE('knowledge.js')).registerKnowledge({ ipcMain, account, log, shell });
 // team knowledge (the Knowledge tab's source and read-only index; handlers in ee/teamKnowledge.js)
-if (EDITION === 'cloud') (await loadEE('teamKnowledge.js')).registerTeamKnowledge({ ipcMain, account, settings, saveSettings: () => store.settings.save(), dataDir: DATA_DIR, log, toUI, pickFolder: async () => { const r = await dialog.showOpenDialog(win, { title: 'Team knowledge folder', message: 'Choose the folder that holds the team knowledge on this Mac.', properties: ['openDirectory'] }); return r.canceled ? null : r.filePaths[0] ?? null; } });
+const teamKnowledge = EDITION !== 'cloud' ? null : (await loadEE('teamKnowledge.js')).registerTeamKnowledge({ ipcMain, account, settings, saveSettings: () => store.settings.save(), dataDir: DATA_DIR, log, toUI, pickFolder: async () => { const r = await dialog.showOpenDialog(win, { title: 'Team knowledge folder', message: 'Choose the folder that holds the team knowledge on this Mac.', properties: ['openDirectory'] }); return r.canceled ? null : r.filePaths[0] ?? null; } });
 // knowledge bases: KBs, folders, readers and note placement (handlers and the IPC API in ee/knowledgeBases.js)
 if (EDITION === 'cloud') (await loadEE('knowledgeBases.js')).registerKnowledgeBases({ ipcMain, account, log });
 // teams inside a workspace: members, leads and each team's meetings knowledge base (ee/teams.js)
