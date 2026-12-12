@@ -33,6 +33,19 @@ describe('file picks', () => {
     expect(picks.take(path.join(d, 'sub', '..', 'report.pdf'))).not.toBeNull();
   });
 
+  it('stages a file picked twice two times, then refuses a third', async () => {
+    const d = dir();
+    const report = path.join(d, 'report.pdf');
+    writeFileSync(report, 'pdf');
+    const picks = createFilePicks();
+    picks.add([report]);
+    picks.add([report]);
+    const [a, b] = await Promise.all([Promise.resolve().then(() => picks.take(report)), Promise.resolve().then(() => picks.take(report))]);
+    expect(a).not.toBeNull();
+    expect(b).not.toBeNull();
+    expect(picks.take(report)).toBeNull();
+  });
+
   it('ignores a missing file', () => {
     const picks = createFilePicks();
     picks.add(['/tmp/quorum-picks-missing/none.txt']);
