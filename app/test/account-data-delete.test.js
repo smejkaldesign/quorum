@@ -36,7 +36,9 @@ beforeEach(async () => {
 });
 afterEach(() => { delete process.env.QUORUM_SUPABASE_URL; delete process.env.QUORUM_SUPABASE_ANON_KEY; });
 
-const open = () => { const a = createAccount({ settings: {}, saveSettings: () => {} }); return a; };
+// an empty secret store that refuses writes, so the test never reads or writes this Mac's real secrets
+const noSecrets = { get: async () => null, set: async () => false, remove: async () => {} };
+const open = () => { const a = createAccount({ settings: {}, saveSettings: () => {}, secrets: noSecrets }); return a; };
 
 describe('account-data-delete', () => {
   it('asks for the signed-in email, then deletes the hosted data and signs out', async () => {

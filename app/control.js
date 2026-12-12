@@ -2,7 +2,7 @@
 import net from 'node:net';
 import { chmodSync, mkdirSync, rmSync } from 'node:fs';
 
-// the data folder holds auth.json, settings, sessions and the control socket, so it stays 0700 for this user only
+// the data folder holds secrets, settings, sessions and the control socket, so it stays 0700 for this user only
 export function privateDir(dir) {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   chmodSync(dir, 0o700);

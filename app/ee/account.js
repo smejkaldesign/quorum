@@ -3,7 +3,7 @@
 import { createClient } from '@supabase/supabase-js';
 import http from 'node:http';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import store from '../store/index.js';
@@ -14,6 +14,8 @@ import { loopbackPage } from '../sources/oauth.js';
 import { createSync } from './sync.js';
 import { createMeetingsKb } from './meetingsKb.js';
 import { createGraphSync } from './graphSync.js';
+import { createSessionStore } from './sessionStore.js';
+import { secrets as defaultSecrets } from '../secrets.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(here, '../..');
@@ -81,16 +83,8 @@ export function resolveCloudConfig(settings = {}) {
 // apart from its local-stack files, so switching back and forth never mixes sessions or ids between projects
 const perConfig = (cloud, name, ext) => path.join(DATA_DIR, `${name}${cloud.useProduction ? '-production' : ''}.${ext}`);
 
-// the session lives in one file only this user can read; supabase-js reads and writes it through this adapter
-function fileStorage(file) {
-  const read = () => { try { return JSON.parse(readFileSync(file, 'utf8')); } catch { return {}; } };
-  const write = (data) => { mkdirSync(path.dirname(file), { recursive: true }); writeFileSync(file, JSON.stringify(data), { mode: 0o600 }); try { chmodSync(file, 0o600); } catch {} };
-  return {
-    getItem: (k) => read()[k] ?? null,
-    setItem: (k, v) => write({ ...read(), [k]: v }),
-    removeItem: (k) => { const d = read(); delete d[k]; write(d); },
-  };
-}
+// the session for each config, encrypted in the secret store (sessionStore.js); auth.json from earlier builds is moved in
+const sessionService = (cloud) => `quorum-auth${cloud.useProduction ? '-production' : ''}`;
 
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 // what the UI shows when something fails: a plain sentence, never a server message with internals
@@ -127,9 +121,16 @@ export function parseOAuthReturn(url) {
   return code ? { code } : { error: 'Google sign-in did not complete. Try again.' };
 }
 
-export function createAccount({ settings, saveSettings, log = () => {}, brain = () => null, meetingIndex = () => [], isExcluded, isExcludedText, openExternal = null, oauthRedirect = () => null, onMeetingsChange = () => {}, memoryGraph = () => null } = {}) {
+export function createAccount({ settings, saveSettings, log = () => {}, brain = () => null, meetingIndex = () => [], isExcluded, isExcludedText, openExternal = null, oauthRedirect = () => null, onMeetingsChange = () => {}, memoryGraph = () => null, secrets = defaultSecrets } = {}) {
   let cloud = resolveCloudConfig(settings);
-  const makeClient = (c) => (c.url && c.key ? createClient(c.url, c.key, { auth: { flowType: 'pkce', persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storage: fileStorage(perConfig(c, 'auth', 'json')) } }) : null);
+  // one session store per config; each starts loading when made, before the client that reads it exists
+  const sessions = new Map();
+  const sessionFor = (c) => {
+    const file = perConfig(c, 'auth', 'json');
+    if (!sessions.has(file)) sessions.set(file, createSessionStore({ secrets, service: sessionService(c), file, log }));
+    return sessions.get(file);
+  };
+  const makeClient = (c) => (c.url && c.key ? createClient(c.url, c.key, { auth: { flowType: 'pkce', persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storage: sessionFor(c).storage } }) : null);
   let client = makeClient(cloud);
   // live is whether the Realtime channel is subscribed (sync.js live()); the UI shows "Live" or "Polling" from it.
   // accountGone is the email of the account this Mac last held once the server says it no longer exists (migration
@@ -218,7 +219,7 @@ export function createAccount({ settings, saveSettings, log = () => {}, brain = 
     if (!client) return snapshot();
     try {
       // read before getSession, which removes a session the server refused
-      const known = state.userId ? { id: state.userId, email: state.email } : storedUser();
+      const known = state.userId ? { id: state.userId, email: state.email } : await storedUser();
       const { data: { session } } = await client.auth.getSession();
       if (!session) { await checkGone(known); signedOut(); emit(); return snapshot(); }
       // a token that has not expired yet still reads as a session after the account is deleted; the server's own answer
@@ -526,15 +527,17 @@ export function createAccount({ settings, saveSettings, log = () => {}, brain = 
 
   // the signed-in email. getSession refreshes an expired token over the network and answers no session when that
   // fails, so an offline Mac falls back to the stored session; a sign-out or a refused refresh removes it from the file
-  const storedUser = () => {
-    const all = (() => { try { return JSON.parse(readFileSync(perConfig(cloud, 'auth', 'json'), 'utf8')); } catch { return {}; } })();
+  const storedUser = async () => {
+    const store = sessionFor(cloud);
+    await store.ready;
+    const all = store.snapshot();
     for (const [k, v] of Object.entries(all)) {
       if (!k.endsWith('-auth-token')) continue;
       try { const s = typeof v === 'string' ? JSON.parse(v) : v; if (s?.refresh_token && s?.user?.email) return { id: s.user.id ?? null, email: s.user.email }; } catch {}
     }
     return null;
   };
-  const storedEmail = () => storedUser()?.email ?? null;
+  const storedEmail = async () => (await storedUser())?.email ?? null;
   const sessionEmail = async () => {
     if (!client) return null;
     try { const { data } = await client.auth.getSession(); if (data?.session?.user?.email) return data.session.user.email; } catch {}
