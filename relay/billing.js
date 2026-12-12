@@ -176,17 +176,25 @@ export async function handleWebhook(req, res, { clients, config, log = () => {},
       catch (err) { log('webhook_refetch_failed', { type: event.type, status: err.status ?? null, message: err.message }); throw new RelayError('server', 'The subscription could not be read.', 500); }
       change = subscriptionChange(current, config.stripe);
     }
-    // a plan the platform owner set by hand (cloud, internal) stays whatever Stripe says
-    if (change.patch.plan) {
-      let sel = clients.db.from('workspaces').select('plan');
-      sel = change.workspaceId ? sel.eq('id', change.workspaceId) : sel.eq('stripe_subscription_id', change.subscriptionId);
-      const { data: cur } = await sel.maybeSingle();
-      if (cur && ['cloud', 'internal'].includes(cur.plan)) delete change.patch.plan;
+    const subscription = SUBSCRIPTION_EVENT.test(event.type);
+    let sel = clients.db.from('workspaces').select('plan, stripe_subscription_id');
+    sel = change.workspaceId ? sel.eq('id', change.workspaceId) : sel.eq('stripe_subscription_id', change.subscriptionId);
+    const { data: cur } = await sel.maybeSingle();
+    // a workspace follows one subscription: an event for another one is ignored unless the workspace has none yet
+    if (subscription && cur?.stripe_subscription_id && cur.stripe_subscription_id !== change.subscriptionId) {
+      log('webhook_other_subscription', { type: event.type, workspaceId: change.workspaceId ?? null });
+      return json(res, 200, { received: true });
     }
+    // a plan the platform owner set by hand (cloud, internal) stays whatever Stripe says
+    if (change.patch.plan && cur && ['cloud', 'internal'].includes(cur.plan)) delete change.patch.plan;
     // a subscription without workspace metadata is matched by the id checkout already stored
     let q = clients.db.from('workspaces').update(change.patch);
     q = change.workspaceId ? q.eq('id', change.workspaceId) : q.eq('stripe_subscription_id', change.subscriptionId);
-    if (change.ended && change.workspaceId) q = q.eq('stripe_subscription_id', change.subscriptionId);
+    // the same rule in the update itself, so a checkout that lands between the read and the write is not overwritten
+    if (subscription && change.workspaceId) {
+      if (!/^sub_[A-Za-z0-9]+$/.test(change.subscriptionId ?? '')) { log('webhook_bad_subscription_id', { type: event.type }); return json(res, 200, { received: true }); }
+      q = q.or(`stripe_subscription_id.is.null,stripe_subscription_id.eq.${change.subscriptionId}`);
+    }
     const { error } = await q;
     if (error) throw new RelayError('server', 'The workspace could not be updated.', 500);
     log('webhook_applied', { type: event.type, workspaceId: change.workspaceId ?? null, plan: change.patch.plan ?? null, seats: change.patch.seats ?? null, packs: change.patch.hour_packs ?? null });
