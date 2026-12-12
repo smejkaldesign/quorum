@@ -40,3 +40,32 @@ describe('security headers', () => {
     assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
   });
 });
+
+describe('the relay server', () => {
+  it('applies the security headers in server.js itself', async () => {
+    const { spawn } = await import('node:child_process');
+    const { fileURLToPath } = await import('node:url');
+    // a free port, then the real server.js on it with placeholder settings; nothing it starts needs a live service
+    // for this check (the purge sweeps fail against the closed Supabase address and only log)
+    const probe = createServer();
+    await new Promise((r) => probe.listen(0, '127.0.0.1', r));
+    const port = probe.address().port;
+    await new Promise((r) => probe.close(r));
+    const env = { PATH: process.env.PATH, PORT: String(port), SUPABASE_URL: 'http://127.0.0.1:9', SUPABASE_ANON_KEY: 'anon-placeholder', SUPABASE_SERVICE_ROLE_KEY: 'service-placeholder', ASSEMBLYAI_API_KEY: 'placeholder', RELAY_ENGINE: 'assemblyai' };
+    const child = spawn(process.execPath, [fileURLToPath(new URL('../server.js', import.meta.url))], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+    try {
+      await new Promise((resolve, reject) => {
+        const t = setTimeout(() => reject(new Error('server.js did not start')), 10000);
+        child.stdout.on('data', (d) => { if (String(d).includes('listening')) { clearTimeout(t); resolve(); } });
+        child.on('exit', (code) => { clearTimeout(t); reject(new Error(`server.js exited ${code}`)); });
+      });
+      for (const path of ['/no-such-route', '/v1/auth/callback?code=x']) {
+        const res = await fetch(`http://127.0.0.1:${port}${path}`, { redirect: 'manual' });
+        await res.arrayBuffer();
+        assert.equal(res.headers.get('strict-transport-security'), 'max-age=31536000; includeSubDomains', path);
+        assert.equal(res.headers.get('content-security-policy'), "default-src 'none'; frame-ancestors 'none'", path);
+        assert.equal(res.headers.get('x-frame-options'), 'DENY', path);
+      }
+    } finally { child.kill('SIGTERM'); }
+  });
+});
