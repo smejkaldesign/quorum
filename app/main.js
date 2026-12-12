@@ -2,6 +2,7 @@ import './startup-flags.js';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, net, powerMonitor, screen, session, shell, systemPreferences, Tray, utilityProcess } from 'electron';
 import { NEEDS_SOURCE, NEEDS_TOOLS, SOURCES, claudeText, modelLabel, runModel, sourceStatus, stopClaudeText } from './models.js';
 import { borrowLoginPath, whenPathReady } from './agentEnv.js';
+import { createMacApps } from './macApps.js';
 import { BY_ID, cleanConnectors, cleanProviders, needsKey, providerFor, providersFromSource, sourceFromProviders } from './connectors/catalog.js';
 import { waitingCalls, callNoteFile } from './todayCalls.js';
 import { connectorKey, removeConnectorKey, setConnectorKey, testSavedConnector } from './connectors/keys.js';
@@ -5664,30 +5665,17 @@ ipcMain.handle('meetings-dir', () => {
 });
 // icons for notes made by other apps come from that app's own install on this Mac, so Quorum ships none of their artwork
 const SOURCE_APPS = { calendar: '/System/Applications/Calendar.app', granola: '/Applications/Granola.app', zoom: '/Applications/zoom.us.app', teams: '/Applications/Microsoft Teams.app', meet: MEET_PWA };
-const sourceIcons = {};
-const loadSourceIcons = () => {
-  for (const [k, appPath] of Object.entries(SOURCE_APPS)) {
-    if (sourceIcons[k] !== undefined) continue;
-    sourceIcons[k] = null;
-    try {
-      const plist = readFileSync(path.join(appPath, 'Contents/Info.plist'), 'utf8');
-      const name = (plist.match(/<key>CFBundleIconFile<\/key>\s*<string>([^<]+)<\/string>/) ?? [])[1] ?? 'icon';
-      const icns = path.join(appPath, 'Contents/Resources', name.endsWith('.icns') ? name : `${name}.icns`);
-      const out = path.join(app.getPath('temp'), `quorum-src-${k}.png`);
-      execFileSync('/usr/bin/sips', ['-s', 'format', 'png', '-Z', '64', icns, '--out', out], { stdio: 'ignore' });
-      sourceIcons[k] = `data:image/png;base64,${readFileSync(out).toString('base64')}`;
-    } catch {}
-  }
-  return sourceIcons;
-};
-ipcMain.handle('source-icons', loadSourceIcons);
 // logos for the connector library: the installed app's icon when there is one, else the site's favicon, fetched once
 // and kept under the data folder so the sheet opens offline after the first time
 const LIBRARY_ICON_DIR = path.join(DATA_DIR, 'icons');
+// each meeting app's icon and version, read in the background and kept (macApps.js)
+const macApps = createMacApps({ iconDir: LIBRARY_ICON_DIR });
+const loadSourceIcons = () => macApps.icons(SOURCE_APPS);
+ipcMain.handle('source-icons', loadSourceIcons);
 const views = createViews(path.join(DATA_DIR, 'views.jsonl'));
 ipcMain.handle('library-icons', async () => {
   const { CONNECTORS } = await import('./connectors/library.js');
-  const apps = loadSourceIcons();
+  const apps = await loadSourceIcons();
   const out = {};
   mkdirSync(LIBRARY_ICON_DIR, { recursive: true });
   await Promise.all(CONNECTORS.map(async (c) => {
@@ -6316,12 +6304,11 @@ const LAUNCH_ID = String(Date.now());
 ipcMain.handle('meeting-providers', async () => {
   if (!gate().meetingCapture) return [];
   const ax = (await new Promise((resolve) => { axWaiters.push(resolve); helperSend({ cmd: 'axStatus', prompt: false }); setTimeout(() => resolve(null), 3000); })) ?? lastAx;
-  return Object.entries(PROVIDERS).map(([id, p]) => {
+  return Promise.all(Object.entries(PROVIDERS).map(async ([id, p]) => {
     const appPath = p.apps.find((a) => existsSync(a)) ?? null;
-    let version = null;
-    try { if (appPath) version = execFileSync('/usr/bin/defaults', ['read', `${appPath}/Contents/Info`, 'CFBundleShortVersionString'], { encoding: 'utf8' }).trim(); } catch {}
+    const version = appPath ? await macApps.version(appPath) : null;
     return { id, name: p.name, installed: !!appPath, access: ax ? ax.trusted : null, enabled: providerOn(id), version, path: appPath ?? p.apps[0], inCall: meetingActive && meetingProvider === id, chat: p.chat, running: ax?.providers?.[id] ?? null };
-  });
+  }));
 });
 // removing a provider stops Quorum from noticing its calls; the app itself is untouched
 ipcMain.handle('meeting-provider-set', (_e, id, on) => {
