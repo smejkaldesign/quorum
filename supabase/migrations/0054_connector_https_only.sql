@@ -6,7 +6,12 @@
 -- without regard to letter case, the same way the app's check (app/ee/connectors.js) and the relay's URL parser read it.
 --
 -- The new check is added NOT VALID, so an existing http:// row (if any) does not block the migration; it applies to
--- every insert and update from now on. After confirming no such rows remain, run:
+-- every insert and update from now on. Postgres checks every new row version, so an existing http:// row cannot have
+-- its label or roles changed until its base URL is changed to https:// as well. Admins can still delete it.
+--
+-- Before applying, look for such rows:
+--   select id, workspace_id, label, base_url from public.workspace_connectors where base_url !~* '^https://';
+-- When that returns none (now, or after the rows are fixed or removed), validate the check:
 --   alter table public.workspace_connectors validate constraint workspace_connectors_base_url_https;
 do $$
 declare c text;
