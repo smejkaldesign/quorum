@@ -14,7 +14,7 @@ describe('connector base URL guard', () => {
   it('refuses plain http, credentials in the URL and unparseable text', async () => {
     const lookup = resolvesTo('93.184.215.14');
     await assert.rejects(checkConnectorUrl('http://llm.example.com/v1', { lookup }), refused);
-    await assert.rejects(checkConnectorUrl('https://user:pw@llm.example.com/v1', { lookup }), refused);
+    await assert.rejects(checkConnectorUrl('https://user:pw@example.com/v1', { lookup }), refused);
     await assert.rejects(checkConnectorUrl('not a url', { lookup }), refused);
   });
 
