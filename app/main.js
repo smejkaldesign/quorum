@@ -1,6 +1,7 @@
 import './startup-flags.js';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, net, powerMonitor, screen, session, shell, systemPreferences, Tray, utilityProcess } from 'electron';
 import { NEEDS_SOURCE, NEEDS_TOOLS, SOURCES, claudeText, modelLabel, runModel, sourceStatus, stopClaudeText } from './models.js';
+import { borrowLoginPath, whenPathReady } from './agentEnv.js';
 import { BY_ID, cleanConnectors, cleanProviders, needsKey, providerFor, providersFromSource, sourceFromProviders } from './connectors/catalog.js';
 import { waitingCalls, callNoteFile } from './todayCalls.js';
 import { connectorKey, removeConnectorKey, setConnectorKey, testSavedConnector } from './connectors/keys.js';
@@ -288,13 +289,8 @@ const HELPER = app.isPackaged ? path.join(process.resourcesPath, 'QuorumHelper')
 // dev and eval hooks (QUORUM_EVAL, QUORUM_SHOT, ...) stay out of release builds entirely
 const devHooks = app.isPackaged ? null : await import('./dev-hooks.js');
 
-// an app opened from Finder gets a bare PATH, so borrow the login shell's to find claude and python3
-if (app.isPackaged) {
-  try {
-    const shellPath = execFileSync(process.env.SHELL || '/bin/zsh', ['-lc', 'printf %s "$PATH"'], { encoding: 'utf8', timeout: 5000 });
-    if (shellPath) process.env.PATH = shellPath;
-  } catch {}
-}
+// an app opened from Finder gets a bare PATH; the login shell's arrives in the background (agentEnv.js)
+if (app.isPackaged) borrowLoginPath();
 const SESSIONS = store.meetings.root;
 const settings = store.settings.get();
 // meeting platforms used to share settings.providers with the AI provider roles; older files move once
@@ -1431,7 +1427,7 @@ ipcMain.handle('user', async () => {
 });
 function claudeUser() {
   if (userCache) return Promise.resolve(userCache);
-  return new Promise((resolve) => {
+  return whenPathReady().then(() => new Promise((resolve) => {
     const env = { ...process.env };
     delete env.ANTHROPIC_API_KEY;
     const p = spawn('claude', ['auth', 'status'], { env });
@@ -1442,12 +1438,12 @@ function claudeUser() {
       userCache = { name: USER_NAME, email: (out.match(/[\w.%+-]+@[\w.-]+\.[a-z]{2,}/i) ?? [''])[0] };
       resolve(userCache);
     });
-  });
+  }));
 }
 // which Claude Quorum runs on: the signed-in Claude Code on this Mac, never an API key; only these fields leave this function
 ipcMain.handle('claude-status', () => claudeStatus());
 function claudeStatus() {
-  return new Promise((resolve) => {
+  return whenPathReady().then(() => new Promise((resolve) => {
   const env = { ...process.env };
   delete env.ANTHROPIC_API_KEY;
   const run = (args) => new Promise((done) => {
@@ -1465,7 +1461,7 @@ function claudeStatus() {
       method: a.authMethod ?? '', version: (ver.match(/[\d.]+/) ?? [''])[0],
     });
   });
-  });
+  }));
 }
 // the quorum CLI ships beside the app; Claude Code runs it as a local MCP server over stdio, nothing listens on a port
 const CLI = app.isPackaged ? path.join(process.resourcesPath, 'cli/quorum.mjs') : path.join(here, 'cli/quorum.mjs');
@@ -4632,6 +4628,7 @@ async function runOp(item, o, { step, keep, written, vault }) {
   if (o.op === 'commit') {
     await step(`Committing ${o.paths.length.toLocaleString('en-US')} ${o.paths.length === 1 ? 'note' : 'notes'} on ${o.branch}`);
     const indexed = new Set(vindex.rels());
+    await whenPathReady();
     commitNotes(vault, o.paths, o.message, { allow: (rel) => indexed.has(rel) });
     return;
   }

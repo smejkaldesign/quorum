@@ -5,7 +5,7 @@
 // config. The trade-offs are stated to the person before they choose it, in TRADEOFFS (agent-import-shared.js), in plain words.
 import { spawn } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
-import { agentEnv, resolveBin } from '../agentEnv.js';
+import { agentEnv, resolveBin, whenPathReady } from '../agentEnv.js';
 import { toolPrefix } from './runners.js';
 
 // the schedule choices and trade-off text live in agent-import-shared.js, which the Connectors page can load
@@ -97,6 +97,7 @@ const countNotes = (dir) => { try { return readdirSync(dir).filter((f) => f.ends
 export async function runImport({ runnerId, server, source, since, quorum, dir, cwd = null, model = null, transcripts = false, calls = [], spawnImpl = spawn, env = process.env, timeoutMs = TIMEOUT_MS, onLine = () => {}, signal = null }) {
   const cmd = runnerCommand(runnerId, { server, prompt: importPrompt({ source, server, since, transcripts, calls }), quorum, model });
   const before = countNotes(dir);
+  await whenPathReady();
   const { code, out, err } = await new Promise((resolve, reject) => {
     // the runner bills the person's own sign-in, as the trade-offs say; an exported API key would change that
     const clean = agentEnv(env); delete clean.ANTHROPIC_API_KEY; delete clean.OPENAI_API_KEY;
