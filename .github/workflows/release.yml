@@ -45,6 +45,9 @@ concurrency:
 
 jobs:
   mac:
+    # the signing and notarization secrets are meant to live in this environment; once it has a required reviewer in
+    # the repository settings, a tag waits for approval before anything is signed (docs/security/change-management-policy.md)
+    environment: release
     # the helper uses the macOS 26 Speech framework (SpeechAnalyzer), which the macOS 15 image's SDK does not have
     runs-on: macos-26
     permissions:
@@ -193,9 +196,33 @@ jobs:
           path: app/out/*
           if-no-files-found: error
 
+  # a software bill of materials for the app's locked dependencies, built in its own read-only job so the third-party
+  # action never runs next to the token that can write releases
+  sbom:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          path: app
+          format: spdx-json
+          output-file: quorum-sbom.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: quorum-sbom
+          path: quorum-sbom.spdx.json
+          if-no-files-found: error
+
   # one draft for both editions, written after both jobs finish so the assets never race each other onto the tag
   draft:
-    needs: mac
+    needs: [mac, sbom]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
@@ -203,7 +230,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          pattern: quorum-mac-*
+          pattern: quorum-*
           merge-multiple: true
           path: out
       - name: Checksums
