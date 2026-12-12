@@ -22,6 +22,7 @@ import { handleKbSyncAttach } from './kbSync/routes.js';
 import { createKbSyncWorker } from './kbSync/worker.js';
 import { createKbFilesCleanup } from './kbFilesCleanup.js';
 import { handleAuthReturn } from './authReturn.js';
+import { setSecurityHeaders } from './lib/headers.js';
 
 checkConfig();
 const clients = makeClients();
@@ -48,6 +49,7 @@ const kbFiles = config.kbSync.enabled ? createKbFilesCleanup({ db: clients.db, l
 kbFiles?.start();
 
 const server = createServer((req, res) => {
+  setSecurityHeaders(res);
   const { pathname } = new URL(req.url, 'http://relay');
   // the admin app reads the health line from the browser, so the listed origins get CORS headers on it
   if (pathname === '/healthz') { res.writeHead(200, { 'content-type': 'application/json', ...corsHeaders(req.headers.origin, config.corsOrigins) }); return res.end(JSON.stringify({ ok: true, engine: config.engine, notes: !!config.keys.anthropic, billing: !!(config.stripe.key && config.stripe.seatPrice), mail: !!config.mail.resendKey, connect: { zoom: !!(config.connect.zoom.clientId && config.connect.zoom.clientSecret), zoomWebhook: !!config.connect.zoom.webhookSecret }, oauth: oauthStatus(config), kbSync: !!kbSync, flags: true, errors: !!config.errors.salt })); }
