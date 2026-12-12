@@ -89,4 +89,33 @@ describe('session store', () => {
     const s = t.open();
     expect(await s.storage.getItem(KEY)).toBeNull();
   });
+
+  it('keeps a session saved to the file after a failed encrypted write, and the next launch reads it', async () => {
+    const t = setup();
+    const old = JSON.stringify({ refresh_token: 'old', expires_at: 100 });
+    const fresh = JSON.stringify({ refresh_token: 'new', expires_at: 200 });
+    await t.secrets.set('quorum-auth', JSON.stringify({ [KEY]: old }));
+    // the store reads, then refuses every write (a full disk, or encryption gone)
+    const failing = { get: t.secrets.get, set: async () => false, remove: t.secrets.remove };
+    const s = createSessionStore({ secrets: failing, service: 'quorum-auth', file: t.file });
+    expect(await s.storage.getItem(KEY)).toBe(old);
+    s.storage.setItem(KEY, fresh);
+    await s.flush();
+    expect(JSON.parse(readFileSync(t.file, 'utf8'))).toEqual({ [KEY]: fresh });
+    expect(await t.secrets.get('quorum-auth')).toBeNull();
+    const next = t.open();
+    expect(await next.storage.getItem(KEY)).toBe(fresh);
+    expect(existsSync(t.file)).toBe(false);
+  });
+
+  it('prefers a newer auth.json over an older store copy left beside it', async () => {
+    const older = JSON.stringify({ refresh_token: 'old', expires_at: 100 });
+    const newer = JSON.stringify({ refresh_token: 'new', expires_at: 200 });
+    const t = setup({ legacy: JSON.stringify({ [KEY]: newer }) });
+    await t.secrets.set('quorum-auth', JSON.stringify({ [KEY]: older }));
+    const s = t.open();
+    expect(await s.storage.getItem(KEY)).toBe(newer);
+    expect(await t.secrets.get('quorum-auth')).toBe(JSON.stringify({ [KEY]: newer }));
+    expect(existsSync(t.file)).toBe(false);
+  });
 });

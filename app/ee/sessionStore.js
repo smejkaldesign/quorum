@@ -6,6 +6,8 @@
 import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
+// the latest expires_at of any session in a storage copy, so two copies can be told apart by which is newer
+const expiry = (data) => Math.max(0, ...Object.values(data ?? {}).map((v) => { try { const s = typeof v === 'string' ? JSON.parse(v) : v; return Number(s?.expires_at) || 0; } catch { return 0; } }));
 const parse = (text) => { try { const v = JSON.parse(text); return v && typeof v === 'object' && !Array.isArray(v) ? v : null; } catch { return null; } };
 
 export function createSessionStore({ secrets, service, file, log = () => {} }) {
@@ -23,9 +25,13 @@ export function createSessionStore({ secrets, service, file, log = () => {} }) {
     if (!fileMode) {
       const ok = Object.keys(data).length ? await secrets.set(service, JSON.stringify(data)) : (await secrets.remove(service), true);
       if (ok) return;
-      // the store refused the write (encryption went away); keep the session on disk rather than lose it
+      // the store refused the write (encryption went away, or the disk is full); keep the session on disk rather than
+      // lose it, and drop the older copy in the store so the next launch cannot read its spent refresh token
       log('account', 'the session could not be encrypted; keeping it in the data folder');
       fileMode = true;
+      if (Object.keys(data).length) writeFile(data); else removeFile();
+      await secrets.remove(service);
+      return;
     }
     if (Object.keys(data).length) writeFile(data); else removeFile();
   }
@@ -34,10 +40,11 @@ export function createSessionStore({ secrets, service, file, log = () => {} }) {
     const stored = await secrets.get(service);
     const fromStore = typeof stored === 'string' ? parse(stored) : null;
     const legacy = readFile();
-    if (fromStore) {
+    if (fromStore && !(legacy && expiry(legacy) > expiry(fromStore))) {
       cache = fromStore;
       if (legacy) removeFile();
     } else if (legacy) {
+      // no store copy, or the file is newer (an earlier launch could not encrypt): the file wins and moves in
       cache = legacy;
       if (await secrets.set(service, JSON.stringify(legacy))) { removeFile(); log('account', 'moved the session into the encrypted store'); }
       else fileMode = true;
