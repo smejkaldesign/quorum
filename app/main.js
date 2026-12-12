@@ -39,7 +39,7 @@ import { httpUrl, relayFetch, relayUrl } from './relayUrl.js';
 import { createErrorReports } from './errorReports.js';
 import { createIssueReports, createLogTail, encodeCapture } from './issueReports.js';
 import { createViews } from './views.js';
-import { lockPermissions, signInNavigationAllowed } from './permissions.js';
+import { lockPermissions, signInNavigationAllowed, signInPopupAllowed } from './permissions.js';
 import { AUDIT_FILE, audit } from './auditLog.js';
 import { createFilePicks } from './filePicks.js';
 import { defaultVaultDir, registerOnboarding } from './onboarding.js';
@@ -3240,15 +3240,28 @@ if (EDITION === 'cloud') (await loadEE('billing.js')).registerBilling({ ipcMain,
 // a sign-in window with a session nothing else has touched: the browser's cookies cannot answer for the person, so
 // they pick the account themselves. The window closes once the loopback callback has been reached
 function openFreshSignIn(url, name) {
-  const win = new BrowserWindow({ width: 520, height: 720, title: `Sign in to ${name}`, autoHideMenuBar: true, webPreferences: { partition: `fresh-${Date.now()}`, sandbox: true, contextIsolation: true, nodeIntegration: false } });
-  win.webContents.setUserAgent(session.defaultSession.getUserAgent().replace(/ ?Quorum[^ ]*/g, '').replace(/ ?Electron\/[^ ]+/, ''));
-  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  const stay = (e, target) => { if (!signInNavigationAllowed(target)) e.preventDefault(); };
-  win.webContents.on('will-navigate', stay);
-  win.webContents.on('will-redirect', stay);
+  const partition = `fresh-${Date.now()}`;
+  const prefs = { partition, sandbox: true, contextIsolation: true, nodeIntegration: false };
+  const win = new BrowserWindow({ width: 520, height: 720, title: `Sign in to ${name}`, autoHideMenuBar: true, webPreferences: prefs });
+  const agent = session.defaultSession.getUserAgent().replace(/ ?Quorum[^ ]*/g, '').replace(/ ?Electron\/[^ ]+/, '');
   const done = (_e, target) => { if (String(target).startsWith('http://127.0.0.1:') && !win.isDestroyed()) win.close(); };
-  win.webContents.on('did-navigate', done);
-  win.webContents.on('will-redirect', done);
+  // the sign-in window and every popup it opens (a provider's own sign-in popup) stay on https pages and the
+  // 127.0.0.1 callback; popups share the throwaway partition, whose permissions are refused (permissions.js), and
+  // close with the sign-in window
+  const guard = (contents) => {
+    contents.setUserAgent(agent);
+    const stay = (e, target) => { if (!signInNavigationAllowed(target)) e.preventDefault(); };
+    contents.on('will-navigate', stay);
+    contents.on('will-redirect', stay);
+    contents.on('did-navigate', done);
+    contents.on('will-redirect', done);
+    contents.setWindowOpenHandler(({ url: target }) => (signInPopupAllowed(target) ? { action: 'allow', overrideBrowserWindowOptions: { parent: win, autoHideMenuBar: true, webPreferences: prefs } } : { action: 'deny' }));
+    contents.on('did-create-window', (child) => {
+      guard(child.webContents);
+      win.once('closed', () => { if (!child.isDestroyed()) child.close(); });
+    });
+  };
+  guard(win.webContents);
   win.loadURL(url);
   return Promise.resolve();
 }

@@ -23,3 +23,9 @@ export function lockPermissions(sess, appPage) {
 export function signInNavigationAllowed(url) {
   return /^https:\/\//i.test(String(url)) || /^http:\/\/127\.0\.0\.1(:\d+)?\//.test(String(url));
 }
+
+// a popup a sign-in page opens (a provider's own sign-in step) opens as a child window when it is https, or blank
+// (some pages open about:blank and then set its address, which the navigation guard then checks)
+export function signInPopupAllowed(url) {
+  return /^https:\/\/[^/\s]+/i.test(String(url)) || String(url) === 'about:blank';
+}
