@@ -453,6 +453,9 @@ test('a revoke the provider does not confirm is retried later, never dropped sil
   assert.ok(!db.calls.some((c) => c.rpc === 'kb_sync_revoked'));
 });
 
+// the service-role KB checks the attach route makes first, answering yes for an admin of the KB
+const kbAdmin = { can_read_kb_as: () => ({ data: true, error: null }), can_admin_kb_as: () => ({ data: true, error: null }) };
+
 function attachReq(body, token = 'session') {
   const req = new EventEmitter();
   req.method = 'POST';
@@ -472,6 +475,7 @@ test('attach checks the session and the token, stores the rotated token, and nev
   const db = fakeDb({
     tables: { knowledge_bases: [{ id: KB, workspace_id: WS }], workspaces: [{ id: WS, plan: 'paid', deleted_at: null }] },
     rpcs: {
+      ...kbAdmin,
       kb_sync_attach: (args) => { stored.push(args); return { data: { id: 'A1', status: 'pending', connected: true }, error: null }; },
       kb_sync_grant_of: () => ({ data: liveGrant, error: null }),
       kb_sync_refresh_lock: ({ owner }) => { if (lockHolder && lockHolder !== owner) return { data: false, error: null }; lockHolder = owner; return { data: true, error: null }; },
@@ -534,6 +538,7 @@ test('an attach sent again with its attach id answers the first attachment witho
   const db = fakeDb({
     tables: { knowledge_bases: [{ id: KB, workspace_id: WS }], workspaces: [{ id: WS, plan: 'paid', deleted_at: null }] },
     rpcs: {
+      ...kbAdmin,
       kb_sync_attachment_by_attach_id: ({ attach_id }) => ({ data: attach_id === 'attach-1234-abcd' ? { id: 'A-first', attach_id } : null, error: null }),
       kb_sync_attach: (args) => { stored.push(args); return { data: { id: 'A-new' }, error: null }; },
       kb_sync_grant_of: () => ({ data: null, error: null }),
@@ -556,4 +561,39 @@ test('an attach sent again with its attach id answers the first attachment witho
   const bad = captureRes();
   await handleKbSyncAttach(attachReq({ ...body, attach_id: 'no spaces allowed' }), bad, deps);
   assert.equal(bad.status, 400);
+});
+
+test('attach refuses a caller who cannot read or admin the KB before touching the workspace OAuth client', async () => {
+  const asked = [];
+  let reads = false;
+  const db = fakeDb({
+    tables: { knowledge_bases: [{ id: KB, workspace_id: WS }], workspaces: [{ id: WS, plan: 'paid', deleted_at: null }] },
+    rpcs: {
+      can_read_kb_as: (args) => { asked.push(['read', args]); return { data: reads, error: null }; },
+      can_admin_kb_as: (args) => { asked.push(['admin', args]); return { data: false, error: null }; },
+      relay_workspace_oauth_client: () => { throw new Error('the workspace OAuth client must not be read'); },
+      kb_sync_attach: () => { throw new Error('nothing should be attached'); },
+    },
+  });
+  const anon = { auth: { getUser: async () => ({ data: { user: { id: 'outsider' } }, error: null }) } };
+  const fetchImpl = fakeFetch([]);
+  const deps = { clients: { anon, db }, config, fetchImpl, limit: { allow: () => true } };
+  const body = { kb_id: KB, provider: 'google-drive', remote: { id: 'f1', kind: 'folder', name: 'Plans' }, refresh_token: 'rt', client: 'workspace' };
+
+  const stranger = captureRes();
+  await handleKbSyncAttach(attachReq(body), stranger, deps);
+  assert.equal(stranger.status, 404);
+  assert.equal(stranger.body.error, 'That knowledge base no longer exists.', 'the same answer as a KB that does not exist');
+  assert.deepEqual(asked, [['read', { kb_id: KB, uid: 'outsider' }]]);
+
+  const missing = captureRes();
+  await handleKbSyncAttach(attachReq({ ...body, kb_id: 'no-such-kb' }), missing, deps);
+  assert.deepEqual([missing.status, missing.body.error], [stranger.status, stranger.body.error]);
+
+  reads = true;
+  const reader = captureRes();
+  await handleKbSyncAttach(attachReq(body), reader, deps);
+  assert.equal(reader.status, 403);
+  assert.match(reader.body.error, /Only the knowledge base's admins/);
+  assert.equal(fetchImpl.seen.length, 0, 'the provider is never called');
 });

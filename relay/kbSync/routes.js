@@ -49,6 +49,12 @@ export async function handleKbSyncAttach(req, res, { clients, config, log = () =
     const { data: kb, error: kbErr } = await clients.db.from('knowledge_bases').select('id, workspace_id').eq('id', b.kbId).maybeSingle();
     if (kbErr) throw new RelayError('server', 'The knowledge base could not be read.', 500);
     if (!kb) throw new RelayError('bad_request', 'That knowledge base no longer exists.', 404);
+    // the caller must read and admin the KB (the same checks kb_sync_attach makes) before anything about its workspace
+    // is used or revealed: the plan, and above all the workspace's own OAuth client. A KB the caller cannot read gets the
+    // same answer as a missing one
+    const can = async (name) => { const { data, error } = await clients.db.rpc(name, { kb_id: kb.id, uid: user.userId }); if (error) throw new RelayError('server', 'The knowledge base could not be read.', 500); return data === true; };
+    if (!(await can('can_read_kb_as'))) throw new RelayError('bad_request', 'That knowledge base no longer exists.', 404);
+    if (!(await can('can_admin_kb_as'))) throw new RelayError('forbidden', 'Only the knowledge base\'s admins can sync folders into it.', 403);
     await requirePlan(clients.db, kb.workspace_id);
 
     // the same attach sent again (the app retries after a timeout): answer what the first one made, before the token is
