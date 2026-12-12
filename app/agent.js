@@ -16,13 +16,15 @@ const TIMEOUT_MS = 150000;
 
 // Quorum's own read guard always runs, with the compiled guardrails as its flags (app/guardrails.js: deny folders,
 // frontmatter keys, the secret pattern); the Agent OS's own guard hooks run too, but only the ones the person included
-// on the Guardrails page. Memory, reindex and ping hooks never do, so asking Quorum a question never writes to the vault
+// on the Guardrails page. Memory, reindex and ping hooks never do, so asking Quorum a question never writes to the vault.
+// The guard refuses any path outside root and guards.allowDirs, and always refuses Quorum's data folder
 export function safetySettings(root, guards = {}) {
   // single quotes: the shell expands nothing inside them; a quote in the value closes, escapes and reopens
   const q = (s) => `'${String(s).replace(/'/g, "'\\''")}'`;
   const runner = (file) => (/\.(sh|zsh)$/.test(file) ? 'zsh' : /\.(mjs|js)$/.test(file) ? 'node' : 'python3');
   const flags = [
-    `--root ${q(root)}`, `--log ${q(path.join(DATA_DIR, 'views.jsonl'))}`, `--log-denied ${q(path.join(DATA_DIR, 'guard-denials.jsonl'))}`,
+    `--root ${q(root)}`, `--data-dir ${q(DATA_DIR)}`, ...(guards.allowDirs ?? []).map((d) => `--allow ${q(d)}`),
+    `--log ${q(path.join(DATA_DIR, 'views.jsonl'))}`, `--log-denied ${q(path.join(DATA_DIR, 'guard-denials.jsonl'))}`,
     ...(guards.denyDirs ?? []).map((d) => `--deny ${q(d)}`),
     ...(guards.frontmatterKeys ?? []).map((k) => `--frontmatter-key ${q(k)}`),
     ...(guards.secretPattern ? [`--secret-pattern ${q(guards.secretPattern)}`] : []),
@@ -55,14 +57,15 @@ export function agentArgs({ model, system, root, guards = {}, files = [], extra 
   const conn = extra.connectors?.tools?.length ? extra.connectors : null;
   const connTools = conn ? conn.tools.map((t) => `mcp__${conn.name}__${t}`) : [];
   const tools = ['Read', 'Grep', 'Glob'];
+  // the folders passed with --add-dir are the only places outside root the read guard lets the agent read
+  const addDirs = [...new Set([...files.map((f) => path.dirname(f)), ...(extra.dirs ?? [])])];
   return [
     '-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--model', model,
     '--tools', tools.join(','), '--allowedTools', ...tools, ...connTools,
-    '--setting-sources', '', '--settings', JSON.stringify(safetySettings(root, guards)),
+    '--setting-sources', '', '--settings', JSON.stringify(safetySettings(root, { ...guards, allowDirs: addDirs })),
     '--strict-mcp-config', ...(conn ? ['--mcp-config', JSON.stringify({ mcpServers: { [conn.name]: conn.server } })] : []), '--no-session-persistence', '--disable-slash-commands',
     '--append-system-prompt', system,
-    ...files.flatMap((f) => ['--add-dir', path.dirname(f)]),
-    ...(extra.dirs ?? []).flatMap((d) => ['--add-dir', d]),
+    ...addDirs.flatMap((d) => ['--add-dir', d]),
   ];
 }
 

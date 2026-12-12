@@ -1,16 +1,20 @@
 #!/usr/bin/env python3
 """Quorum's built-in read guard: a Claude Code PreToolUse hook for Read, Grep and Glob.
 
-Denies reads of secret-looking files, of folders the user marked private, and of notes whose
+Denies reads outside the Agent OS root and the folders passed with --allow, reads of Quorum's own data
+folder (--data-dir), of secret-looking files, of folders the user marked private, and of notes whose
 frontmatter carries a `confidential:` key. A Grep that returns matching lines searches one file at a
 time. Ships with the app, so every Agent OS gets it even
 when the connected repo has no guard hooks of its own.
 
-usage: read-guard.py --root <agent os root> [--deny <relative dir>]... [--frontmatter-key <key>]...
-       [--secret-pattern <regex>] [--no-secrets] [--log <views.jsonl>] [--log-denied <denials.jsonl>]
+usage: read-guard.py --root <agent os root> [--allow <dir>]... [--data-dir <dir>] [--deny <relative dir>]...
+       [--frontmatter-key <key>]... [--secret-pattern <regex>] [--no-secrets] [--log <views.jsonl>]
+       [--log-denied <denials.jsonl>]
 
 The flags are the compiled guardrails (app/guardrails.js): folders to deny, frontmatter keys that mark a note
 off limits (default: confidential), the secret file-name pattern (default below, --no-secrets turns it off).
+--allow names a folder outside the root the agent may also read (staged attachments, folders the person added).
+--data-dir is always denied, except inside an --allow folder that sits within it (a staged attachment).
 With --log, every allowed Read of a markdown note is appended to that file as one JSON line, which is how
 Quorum counts agent views of a note. With --log-denied, every denial is appended the same way for the
 Guardrails page.
@@ -42,13 +46,24 @@ def deny(reason, tool="", target="", kind="", match=""):
     sys.exit(0)
 
 
+ALLOW_DIRS = []
+DATA_DIR = None
+
+
 def args():
-    global DENIED_LOG
+    global DENIED_LOG, DATA_DIR
     root, deny_dirs, log, keys, secret, no_secrets = None, [], None, [], None, False
     it = iter(sys.argv[1:])
     for a in it:
         if a == "--root":
             root = next(it, None)
+        elif a == "--allow":
+            d = next(it, "")
+            if d:
+                ALLOW_DIRS.append(os.path.realpath(d))
+        elif a == "--data-dir":
+            d = next(it, "")
+            DATA_DIR = os.path.realpath(d) if d else None
         elif a == "--deny":
             deny_dirs.append(next(it, ""))
         elif a == "--log":
@@ -83,6 +98,30 @@ def rel_to(root, p):
     ap = os.path.realpath(p if os.path.isabs(p) else os.path.join(root, p))
     rr = os.path.realpath(root)
     return os.path.relpath(ap, rr) if ap == rr or ap.startswith(rr + os.sep) else ap
+
+
+def under(p, d):
+    return p == d or p.startswith(d.rstrip(os.sep) + os.sep)
+
+
+def outside_reason(root, ap):
+    """Why the resolved path ap may not be read at all, or None. The data folder holds the session, settings and chats,
+    so it stays closed even when the root or an allowed folder contains it; a staged attachment inside it is allowed
+    through its own --allow folder."""
+    if DATA_DIR and under(ap, DATA_DIR) and not any(under(ap, a) and a != DATA_DIR and under(a, DATA_DIR) for a in ALLOW_DIRS):
+        return "Quorum read guard: Quorum's data folder is off limits."
+    if under(ap, os.path.realpath(root)) or any(under(ap, a) for a in ALLOW_DIRS):
+        return None
+    return "Quorum read guard: that path is outside this Agent OS and the folders you added."
+
+
+def glob_base(pattern):
+    """The folder an absolute or home-relative glob pattern starts in, or None for a pattern relative to the search path."""
+    p = os.path.expanduser(str(pattern or ""))
+    if not os.path.isabs(p):
+        return None
+    head = re.split(r"[*?\[{]", p, maxsplit=1)[0]
+    return head if head.endswith(os.sep) else os.path.dirname(head)
 
 
 def in_dir(rel, d):
@@ -125,6 +164,15 @@ def main():
         if tool == "Read":
             sys.exit(0)
         rel = "."
+    ap = os.path.realpath(os.path.expanduser(target) if os.path.isabs(os.path.expanduser(target)) else os.path.join(root, target or "."))
+    why = outside_reason(root, ap)
+    if why:
+        deny(why, tool, rel, "scope", "outside")
+    base = glob_base(inp.get("pattern")) if tool == "Glob" else None
+    if base is not None:
+        why = outside_reason(root, os.path.realpath(base))
+        if why:
+            deny(why, tool, rel, "scope", "outside")
     for d in ALWAYS_DENY_DIRS + tuple(deny_dirs):
         if in_dir(rel, d):
             deny(f"Quorum read guard: {d}/ is private to this Agent OS.", tool, rel, "path", d)
