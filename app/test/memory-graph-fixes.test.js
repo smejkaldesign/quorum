@@ -290,13 +290,13 @@ describe('search', () => {
     const embedder = hashEmbedder();
     const index = createSearchIndex({ db, embedder, embedBatch: 4 });
     const notes = Array.from({ length: 40 }, (_, i) => ({ rel: `n${i}.md`, text: `# N${i}\n\nterm${i % 7} shared word${i}\n`, note: null, mtime: 0 }));
-    const live = createHybridSearch({ db, embedder, version: index.version, appended: index.appended });
+    const live = createHybridSearch({ db, embedder, version: index.version, vectorLog: index.vectorLog });
     await index.update(notes.slice(0, 10));
     await index.idle();
     await live.search({ q: 'term3' });
     let reads = 0;
     const counted = { prepare: (sql) => { const st = db.prepare(sql); if (/FROM vectors WHERE model = \?$/.test(sql)) return { all: (...a) => { reads++; return st.all(...a); } }; return st; } };
-    const watched = createHybridSearch({ db: counted, embedder, version: index.version, appended: index.appended });
+    const watched = createHybridSearch({ db: counted, embedder, version: index.version, vectorLog: index.vectorLog });
     await watched.search({ q: 'term3' });
     expect(reads).toBe(1);
     const before = index.version();
@@ -308,10 +308,66 @@ describe('search', () => {
     expect((await watched.search({ q: 'term5 shared' })).results).toEqual((await fresh.search({ q: 'term5 shared' })).results);
   });
 
+  it('a note edit patches the matrix in place and ranks the same as a full read', async () => {
+    const v = tempVault();
+    const { db } = openMemoryDb({ dataDir: v.dataDir, vault: v.vault });
+    cleanup.push(() => db.close());
+    const embedder = hashEmbedder();
+    const index = createSearchIndex({ db, embedder, embedBatch: 8 });
+    let reads = 0;
+    const counted = { prepare: (sql) => { const st = db.prepare(sql); if (/FROM vectors WHERE model = \?$/.test(sql)) return { all: (...a) => { reads++; return st.all(...a); } }; return st; } };
+    const live = createHybridSearch({ db: counted, embedder, version: index.version, vectorLog: index.vectorLog });
+    const text = (i, round) => `# Note ${i}\n\nalpha${i % 5} beta${(i * 3) % 7} round${round} unique${i}x${round}\n\n## Part\n\ngamma${i % 4} delta${i}\n`;
+    const N = 60;
+    await index.update(Array.from({ length: N }, (_, i) => ({ rel: `n${i}.md`, text: text(i, 0), note: null, mtime: 0 })));
+    await index.idle();
+    await live.search({ q: 'alpha1' });
+    expect(reads).toBe(1);
+    let seed = 11;
+    const rnd = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; };
+    for (let round = 1; round <= 12; round++) {
+      const edits = Array.from({ length: 3 }, () => rnd(N + 4)).map((i) => ({ rel: `n${i}.md`, text: text(i, round), note: null, mtime: 0 }));
+      const removed = round % 4 === 0 ? [`n${rnd(N)}.md`] : [];
+      await index.update(edits, removed);
+      await index.idle();
+      const fresh = createHybridSearch({ db, embedder });
+      for (const query of ['alpha1 beta2', `round${round}`, 'gamma3 delta7', 'unique5x0']) {
+        expect((await live.search({ q: query, signals: ['vec'] })).results).toEqual((await fresh.search({ q: query, signals: ['vec'] })).results);
+      }
+    }
+    // a few edits leave few dead rows, so the matrix was patched, never read in full again
+    expect(reads).toBe(1);
+  });
+
+  it('reads the matrix in full again once dead rows pass the threshold', async () => {
+    const v = tempVault();
+    const { db } = openMemoryDb({ dataDir: v.dataDir, vault: v.vault });
+    cleanup.push(() => db.close());
+    const embedder = hashEmbedder();
+    const index = createSearchIndex({ db, embedder });
+    let reads = 0;
+    const counted = { prepare: (sql) => { const st = db.prepare(sql); if (/FROM vectors WHERE model = \?$/.test(sql)) return { all: (...a) => { reads++; return st.all(...a); } }; return st; } };
+    const live = createHybridSearch({ db: counted, embedder, version: index.version, vectorLog: index.vectorLog });
+    await index.update(Array.from({ length: 10 }, (_, i) => ({ rel: `n${i}.md`, text: `# N${i}\n\nword${i}\n`, note: null, mtime: 0 })));
+    await index.idle();
+    await live.search({ q: 'word1' });
+    expect(reads).toBe(1);
+    await index.update([], ['n0.md', 'n1.md', 'n2.md']);
+    const r = await live.search({ q: 'word3', signals: ['vec'] });
+    expect(reads).toBe(2);
+    expect(r.results.some((x) => ['n0.md', 'n1.md', 'n2.md'].includes(x.rel))).toBe(false);
+  });
+
   it('topIndexes picks the highest scores in order', () => {
     const s = Float32Array.from([0.1, 0.9, 0.3, 0.9, -1, 0.5]);
     expect(topIndexes(s, 3)).toEqual([1, 3, 5]);
     expect(topIndexes(s, 10)).toHaveLength(6);
+  });
+  it('topIndexes breaks equal scores by the lower key when given one', () => {
+    const s = Float32Array.from([0.5, 0.9, 0.5, 0.5]);
+    const key = [30, 1, 10, 20];
+    expect(topIndexes(s, 3)).toEqual([1, 0, 2]);
+    expect(topIndexes(s, 3, (i) => key[i])).toEqual([1, 2, 3]);
   });
 });
 
