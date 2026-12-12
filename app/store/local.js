@@ -110,7 +110,7 @@ export function chatStore(dir) {
     try { st = statSync(file); } catch { cache.delete(file); return null; }
     const hit = cache.get(file);
     if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) return hit.chat;
-    let chat = null;
+    let chat;
     try { chat = JSON.parse(readFileSync(file, 'utf8')); } catch { cache.delete(file); return null; }
     cache.set(file, { mtimeMs: st.mtimeMs, size: st.size, chat });
     return chat;

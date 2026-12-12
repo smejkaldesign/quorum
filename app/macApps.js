@@ -29,7 +29,7 @@ export function createMacApps({ iconDir, exec = execFile }) {
   return {
     icons: (apps) => (icons ??= Promise.all(Object.entries(apps).map(async ([k, appPath]) => [k, await icon(k, appPath)])).then(Object.fromEntries)),
     version: async (appPath) => {
-      let at = 0;
+      let at;
       try { at = statSync(path.join(appPath, 'Contents/Info.plist')).mtimeMs; } catch { return null; }
       const hit = versions.get(appPath);
       if (hit?.at === at) return hit.version;
