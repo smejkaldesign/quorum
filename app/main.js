@@ -41,6 +41,7 @@ import { createIssueReports, createLogTail, encodeCapture } from './issueReports
 import { createViews } from './views.js';
 import { lockPermissions, signInNavigationAllowed } from './permissions.js';
 import { AUDIT_FILE, audit } from './auditLog.js';
+import { createFilePicks } from './filePicks.js';
 import { defaultVaultDir, registerOnboarding } from './onboarding.js';
 import { createAgentOs } from './agentOs.js';
 import { TITLE_FROM, attendeeNames, eventForCall, noteTitle as callNoteTitle } from './callEvent.js';
@@ -1053,8 +1054,11 @@ function noteLink(abs) {
   return { app: b ? path.basename(b.vault) : 'Finder', url: `quorum://note/${encodeURIComponent(b ? path.relative(b.vault, abs) : abs)}` };
 }
 
+// only a file in the Agent OS, the vault or a meeting notes folder is shown in Finder
 function openNote(abs) {
-  if (existsSync(abs)) shell.showItemInFolder(abs);
+  const b = brain();
+  const within = (dir) => !!dir && !!vaultPath(dir, path.relative(dir, path.resolve(abs)));
+  if (within(b?.vault) || within(b?.root) || meetingFile(abs)) shell.showItemInFolder(path.resolve(abs));
 }
 
 const suggester = createSuggester({
@@ -5382,12 +5386,18 @@ ipcMain.handle('open-brain', (_e, what) => {
 
 // chat works on or off a call: the agent always has the Agent OS, plus the transcript when there is one
 // attachments are copied into Quorum's own folder so the agent only ever gets read access to the copies
+// only files picked in that dialog can be staged (filePicks.js); the composer has no other way to attach a file
+const filePicks = createFilePicks();
 ipcMain.handle('pick-files', async () => {
   const r = await dialog.showOpenDialog(win, { properties: ['openFile', 'multiSelections'] });
-  return r.canceled ? [] : r.filePaths.map((p) => ({ path: p, name: path.basename(p) }));
+  if (r.canceled) return [];
+  filePicks.add(r.filePaths);
+  return r.filePaths.map((p) => ({ path: p, name: path.basename(p) }));
 });
 ipcMain.handle('stage-file', async (_e, src) => {
-  const to = store.attachments.stage(String(src));
+  const picked = filePicks.take(src);
+  if (!picked) throw new Error('Choose the file with Attach first.');
+  const to = store.attachments.stage(picked);
   let thumb = null;
   if (/\.(png|jpe?g|gif|webp|heic|tiff?|bmp)$/i.test(to)) {
     try { thumb = (await nativeImage.createThumbnailFromPath(to, { width: 64, height: 64 })).toDataURL(); } catch {}
