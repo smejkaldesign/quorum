@@ -162,10 +162,19 @@ describe('the webhook', () => {
     return res;
   };
   const stripeAnswers = (status) => async () => new Response(JSON.stringify({ error: { message: `status ${status}` } }), { status });
-  it('answers 500 so Stripe retries when the subscription cannot be read back', async () => {
-    const db = dbWithUpdate(baseTables());
-    const res = await deliver(db, { type: 'customer.subscription.updated', data: { object: sub() } }, stripeAnswers(503));
-    assert.equal(res.status, 500); assert.equal(db.updates.length, 0);
+  it('answers 500 so Stripe retries when the read back fails with a 5xx, a 429 or a network error', async () => {
+    for (const fetchImpl of [stripeAnswers(503), stripeAnswers(429), async () => { throw new TypeError('fetch failed'); }]) {
+      const db = dbWithUpdate(baseTables());
+      const res = await deliver(db, { type: 'customer.subscription.updated', data: { object: sub() } }, fetchImpl);
+      assert.equal(res.status, 500); assert.equal(db.updates.length, 0);
+    }
+  });
+  it('acknowledges with 200 and changes nothing when the read back fails with another 4xx', async () => {
+    for (const status of [404, 401]) {
+      const db = dbWithUpdate(baseTables());
+      const res = await deliver(db, { type: 'customer.subscription.updated', data: { object: sub() } }, stripeAnswers(status));
+      assert.equal(res.status, 200); assert.equal(db.updates.length, 0);
+    }
   });
   it('ignores an event for a subscription that is not the workspace\'s current one', async () => {
     const db = dbWithUpdate({ ...baseTables(), workspaces: [{ id: WS, plan: 'paid', seats: 3, hour_packs: 0, stripe_subscription_id: 'sub_1', deleted_at: null }] });

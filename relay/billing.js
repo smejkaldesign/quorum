@@ -173,7 +173,14 @@ export async function handleWebhook(req, res, { clients, config, log = () => {},
       requireStripe(config);
       let current;
       try { current = await stripeFetch(`/v1/subscriptions/${encodeURIComponent(change.subscriptionId)}`, { key: config.stripe.key, method: 'GET', fetchImpl }); }
-      catch (err) { log('webhook_refetch_failed', { type: event.type, status: err.status ?? null, message: err.message }); throw new RelayError('server', 'The subscription could not be read.', 500); }
+      catch (err) {
+        // a network error, a 429 or a 5xx can pass, so Stripe retries; any other 4xx (a missing object, a rotated key)
+        // will fail again on every retry, so it is logged and acknowledged
+        const retry = !err.status || err.status === 429 || err.status >= 500;
+        log('webhook_refetch_failed', { type: event.type, status: err.status ?? null, retry, message: err.message });
+        if (retry) throw new RelayError('server', 'The subscription could not be read.', 500);
+        return json(res, 200, { received: true });
+      }
       change = subscriptionChange(current, config.stripe);
     }
     const subscription = SUBSCRIPTION_EVENT.test(event.type);
