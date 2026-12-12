@@ -165,7 +165,16 @@ const treeCache = createTreeCache({
   skip: (rel) => rel.split('/').some((seg) => seg.startsWith('.') || TREE_SKIP.has(seg)),
 });
 function dropTree() { treeCache.drop(); }
-function treePaths(rels) { treeCache.paths(rels); }
+function treePaths(rels) { treeCache.paths(rels); dropGoneHeads(rels); }
+// a note the watcher saw go (deleted, or renamed away) leaves the head and title caches, so they hold only live files
+function dropGoneHeads(rels) {
+  const vault = brain()?.vault;
+  if (!vault || !rels) return;
+  for (const rel of rels) {
+    const abs = path.join(vault, rel);
+    if ((headCache.has(abs) || titleCache.has(abs)) && !existsSync(abs)) { headCache.delete(abs); titleCache.delete(abs); }
+  }
+}
 // one feed-changed event to the window for a burst of changes it would not otherwise hear of: an action an AI tool ran
 // over the control socket, or a block the guardrail hook process wrote (feedEvents.ts listens)
 let feedChangedTimer = null;
@@ -1831,7 +1840,8 @@ function statFor(file) {
 }
 const existsFor = (file) => { if (!feedStats) return existsSync(file); try { statFor(file); return true; } catch { return false; } };
 function noteHead(file) {
-  const st = statFor(file);
+  let st;
+  try { st = statFor(file); } catch (e) { headCache.delete(file); throw e; }
   const kept = headCache.get(file);
   if (kept && kept.mtimeMs === st.mtimeMs && kept.size === st.size) return kept.fm;
   const buf = Buffer.alloc(Math.min(st.size, HEAD_BYTES));
@@ -2243,7 +2253,7 @@ function titleFrom(head, rel) {
 }
 function fileTitle(abs, rel) {
   let st;
-  try { st = statFor(abs); } catch { return titleOf({ rel }); }
+  try { st = statFor(abs); } catch { titleCache.delete(abs); return titleOf({ rel }); }
   const kept = titleCache.get(abs);
   if (kept && kept.mtimeMs === st.mtimeMs && kept.rel === rel) return kept.title;
   let head = '';
@@ -2322,7 +2332,7 @@ async function feedPrefetch(files) {
       let st = null;
       try { st = await statAsync(file); } catch { /* gone */ }
       stats.set(file, st);
-      if (!st?.isFile()) continue;
+      if (!st?.isFile()) { headCache.delete(file); titleCache.delete(file); continue; }
       const head = headCache.get(file);
       const title = titleCache.get(file);
       const headOld = head && !(head.mtimeMs === st.mtimeMs && head.size === st.size);
