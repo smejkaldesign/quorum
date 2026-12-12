@@ -45,8 +45,14 @@ export const shapeSource = (row) => {
   if (!row || typeof row !== 'object') return none;
   if (IMPORT_KINDS.includes(row.kind)) return { ...none, imported: { kind: row.kind, url: row.url ?? null, name: row.name ?? null } };
   if (!SOURCE_KINDS.includes(row.kind)) return none;
-  return { kind: row.kind, url: row.url ?? null, path: row.path ?? null, setAt: row.set_at ?? null, imported: null };
+  // the row comes from the server, so every Mac checks it as the admin's page did; one that fails reads as Quorum sync
+  const checked = validateSource({ kind: row.kind, url: row.url, path: row.path });
+  if (checked.error) return none;
+  return { ...checked.source, setAt: row.set_at ?? null, imported: null };
 };
+
+// git may use only https and ssh for a team source (no file://, ext:: or other transports)
+export const GIT_PROTOCOLS = ['-c', 'protocol.allow=never', '-c', 'protocol.https.allow=always', '-c', 'protocol.ssh.allow=always'];
 
 // each Mac clones a git source under Quorum's own data folder, one clone per workspace and address, so a changed
 // address never reads an old clone
@@ -149,9 +155,9 @@ export function createTeamKnowledge({ account, settings = {}, saveSettings = () 
           rmSync(dir, { recursive: true, force: true });
           mkdirSync(path.dirname(dir), { recursive: true });
           const scratch = path.join(tmpdir(), `quorum-clone-${process.pid}-${Date.now()}`);
-          try { await git(['clone', '--depth', '1', source.url, scratch], tmpdir()); renameSync(scratch, dir); }
+          try { await git([...GIT_PROTOCOLS, 'clone', '--depth', '1', '--', source.url, scratch], tmpdir()); renameSync(scratch, dir); }
           finally { rmSync(scratch, { recursive: true, force: true }); }
-        } else await git(['pull', '--ff-only'], dir);
+        } else await git([...GIT_PROTOCOLS, 'pull', '--ff-only'], dir);
         l.lastPullAt = new Date().toISOString(); l.lastError = null;
       } catch (err) { l.lastError = err.message; log('team', err.message); }
       finally { pulling = false; saveSettings(); }
