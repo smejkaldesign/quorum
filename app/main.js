@@ -1841,41 +1841,63 @@ function noteHead(file) {
   headCache.set(file, { mtimeMs: st.mtimeMs, size: st.size, fm });
   return fm;
 }
+// The list is built again only when something it reads changed: the folders, any note's time or size (one stat per
+// note, as before), the opt-out terms, the owner's name or the calendar matches (platformCache). The heads, the opt-out
+// checks and dropping copies are skipped when nothing did. Callers get their own copy of the array; rows are shared
+// and never changed by callers
+let meetingsKept = null; // { sig, terms, list }
 function meetingIndex() {
   const root = meetingsDir();
   const vault = brain()?.vault ?? root ?? DATA_DIR;
-  const out = [], seen = new Set();
   // notes saved before the quorum subfolder existed still sit at the top level
   const dirs = [...(root ? [{ path: quorumNotesDir(), key: 'quorum' }, { path: root, key: 'quorum' }, ...meetingSources()] : []), { path: UNFILED, key: 'quorum' }];
+  const listed = [];
+  const sig = [vault, USER_NAME, platformCache.version()];
   for (const { path: dir, key: folder } of dirs) {
     if (!dir || !existsSync(dir)) continue;
-    const app = noteLink(path.join(dir, 'index.md')).app;
+    sig.push(`${folder}>${dir}`);
     for (const f of store.notes.list(dir)) {
       const file = path.join(dir, f);
-      try {
-        const fm = noteHead(file);
-        if (suggester.isExcluded(`${fm.title} ${fm.participants.join(' ')}`)) continue;
-        // a backfilled copy of a meeting Quorum already has shows once
-        const key = fm.granola_id || fm.quorum_id;
-        if (key) { if (seen.has(key)) continue; seen.add(key); }
-        out.push({
-          ids: idsOfProps(fm), recorder: (fm.participants.find((p) => /\((creator|recorder)\)/.test(p)) ? personName(fm.participants.find((p) => /\((creator|recorder)\)/.test(p))).toLowerCase() : null), size: headCache.get(file)?.size ?? 0,
-          // written: a note typed by hand, with nothing recorded into it; a recording or a notetaker's note is transcribed
-          written: fm.type === 'note' && !(fm.recorded === true || fm.recorded === 'true'),
-          id: f, file, cacheKey: key ?? file, kind: fm.type === 'note' ? 'note' : 'meeting', source: fm.source || folder, title: fm.title || f.replace(/\.md$/, ''), date: fm.date || null,
-          people: fm.participants.filter((p) => !isSelf(p)).map(personName),
-          orgs: fm.participants.map(orgOf).filter(Boolean),
-          count: Number(fm.participant_count) || fm.participants.length,
-          visibility: fm.visibility === 'public' ? 'public' : 'private',
-          url: [fm.granola_url, fm.source_url].find((u) => /^https:\/\//.test(String(u ?? ''))) ?? null,
-          platform: /zoom/i.test(fm.platform ?? '') ? 'zoom' : /meet/i.test(fm.platform ?? '') ? 'meet' : /teams/i.test(fm.platform ?? '') ? 'teams' : platformCache.get(key ?? file)?.platform ?? null,
-          calendar: platformCache.get(key ?? file) ? platformCache.get(key ?? file).calendar ?? 'apple-calendar' : null,
-          event: platformCache.get(key ?? file)?.event ?? null,
-          meetingUrl: [fm.meeting_url, platformCache.get(key ?? file)?.url].find((u) => /^https:\/\//.test(String(u ?? ''))) ?? null,
-          app, rel: path.relative(vault, file), link: `quorum://note/${encodeURIComponent(fm.granola_id || path.relative(vault, file))}`,
-        });
-      } catch {}
+      let st = null;
+      try { st = statFor(file); } catch { /* gone since the listing */ }
+      listed.push({ dir, folder, f, file });
+      sig.push(st ? `${f}:${st.mtimeMs}:${st.size}` : f);
     }
+  }
+  const terms = suggester.terms();
+  const key = sig.join('\n');
+  if (meetingsKept?.sig === key && meetingsKept.terms === terms) return [...meetingsKept.list];
+  const list = buildMeetingIndex(vault, listed);
+  meetingsKept = { sig: key, terms, list };
+  return [...list];
+}
+function buildMeetingIndex(vault, listed) {
+  const out = [], seen = new Set();
+  for (const { dir, folder, f, file } of listed) {
+    const app = noteLink(path.join(dir, 'index.md')).app;
+    try {
+      const fm = noteHead(file);
+      if (suggester.isExcluded(`${fm.title} ${fm.participants.join(' ')}`)) continue;
+      // a backfilled copy of a meeting Quorum already has shows once
+      const key = fm.granola_id || fm.quorum_id;
+      if (key) { if (seen.has(key)) continue; seen.add(key); }
+      out.push({
+        ids: idsOfProps(fm), recorder: (fm.participants.find((p) => /\((creator|recorder)\)/.test(p)) ? personName(fm.participants.find((p) => /\((creator|recorder)\)/.test(p))).toLowerCase() : null), size: headCache.get(file)?.size ?? 0,
+        // written: a note typed by hand, with nothing recorded into it; a recording or a notetaker's note is transcribed
+        written: fm.type === 'note' && !(fm.recorded === true || fm.recorded === 'true'),
+        id: f, file, cacheKey: key ?? file, kind: fm.type === 'note' ? 'note' : 'meeting', source: fm.source || folder, title: fm.title || f.replace(/\.md$/, ''), date: fm.date || null,
+        people: fm.participants.filter((p) => !isSelf(p)).map(personName),
+        orgs: fm.participants.map(orgOf).filter(Boolean),
+        count: Number(fm.participant_count) || fm.participants.length,
+        visibility: fm.visibility === 'public' ? 'public' : 'private',
+        url: [fm.granola_url, fm.source_url].find((u) => /^https:\/\//.test(String(u ?? ''))) ?? null,
+        platform: /zoom/i.test(fm.platform ?? '') ? 'zoom' : /meet/i.test(fm.platform ?? '') ? 'meet' : /teams/i.test(fm.platform ?? '') ? 'teams' : platformCache.get(key ?? file)?.platform ?? null,
+        calendar: platformCache.get(key ?? file) ? platformCache.get(key ?? file).calendar ?? 'apple-calendar' : null,
+        event: platformCache.get(key ?? file)?.event ?? null,
+        meetingUrl: [fm.meeting_url, platformCache.get(key ?? file)?.url].find((u) => /^https:\/\//.test(String(u ?? ''))) ?? null,
+        app, rel: path.relative(vault, file), link: `quorum://note/${encodeURIComponent(fm.granola_id || path.relative(vault, file))}`,
+      });
+    } catch {}
   }
   // the copy with a link back to its app, else the longer one, stands for the meeting. Only a notetaker's notes are
   // copies: Quorum's own notes and hand notes are each their own
