@@ -28,12 +28,25 @@ describe('scrub', () => {
     expect(s).toContain('<token>');
     expect(s).not.toContain('delayed again');
   });
-  it('masks short credentials in name=value pairs and bearer values of any length', () => {
-    const s = scrub('callback?code=4/0Ab12&state=ok refresh_token=r8x7q apiKey: "k1" session=s1; password=hunter2 Authorization: Bearer abc.def');
-    expect(s).toBe('callback?code=<redacted>&state=ok refresh_token=<redacted> apiKey: "<redacted>" session=<redacted>; password=<redacted> Authorization: <redacted> <token>');
-    expect(scrub('{"access_token":"tok123","user":"x"}')).toBe('{"access_token":"<redacted>","user":"x"}');
-    expect(scrub('TypeError: Cannot read properties of undefined (reading map)')).toBe('TypeError: Cannot read properties of undefined (reading map)');
-  });
+  const masked = [
+    ['callback?code=4/0Ab12&state=ok', 'callback?code=<redacted>&state=ok'],
+    ['refresh_token=r8x7q', 'refresh_token=<redacted>'],
+    ['{"access_token":"tok123","user":"x"}', '{"access_token":"<redacted>","user":"x"}'],
+    ['apiKey: "k1"', 'apiKey: "<redacted>"'],
+    ['x-api-key=AKIA1234', 'x-api-key=<redacted>'],
+    ['sessionId=8f2a91c3', 'sessionId=<redacted>'],
+    ['password=hunter2', 'password=<redacted>'],
+    ['"password": "hunter 2"', '"password": "<redacted>"'],
+    ['client_secret=abc', 'client_secret=<redacted>'],
+    ['Authorization: Bearer abc.def', 'Authorization: Bearer <token>'],
+    ['Authorization: Basic dXNlcjpwYXNz', 'Authorization: Basic <token>'],
+    ['sent with bearer x', 'sent with bearer <token>'],
+    ['cookie: sb=abc123; other=x', 'cookie: <redacted>'],
+    ['next=%2Fhome&token%3Dabc123def&x=1', 'next=%2Fhome&token%3D<redacted>&x=1'],
+  ];
+  const kept = ['statusCode: 500', "code: 'ENOENT'", 'keyboard: true', 'author: Eric', 'barcode=xyz', 'primaryKey: id', 'primary_key: id', 'error_code: 42', 'Error in session: timed out', 'TypeError: Cannot read properties of undefined (reading map)', 'a basic setup step failed'];
+  it.each(masked)('masks the credential in %s', (input, out) => { expect(scrub(input)).toBe(out); });
+  it.each(kept.map((k) => [k]))('leaves %s readable', (input) => { expect(scrub(input)).toBe(input); });
 
   it('turns paths inside the app into app-relative paths', () => {
     expect(scrub(`at x (file://${APP}/dist/assets/a.js:1:2)`, { appRoot: APP })).toBe('at x (dist/assets/a.js:1:2)');
