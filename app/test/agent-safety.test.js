@@ -73,4 +73,11 @@ describe('the agent command line', () => {
     expect(guard).toMatch(/--data-dir '[^']+'/);
     expect(a.slice(-4)).toEqual(['--add-dir', '/tmp/att/1111', '--add-dir', '/notes/a']);
   });
+  it('lets the guard read the vault and meeting folders that sit outside root', () => {
+    const a = agentArgs({ ...base, extra: { dirs: [], readRoots: ['/Volumes/Notes/vault', '/Volumes/Notes/meetings'] } });
+    const guard = JSON.parse(flag(a, '--settings')).hooks.PreToolUse[0].hooks[0].command;
+    expect(guard).toContain("--allow '/Volumes/Notes/vault'");
+    expect(guard).toContain("--allow '/Volumes/Notes/meetings'");
+    expect(a.slice(-4)).toEqual(['--add-dir', '/Volumes/Notes/vault', '--add-dir', '/Volumes/Notes/meetings']);
+  });
 });

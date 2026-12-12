@@ -1744,11 +1744,17 @@ const connectorTools = createConnectorTools({
 });
 // what chat gets besides the vault: the index and the folders saved as included in settings.memory, and the connector
 // read tools for connected accounts, through this app's own quorum MCP server limited to those tools
+// the folders Quorum reads notes from besides the Agent OS root: the vault (which may sit outside the root or be a
+// symlink), the meeting notes folder and the other meeting folders. The read guard lets the agent read these
+function readRoots() {
+  const b = brain();
+  return [...new Set([b?.vault, meetingsDir(), ...meetingSources().map((s) => s.path)].filter((p) => p && existsSync(p)))];
+}
 function agentContext() {
   const inc = (settings.memory?.items ?? []).filter((i) => i.include === true && existsSync(i.path));
   const tools = connectorTools.available();
   const connectors = tools.length ? { tools, name: CONNECTOR_SERVER, server: { command: RUNTIME, args: [CLI, 'mcp'], env: { ...RUNTIME_ENV, QUORUM_MCP_TOOLS: 'connectors' } } } : null;
-  return { index: inc.find((i) => i.kind === 'index')?.path ?? null, dirs: inc.filter((i) => i.kind === 'folder').map((i) => i.path), connectors };
+  return { index: inc.find((i) => i.kind === 'index')?.path ?? null, dirs: inc.filter((i) => i.kind === 'folder').map((i) => i.path), readRoots: readRoots(), connectors };
 }
 // Cloud: the knowledge bases the person can read (ee/kbSearch.js), searched alongside the Agent OS; null in the local edition
 let kbSearch = null;

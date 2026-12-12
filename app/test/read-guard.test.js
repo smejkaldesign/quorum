@@ -177,6 +177,21 @@ describe('read guard scope', () => {
     expect(scoped({ tool_name: 'Glob', tool_input: { pattern: '**/*.md' } })).toBeNull();
   });
 
+  it('reads a notes folder outside the root once it is allowed, and a vault symlinked out of the root', () => {
+    const notes = mkdtempSync(path.join(tmpdir(), 'quorum-guard-notes-'));
+    writeFileSync(path.join(notes, 'meeting.md'), '# Meeting\n');
+    const at = (flags) => runWith(flags, { tool_name: 'Read', tool_input: { file_path: path.join(notes, 'meeting.md') } });
+    expect(at(['--data-dir', data])).toMatchObject({ permissionDecision: 'deny' });
+    expect(at(['--data-dir', data, '--allow', notes])).toBeNull();
+    // the vault is a symlink inside root pointing at the notes folder; the agent reads it through root
+    const vault = path.join(root, 'vault-link');
+    symlinkSync(notes, vault);
+    const viaLink = (flags) => runWith(flags, { tool_name: 'Read', tool_input: { file_path: path.join(vault, 'meeting.md') } });
+    expect(viaLink(['--data-dir', data])).toMatchObject({ permissionDecision: 'deny' });
+    expect(viaLink(['--data-dir', data, '--allow', vault])).toBeNull();
+    rmSync(notes, { recursive: true, force: true });
+  });
+
   it('always denies the data folder, even when an allowed folder contains it', () => {
     expect(scoped({ tool_name: 'Read', tool_input: { file_path: path.join(data, 'settings.json') } })).toMatchObject({ permissionDecision: 'deny', permissionDecisionReason: expect.stringContaining('data folder') });
     expect(scoped({ tool_name: 'Glob', tool_input: { pattern: '*', path: data } })).toMatchObject({ permissionDecision: 'deny' });

@@ -57,8 +57,10 @@ export function agentArgs({ model, system, root, guards = {}, files = [], extra 
   const conn = extra.connectors?.tools?.length ? extra.connectors : null;
   const connTools = conn ? conn.tools.map((t) => `mcp__${conn.name}__${t}`) : [];
   const tools = ['Read', 'Grep', 'Glob'];
-  // the folders passed with --add-dir are the only places outside root the read guard lets the agent read
-  const addDirs = [...new Set([...files.map((f) => path.dirname(f)), ...(extra.dirs ?? [])])];
+  // the folders passed with --add-dir are the only places outside root the read guard lets the agent read: the
+  // attachments, the folders included for chat and the folders Quorum reads notes from (extra.readRoots: the vault and
+  // the meeting notes folders, which can sit outside root)
+  const addDirs = [...new Set([...files.map((f) => path.dirname(f)), ...(extra.dirs ?? []), ...(extra.readRoots ?? [])])];
   return [
     '-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--model', model,
     '--tools', tools.join(','), '--allowedTools', ...tools, ...connTools,
