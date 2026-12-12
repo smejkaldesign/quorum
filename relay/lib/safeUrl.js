@@ -45,6 +45,10 @@ function blockedV6(ip) {
   if (g.slice(0, 6).every((x) => x === 0)) return true; // ::, ::1 and the old IPv4-compatible ::/96 forms
   if (g.slice(0, 5).every((x) => x === 0) && g[5] === 0xffff) return blockedV4(v4()); // IPv4-mapped ::ffff:0:0/96
   if (g[0] === 0x64 && g[1] === 0xff9b && g.slice(2, 6).every((x) => x === 0)) return blockedV4(v4()); // NAT64 64:ff9b::/96
+  if (g[0] === 0x64 && g[1] === 0xff9b && g[2] === 1) return true; // local-use NAT64 64:ff9b:1::/48
+  if (g[0] === 0x2002) return blockedV4(`${g[1] >> 8}.${g[1] & 255}.${g[2] >> 8}.${g[2] & 255}`); // 6to4 2002::/16 carries an IPv4 address
+  if (g[0] === 0x2001 && g[1] === 0) return true; // Teredo 2001::/32
+  if ((g[0] & 0xffc0) === 0xfec0) return true; // fec0::/10 old site-local
   if ((g[0] & 0xfe00) === 0xfc00) return true; // fc00::/7 unique local
   if ((g[0] & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
   if ((g[0] & 0xff00) === 0xff00) return true; // ff00::/8 multicast
