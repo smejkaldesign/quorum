@@ -39,6 +39,7 @@ import { httpUrl, relayFetch, relayUrl } from './relayUrl.js';
 import { createErrorReports } from './errorReports.js';
 import { createIssueReports, createLogTail, encodeCapture } from './issueReports.js';
 import { createViews } from './views.js';
+import { lockPermissions, signInNavigationAllowed } from './permissions.js';
 import { defaultVaultDir, registerOnboarding } from './onboarding.js';
 import { createAgentOs } from './agentOs.js';
 import { TITLE_FROM, attendeeNames, eventForCall, noteTitle as callNoteTitle } from './callEvent.js';
@@ -211,6 +212,8 @@ function lockToApp(contents) {
   contents.on('will-navigate', (e, url) => { if (String(url).split(/[?#]/)[0] !== APP_PAGE) e.preventDefault(); });
   contents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//i.test(String(url))) shell.openExternal(url); return { action: 'deny' }; });
 }
+// web permissions are refused in every session, the sign-in partitions included, except what Quorum's own page uses
+app.on('session-created', (sess) => lockPermissions(sess, APP_PAGE));
 // quorum://kb links (kb_search and kb_read return them) open the note in the Knowledge tab. A link can arrive before
 // the window, the knowledge base module or the renderer is ready (it can launch the app), so links wait here until all
 // three are, then the main window comes forward with the note
@@ -3225,6 +3228,10 @@ if (EDITION === 'cloud') (await loadEE('billing.js')).registerBilling({ ipcMain,
 function openFreshSignIn(url, name) {
   const win = new BrowserWindow({ width: 520, height: 720, title: `Sign in to ${name}`, autoHideMenuBar: true, webPreferences: { partition: `fresh-${Date.now()}`, sandbox: true, contextIsolation: true, nodeIntegration: false } });
   win.webContents.setUserAgent(session.defaultSession.getUserAgent().replace(/ ?Quorum[^ ]*/g, '').replace(/ ?Electron\/[^ ]+/, ''));
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  const stay = (e, target) => { if (!signInNavigationAllowed(target)) e.preventDefault(); };
+  win.webContents.on('will-navigate', stay);
+  win.webContents.on('will-redirect', stay);
   const done = (_e, target) => { if (String(target).startsWith('http://127.0.0.1:') && !win.isDestroyed()) win.close(); };
   win.webContents.on('did-navigate', done);
   win.webContents.on('will-redirect', done);
@@ -6546,6 +6553,7 @@ app.on('will-quit', () => {
 });
 app.whenReady().then(() => {
   if (!app.hasSingleInstanceLock()) return;
+  lockPermissions(session.defaultSession, APP_PAGE);
   // installed builds check their feed on launch, every six hours and when the window comes back after an hour; the
   // window shows an Update button once a version is downloaded (updater.js). A development copy has nothing to update
   updater.autoUpdater.logger = { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} };
