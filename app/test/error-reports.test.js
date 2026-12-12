@@ -28,6 +28,13 @@ describe('scrub', () => {
     expect(s).toContain('<token>');
     expect(s).not.toContain('delayed again');
   });
+  it('masks short credentials in name=value pairs and bearer values of any length', () => {
+    const s = scrub('callback?code=4/0Ab12&state=ok refresh_token=r8x7q apiKey: "k1" session=s1; password=hunter2 Authorization: Bearer abc.def');
+    expect(s).toBe('callback?code=<redacted>&state=ok refresh_token=<redacted> apiKey: "<redacted>" session=<redacted>; password=<redacted> Authorization: <redacted> <token>');
+    expect(scrub('{"access_token":"tok123","user":"x"}')).toBe('{"access_token":"<redacted>","user":"x"}');
+    expect(scrub('TypeError: Cannot read properties of undefined (reading map)')).toBe('TypeError: Cannot read properties of undefined (reading map)');
+  });
+
   it('turns paths inside the app into app-relative paths', () => {
     expect(scrub(`at x (file://${APP}/dist/assets/a.js:1:2)`, { appRoot: APP })).toBe('at x (dist/assets/a.js:1:2)');
   });

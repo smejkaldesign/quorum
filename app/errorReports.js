@@ -14,8 +14,9 @@ export const LIMITS = { message: 500, stack: 8000, componentStack: 4000, view: 8
 
 const clip = (s, n) => (String(s ?? '').length > n ? `${String(s).slice(0, n - 1)}…` : String(s ?? ''));
 
-// paths outside the app become ~ or <path>, emails and long tokens become placeholders, and quoted text longer than a
-// few words (which can be a note's own words) is cut to its first characters
+// paths outside the app become ~ or <path>, emails, bearer values, long tokens and the value of any name=value or
+// name: value pair whose name looks like a credential (code, token, key, secret, session, password, auth) become
+// placeholders, and quoted text longer than a few words (which can be a note's own words) is cut to its first characters
 export function scrub(text, { home = '', appRoot = '' } = {}) {
   let s = String(text ?? '');
   if (appRoot) s = s.split(`file://${appRoot}/`).join('').split(`${appRoot}/`).join('');
@@ -23,6 +24,8 @@ export function scrub(text, { home = '', appRoot = '' } = {}) {
   s = s.replace(/file:\/\/\/[^\s)'"]+/g, '<path>');
   s = s.replace(/(?<![\w.])\/(?:Users|Volumes|private|var|tmp)\/[^\s)'"]+/g, '<path>');
   s = s.replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, '<email>');
+  s = s.replace(/\b(bearer)\s+[^\s"',;)]+/gi, '$1 <token>');
+  s = s.replace(/\b([\w-]*(?:code|token|key|secret|session|password|passwd|auth)[\w-]*)(["']?\s*[=:]\s*["']?)(?!<token>)[^\s&"',;)}]+/gi, '$1$2<redacted>');
   s = s.replace(/\b(?:sk|pk|rk|ghp|gho|xox[abp]|eyJ)[\w-]{12,}/g, '<token>');
   s = s.replace(/\b[A-Za-z0-9_-]{32,}\b/g, '<token>');
   return clipQuoted(s);
