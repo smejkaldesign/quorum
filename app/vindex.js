@@ -73,6 +73,11 @@ export function createVaultIndex({ vault, root = null, onLinks = () => {}, isExc
   // linkHealth's answer: the missing links scored against every note, worked out again only after the index changed,
   // since Notifications and Memory health ask for it on every refresh. Callers read it and never change it
   let health = null;
+  // graph's answer, kept the same way: worked out again only after the index changed (gen counts every change), the
+  // graph settings file changed or a cluster was renamed. KnowledgeView asks for it after every burst of vault changes
+  let gen = 0;
+  let drawn = null; // { key, graph }
+  const dirty = () => { health = null; gen++; };
   let resolve = () => null;
   let forward = new Map(); // rel -> [{ to, link }]
   let backward = new Map(); // rel -> [{ from, link }]
@@ -90,7 +95,7 @@ export function createVaultIndex({ vault, root = null, onLinks = () => {}, isExc
   // opted-out text never enters the index: lines that name one are replaced before parsing,
   // and the note is flagged so the redaction queue can find it
   function load(rel, st) {
-    health = null;
+    dirty();
     let raw;
     const cut = st.size > INDEX_MAX;
     try { raw = cut ? readHead(path.join(vault, rel)) : readFileSync(path.join(vault, rel), 'utf8'); } catch { files.delete(rel); return; }
@@ -130,7 +135,7 @@ export function createVaultIndex({ vault, root = null, onLinks = () => {}, isExc
   };
 
   function relink() {
-    health = null;
+    dirty();
     const rels = [...files.keys()];
     resolve = createResolver(rels, aliasesOf);
     forward = new Map();
@@ -179,12 +184,12 @@ export function createVaultIndex({ vault, root = null, onLinks = () => {}, isExc
       try { st = statSync(path.join(vault, rel)); } catch {}
       if (st?.isDirectory()) { everything = true; break; }
       if (!st) {
-        if (rel.endsWith('.md')) { if (files.delete(rel)) { health = null; changed.push(rel); } }
+        if (rel.endsWith('.md')) { if (files.delete(rel)) { dirty(); changed.push(rel); } }
         else if (dirs.has(rel)) { everything = true; break; }
         continue;
       }
       if (!rel.endsWith('.md')) continue;
-      if (isExcludedPath(rel)) { if (files.delete(rel)) { health = null; changed.push(rel); } continue; }
+      if (isExcludedPath(rel)) { if (files.delete(rel)) { dirty(); changed.push(rel); } continue; }
       const f = files.get(rel);
       if (!f || f.mtime !== st.mtimeMs || f.size !== st.size) { load(rel, st); changed.push(rel); }
     }
@@ -300,6 +305,14 @@ export function createVaultIndex({ vault, root = null, onLinks = () => {}, isExc
 
   // unresolved links become ghost nodes, one per missing name, like Obsidian: a link to nothing is information
   function graph() {
+    let cfgAt = 0;
+    try { cfgAt = statSync(path.join(vault, '.obsidian/graph.json')).mtimeMs; } catch { /* no settings file */ }
+    const key = `${gen}:${built}:${linksReady}:${cfgAt}:${JSON.stringify(renamed() ?? {})}`;
+    if (drawn?.key !== key) drawn = { key, graph: drawGraph() };
+    return drawn.graph;
+  }
+  // callers read the graph and never change it
+  function drawGraph() {
     const { settings, groups } = graphConfig(vault);
     const rels = [...files.keys()];
     const at = new Map(rels.map((r, i) => [r, i]));
@@ -486,7 +499,7 @@ export function createVaultIndex({ vault, root = null, onLinks = () => {}, isExc
   // the notes the new rules drop are reported too, so the readers beside the index (graph, search) let them go
   function rebuild() {
     const before = [...files.keys()];
-    health = null; files.clear(); forward = new Map(); backward = new Map(); unresolved = new Map(); void refreshPaths();
+    dirty(); files.clear(); forward = new Map(); backward = new Map(); unresolved = new Map(); void refreshPaths();
     const read = syncAll();
     const changed = [...read, ...before.filter((rel) => !files.has(rel))];
     report(changed);

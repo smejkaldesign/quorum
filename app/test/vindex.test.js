@@ -112,6 +112,42 @@ describe('graph cluster names', () => {
   });
 });
 
+describe('graph reuse', () => {
+  it('hands back the same graph until a note, the graph settings or a cluster name changes', () => {
+    vault = mkdtempSync(path.join(tmpdir(), 'vindex-'));
+    write('a.md', '# a\n\n[[b]]\n');
+    write('b.md', '# b\n');
+    let renamed = {};
+    const index = open({ renamed: () => renamed });
+    const first = index.graph();
+    expect(index.graph()).toBe(first);
+    expect(index.sync()).toEqual([]);
+    expect(index.graph()).toBe(first);
+
+    write('c.md', '# c\n\n[[a]]\n');
+    index.syncPaths(['c.md']);
+    const second = index.graph();
+    expect(second).not.toBe(first);
+    expect(second.nodes.map((n) => n.id).sort()).toEqual(['a.md', 'b.md', 'c.md']);
+    expect(second.links).toHaveLength(2);
+
+    write('.obsidian/graph.json', JSON.stringify({ colorGroups: [{ query: 'path:a', color: { rgb: 16711680 } }] }));
+    const third = index.graph();
+    expect(third).not.toBe(second);
+    expect(third.groups).toEqual([{ query: 'path:a', color: '#ff0000' }]);
+
+    renamed = { 'folder:': 'Root' };
+    expect(index.graph()).not.toBe(third);
+
+    write('b.md', '# b\n\n[[nowhere]]\n');
+    index.syncPaths(['b.md']);
+    expect(index.graph().nodes.find((n) => n.id === 'b.md')).toBeTruthy();
+    rmSync(path.join(vault, 'c.md'));
+    index.syncPaths(['c.md']);
+    expect(index.graph().nodes.map((n) => n.id).filter((id) => !id.startsWith('?')).sort()).toEqual(['a.md', 'b.md']);
+  });
+});
+
 describe('linkHealth', () => {
   it('keeps its answer until the index changes, then reflects edits and deletes', async () => {
     vault = mkdtempSync(path.join(tmpdir(), 'vindex-'));
