@@ -163,6 +163,7 @@ export function createVaultIndex({ vault, root = null, onLinks = () => {}, isExc
   function relinkSome(rels) {
     dirty();
     const touched = new Set();
+    let entered = false;
     for (const rel of rels) {
       for (const { to } of forward.get(rel) ?? []) {
         touched.add(to);
@@ -177,8 +178,11 @@ export function createVaultIndex({ vault, root = null, onLinks = () => {}, isExc
         else if (!to && linksReady && !paths.at(link.target, rel)) missing.push(link);
       }
       forward.set(rel, out);
-      if (missing.length) unresolved.set(rel, missing); else unresolved.delete(rel);
+      if (missing.length) { if (!unresolved.has(rel)) entered = true; unresolved.set(rel, missing); } else unresolved.delete(rel);
     }
+    // the graph's ghost names and Memory health's targets take the first spelling in unresolved's order, so a note
+    // that newly has a missing link goes back to its place in index order, as a full relink puts it
+    if (entered) unresolved = new Map([...files.keys()].filter((r) => unresolved.has(r)).map((r) => [r, unresolved.get(r)]));
     if (!touched.size) return;
     const at = new Map();
     let i = 0;

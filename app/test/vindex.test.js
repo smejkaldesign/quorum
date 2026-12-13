@@ -183,6 +183,35 @@ describe('relinking only the edited notes', () => {
     index.stop();
   });
 
+  it('gives the same ghost nodes and missing-link targets as a full relink after edits', async () => {
+    vault = mkdtempSync(path.join(tmpdir(), 'vindex-'));
+    const N = 30;
+    let seed = 3;
+    const rnd = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; };
+    // missing links in two spellings, so which note comes first decides the ghost's name
+    const body = (i) => {
+      const links = Array.from({ length: rnd(3) }, () => (rnd(2) ? `[[Gone ${rnd(4)}]]` : `[[gone ${rnd(4)}]]`));
+      return `# N${i}\n\n[[n-${rnd(N)}]] ${links.join(' ')}\n`;
+    };
+    for (let i = 0; i < N; i++) write(`n-${String(i).padStart(2, '0')}.md`, body(i));
+    const index = await openReady();
+    const view = (ix) => ({
+      ghosts: ix.graph().nodes.filter((x) => x.ghost).map((x) => x.id),
+      links: ix.graph().links,
+      health: ix.linkHealth().map((h) => ({ target: h.target, sources: h.sources })),
+    });
+    for (let round = 0; round < 25; round++) {
+      const i = rnd(N);
+      const rel = `n-${String(i).padStart(2, '0')}.md`;
+      write(rel, body(i));
+      index.syncPaths([rel]);
+      const fresh = await openReady();
+      expect(view(index)).toEqual(view(fresh));
+      fresh.stop();
+    }
+    index.stop();
+  });
+
   it('keeps backlinks in index order when a note in the middle is edited', async () => {
     vault = mkdtempSync(path.join(tmpdir(), 'vindex-'));
     for (const n of ['a', 'b', 'c', 'd']) write(`${n}.md`, `# ${n}\n\n[[t]]\n`);
