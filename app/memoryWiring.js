@@ -4,6 +4,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { createMemoryHost } from './memoryHost.js';
+import { pathSettled, whenPathReady } from './agentEnv.js';
 
 // The save sweeps: the notes saved in the last delayMs are checked together. A vault gets at most one save sweep per
 // gapMs, so a note rewritten on every turn (a session log) does not start a sweep each time: the saves in between wait
@@ -111,5 +112,11 @@ export function startMemoryEngine({ fork, ...opts }) {
   return createMemoryHost({ ...opts, port: null, restart: fork });
 }
 // the engine in an Electron utility process, with its own heap. utilityProcess: Electron's; dir: the folder that holds
-// memoryWorker.js; dataDir: Quorum's data folder, where the engine keeps its files
-export const forkEngine = (utilityProcess, dir, dataDir) => () => utilityProcess.fork(path.join(dir, 'memoryWorker.js'), [dataDir], { serviceName: 'Quorum memory' });
+// memoryWorker.js; dataDir: Quorum's data folder, where the engine keeps its files. An engine started before the login
+// shell's PATH arrived (agentEnv.js) gets it in a message once it does, so its git runs find the person's git
+export const forkEngine = (utilityProcess, dir, dataDir, { settled = pathSettled, ready = whenPathReady } = {}) => () => {
+  const late = !settled();
+  const p = utilityProcess.fork(path.join(dir, 'memoryWorker.js'), [dataDir], { serviceName: 'Quorum memory' });
+  if (late) ready().then(() => { try { p.postMessage({ env: { PATH: process.env.PATH } }); } catch { /* the engine stopped */ } });
+  return p;
+};

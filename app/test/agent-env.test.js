@@ -4,7 +4,8 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { agentEnv, borrowLoginPath, dotenvNames, forgetBins, resolveBin, whenPathReady } from '../agentEnv.js';
+import { agentEnv, borrowLoginPath, dotenvNames, forgetBins, pathSettled, resolveBin, whenPathReady } from '../agentEnv.js';
+import { forkEngine } from '../memoryWiring.js';
 import { codexText } from '../runners.js';
 
 const dir = mkdtempSync(path.join(tmpdir(), 'qenv-'));
@@ -111,6 +112,27 @@ describe('borrowLoginPath', () => {
     expect(env.PATH).toBe('/opt/homebrew/bin:/usr/bin:/bin');
     expect(await text).toBe('ok');
     expect(started).toBe(true);
+  });
+  it('says when the PATH has settled', async () => {
+    let answer = null;
+    const ready = borrowLoginPath({ exec: (_s, _a, _o, cb) => { answer = cb; }, env: {} });
+    expect(pathSettled()).toBe(false);
+    answer(null, '/opt/homebrew/bin:/usr/bin');
+    await ready;
+    expect(pathSettled()).toBe(true);
+  });
+  it('sends the PATH to a memory engine started before it arrived, and not to one started after', async () => {
+    const sent = [];
+    const fork = () => ({ postMessage: (m) => sent.push(m) });
+    let release = null;
+    const ready = new Promise((r) => { release = r; });
+    forkEngine({ fork }, '/tmp/app', '/tmp/data', { settled: () => false, ready: () => ready })();
+    forkEngine({ fork }, '/tmp/app', '/tmp/data', { settled: () => true, ready: () => Promise.resolve() })();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(sent).toEqual([]);
+    release();
+    await ready; await new Promise((r) => setTimeout(r, 0));
+    expect(sent).toEqual([{ env: { PATH: process.env.PATH } }]);
   });
   it('keeps the PATH it had when the shell fails', async () => {
     const env = { PATH: '/usr/bin:/bin' };

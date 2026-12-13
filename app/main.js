@@ -1,7 +1,7 @@
 import './startup-flags.js';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, net, powerMonitor, screen, session, shell, systemPreferences, Tray, utilityProcess } from 'electron';
 import { NEEDS_SOURCE, NEEDS_TOOLS, SOURCES, claudeText, modelLabel, runModel, sourceStatus, stopClaudeText } from './models.js';
-import { borrowLoginPath, whenPathReady } from './agentEnv.js';
+import { borrowLoginPath, pathSettled, whenPathReady } from './agentEnv.js';
 import { createMacApps } from './macApps.js';
 import { BY_ID, cleanConnectors, cleanProviders, needsKey, providerFor, providersFromSource, sourceFromProviders } from './connectors/catalog.js';
 import { waitingCalls, callNoteFile } from './todayCalls.js';
@@ -3386,7 +3386,9 @@ let elsewhere = null;
 function elsewhereFinder() {
   const v = brain()?.vault;
   if (!v) return null;
-  if (elsewhere?.vault !== v) elsewhere = { vault: v, finder: createElsewhere({ vault: v, log, onChange: () => toUI('memory-updates', null) }) };
+  // the finder keeps the repo root git answered, so until the login shell's PATH is in it reads without git
+  const git = pathSettled();
+  if (elsewhere?.vault !== v || elsewhere.git !== git) elsewhere = { vault: v, git, finder: createElsewhere({ vault: v, useGit: git, log, onChange: () => toUI('memory-updates', null) }) };
   return elsewhere.finder;
 }
 // the missing links Memory health reports: the ones whose note is truly not in the vault, each marked with what its
@@ -3963,6 +3965,8 @@ function retroDraft(run, r, retro) {
 // git history of a vault, read only (reviewApprove.js gitReader); one reader per vault keeps what it read
 const gitReaders = new Map();
 function gitOf(vault) {
+  // the reader keeps what git answered, so it is made only once the login shell's PATH is in (agentEnv.js)
+  if (!pathSettled()) return () => null;
   if (!gitReaders.has(vault)) gitReaders.set(vault, gitReader(vault));
   return gitReaders.get(vault);
 }

@@ -57,19 +57,26 @@ export function resolveBin(name, { pathVar = process.env.PATH ?? '' } = {}) {
 }
 export const forgetBins = () => found.clear();
 
-// an app opened from Finder gets a bare PATH, so the packaged app borrows the login shell's to find claude, python3 and
-// gitleaks. A login shell sources the person's whole profile, which can take seconds, so it runs in the background
-// while the window opens; every place that starts one of those CLIs waits on whenPathReady() first
+// an app opened from Finder gets a bare PATH, so the packaged app borrows the login shell's to find claude, python3,
+// git and gitleaks. A login shell sources the person's whole profile, which can take seconds, so it runs in the
+// background while the window opens. Code that starts one of those CLIs asynchronously waits on whenPathReady() first;
+// code that runs git synchronously and keeps the answer (main's git history reader, the other-branches finder) checks
+// pathSettled() and waits to make its reader until it is true; the memory engine gets the PATH sent once it arrives
+// (memoryWiring.js forkEngine)
 let pathReady = Promise.resolve();
+let settled = true;
 export function borrowLoginPath({ exec = execFile, shell = process.env.SHELL || '/bin/zsh', env = process.env } = {}) {
+  settled = false;
   pathReady = new Promise((resolve) => {
+    const done = () => { settled = true; resolve(); };
     try {
       exec(shell, ['-lc', 'printf %s "$PATH"'], { encoding: 'utf8', timeout: 5000 }, (err, out) => {
         if (!err && out) { env.PATH = out; forgetBins(); }
-        resolve();
+        done();
       });
-    } catch { resolve(); }
+    } catch { done(); }
   });
   return pathReady;
 }
 export const whenPathReady = () => pathReady;
+export const pathSettled = () => settled;
