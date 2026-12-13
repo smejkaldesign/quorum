@@ -328,6 +328,9 @@ export function Graph({ data, view, query, focus, timelapse, onOpen, onTimelapse
     start = () => { if (!raf && !document.hidden) raf = requestAnimationFrame(loop); };
     const onVisible = () => { if (!document.hidden) { dirty = true; start(); } };
     document.addEventListener('visibilitychange', onVisible);
+    // reduced motion turned off while notes are being written: the pulse moves again
+    const onMotion = () => { dirty = true; start(); };
+    motion.addEventListener('change', onMotion);
     // settle a little before the first paint so it doesn't open as a hairball
     if (!warm) for (let i = 0; i < 60; i++) sim.tick();
     if (focused() >= 0) { const f = focusRef.current; focusRef.current = null; focusId = null; focusAt = -1; fit(); focusRef.current = f; fit(true); } else fit();
@@ -437,6 +440,7 @@ export function Graph({ data, view, query, focus, timelapse, onOpen, onTimelapse
     return () => {
       cancelAnimationFrame(raf);
       document.removeEventListener('visibilitychange', onVisible);
+      motion.removeEventListener('change', onMotion);
       ro.disconnect();
       api.current = null;
       const ends = home;
