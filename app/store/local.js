@@ -127,7 +127,9 @@ export function chatStore(dir) {
     write: (c) => {
       mkdirSync(dir, { recursive: true });
       const file = fileOf(c.id);
-      writeFileSync(file, JSON.stringify(c, null, 2));
+      // a caller may have changed the cached object before writing it: when the write fails, the cache lets it go so
+      // the next read shows what is on disk
+      try { writeFileSync(file, JSON.stringify(c, null, 2)); } catch (e) { cache.delete(file); throw e; }
       try { const st = statSync(file); cache.set(file, { mtimeMs: st.mtimeMs, size: st.size, chat: c }); } catch { cache.delete(file); }
     },
     remove: (id) => { const file = fileOf(id); rmSync(file, { force: true }); cache.delete(file); },

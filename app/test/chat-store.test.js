@@ -1,5 +1,5 @@
 // The local chat store keeps parsed chats in memory and reads a file again only when it changed on disk.
-import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -54,6 +54,19 @@ describe('chatStore', () => {
     expect(s.list().map((c) => c.title)).toEqual(['Two']);
     rmSync(dir, { recursive: true, force: true });
     expect(s.list()).toEqual([]);
+  });
+
+  it('shows what is on disk after a write fails, not the change the caller made first', () => {
+    const s = chatStore(dir);
+    s.write(chat('chat-1', 'One'));
+    const c = s.read('chat-1');
+    const file = path.join(dir, 'chat-1.json');
+    chmodSync(file, 0o444);
+    c.turns.push({ q: 'unsaved', a: 'unsaved' });
+    expect(() => s.write(c)).toThrow();
+    chmodSync(file, 0o644);
+    expect(s.read('chat-1').turns).toHaveLength(1);
+    expect(s.list()[0].turns).toHaveLength(1);
   });
 
   it('skips a file that is not valid JSON', () => {
