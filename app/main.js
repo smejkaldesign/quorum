@@ -10,7 +10,7 @@ import { appScheme, createConnectorLinks, isAppLink, setLinkScheme } from './con
 import { createAgentLink } from './agentLink.js';
 import { checkConnection } from './connectionCheck.js';
 import { openSpeech, SPEECH_ENGINES } from './speech/provider.js';
-import { SKIP as TREE_SKIP, createFolder, createNote, duplicateItem, moveItem, readVaultNote, renameItem, vaultPath, vaultTarget, vaultTree } from './vault.js';
+import { SKIP as TREE_SKIP, createFolder, createNote, duplicateItem, insideAny, moveItem, readVaultNote, renameItem, vaultPath, vaultTarget, vaultTree } from './vault.js';
 import { createVaultIndex } from './vindex.js';
 import { connectQuestion, inspectBrain, savedBrain } from './brainDetect.js';
 import { createMemoryGraph } from './graph/index.js';
@@ -39,6 +39,9 @@ import { httpUrl, relayFetch, relayUrl } from './relayUrl.js';
 import { createErrorReports } from './errorReports.js';
 import { createIssueReports, createLogTail, encodeCapture } from './issueReports.js';
 import { createViews } from './views.js';
+import { lockPermissions, signInNavigationAllowed, signInPopupAllowed } from './permissions.js';
+import { AUDIT_FILE, audit } from './auditLog.js';
+import { createFilePicks } from './filePicks.js';
 import { defaultVaultDir, registerOnboarding } from './onboarding.js';
 import { createAgentOs } from './agentOs.js';
 import { TITLE_FROM, attendeeNames, eventForCall, noteTitle as callNoteTitle } from './callEvent.js';
@@ -65,7 +68,7 @@ import { emptyState, finalNotes, mergeState, notesFromState, notesMarkdown, note
 import { buildTerms, orgOf, topNames } from './terms.js';
 import { MIX, TONES, addSound, addVoices, pickTone, spansOf, splitPiece } from './voices.js';
 import { applySpeakers, correctSpeaker, speakerOf, parseSpeakers, participantList, soloSpeakers, speakerView, speakersPrompt, speakersSystem } from './speakers.js';
-import { privateDir, startControl } from './control.js';
+import { cliSettingRefusal, controlAudit, privateDir, startControl } from './control.js';
 import { PROVIDERS as DECISION_PROVIDERS, connectedProvider, decide as decideRaw, removeDecisionsKey, setDecisionsKey } from './decisions.js';
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
@@ -211,6 +214,8 @@ function lockToApp(contents) {
   contents.on('will-navigate', (e, url) => { if (String(url).split(/[?#]/)[0] !== APP_PAGE) e.preventDefault(); });
   contents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//i.test(String(url))) shell.openExternal(url); return { action: 'deny' }; });
 }
+// web permissions are refused in every session, the sign-in partitions included, except what Quorum's own page uses
+app.on('session-created', (sess) => lockPermissions(sess, APP_PAGE));
 // quorum://kb links (kb_search and kb_read return them) open the note in the Knowledge tab. A link can arrive before
 // the window, the knowledge base module or the renderer is ready (it can launch the app), so links wait here until all
 // three are, then the main window comes forward with the note
@@ -1049,8 +1054,11 @@ function noteLink(abs) {
   return { app: b ? path.basename(b.vault) : 'Finder', url: `quorum://note/${encodeURIComponent(b ? path.relative(b.vault, abs) : abs)}` };
 }
 
+// only a file in a folder Quorum reads (the Agent OS, the vault, the meeting notes folders, the folders included for
+// chat, the team knowledge folder) is shown in Finder, never an arbitrary path the page names
 function openNote(abs) {
-  if (existsSync(abs)) shell.showItemInFolder(abs);
+  const roots = [brain()?.root, ...readRoots(), ...meetingRoots(), ...includedPaths(), teamKnowledge?.root?.()];
+  if (existsSync(String(abs)) && insideAny(abs, roots)) shell.showItemInFolder(path.resolve(String(abs)));
 }
 
 const suggester = createSuggester({
@@ -1572,6 +1580,7 @@ ipcMain.handle('set-settings', (_e, next) => {
     store.settings.save();
   }
   if (next.access === 'read' || next.access === 'write') {
+    if (settings.access !== next.access) audit('ui', 'access', next.access);
     settings.access = next.access;
     store.settings.save();
   }
@@ -1626,7 +1635,7 @@ ipcMain.handle('set-settings', (_e, next) => {
   }
   if (next.memoryCatchupNudged === true) { settings.memoryCatchupNudged = true; store.settings.save(); }
   // Settings > Memory: Let AI tools change memory and knowledge bases (appActions.js), off by default
-  if (typeof next.memoryAgentActions === 'boolean') { settings.memoryAgentActions = next.memoryAgentActions; store.settings.save(); }
+  if (typeof next.memoryAgentActions === 'boolean') { if ((settings.memoryAgentActions === true) !== next.memoryAgentActions) audit('ui', 'ai-tools-change-memory', next.memoryAgentActions ? 'on' : 'off'); settings.memoryAgentActions = next.memoryAgentActions; store.settings.save(); }
   if (Number.isFinite(next.memoryDraftCap)) { settings.memoryDraftCap = Math.max(1, Math.min(500, Math.round(next.memoryDraftCap))); store.settings.save(); }
   // provider MCPs the person disconnected from Quorum, by connector id
   if (Array.isArray(next.mcpIgnored)) {
@@ -1735,11 +1744,19 @@ const connectorTools = createConnectorTools({
 });
 // what chat gets besides the vault: the index and the folders saved as included in settings.memory, and the connector
 // read tools for connected accounts, through this app's own quorum MCP server limited to those tools
+// the folders Quorum reads notes from besides the Agent OS root: the vault (which may sit outside the root or be a
+// symlink), the meeting notes folder and the other meeting folders. The read guard lets the agent read these
+function readRoots() {
+  const b = brain();
+  return [...new Set([b?.vault, meetingsDir(), ...meetingSources().map((s) => s.path)].filter((p) => p && existsSync(p)))];
+}
+// the files and folders included for chat in settings.memory
+const includedPaths = () => (settings.memory?.items ?? []).filter((i) => i.include === true && i.path).map((i) => i.path);
 function agentContext() {
   const inc = (settings.memory?.items ?? []).filter((i) => i.include === true && existsSync(i.path));
   const tools = connectorTools.available();
   const connectors = tools.length ? { tools, name: CONNECTOR_SERVER, server: { command: RUNTIME, args: [CLI, 'mcp'], env: { ...RUNTIME_ENV, QUORUM_MCP_TOOLS: 'connectors' } } } : null;
-  return { index: inc.find((i) => i.kind === 'index')?.path ?? null, dirs: inc.filter((i) => i.kind === 'folder').map((i) => i.path), connectors };
+  return { index: inc.find((i) => i.kind === 'index')?.path ?? null, dirs: inc.filter((i) => i.kind === 'folder').map((i) => i.path), readRoots: readRoots(), connectors };
 }
 // Cloud: the knowledge bases the person can read (ee/kbSearch.js), searched alongside the Agent OS; null in the local edition
 let kbSearch = null;
@@ -3201,7 +3218,7 @@ const connectIpc = guardIpc(ipcMain, connectGuard);
 if (EDITION === 'cloud') { const conn = (await loadEE('connectors.js')).registerConnectors({ ipcMain, account, log, connectGuard }); guardrails.setRemote(async () => { const r = await conn.handlers['workspace-guardrails-get'](); return r?.rules ?? null; }); }
 if (EDITION === 'cloud') (await loadEE('knowledge.js')).registerKnowledge({ ipcMain, account, log, shell });
 // team knowledge (the Knowledge tab's source and read-only index; handlers in ee/teamKnowledge.js)
-if (EDITION === 'cloud') (await loadEE('teamKnowledge.js')).registerTeamKnowledge({ ipcMain, account, settings, saveSettings: () => store.settings.save(), dataDir: DATA_DIR, log, toUI, pickFolder: async () => { const r = await dialog.showOpenDialog(win, { title: 'Team knowledge folder', message: 'Choose the folder that holds the team knowledge on this Mac.', properties: ['openDirectory'] }); return r.canceled ? null : r.filePaths[0] ?? null; } });
+const teamKnowledge = EDITION !== 'cloud' ? null : (await loadEE('teamKnowledge.js')).registerTeamKnowledge({ ipcMain, account, settings, saveSettings: () => store.settings.save(), dataDir: DATA_DIR, log, toUI, pickFolder: async () => { const r = await dialog.showOpenDialog(win, { title: 'Team knowledge folder', message: 'Choose the folder that holds the team knowledge on this Mac.', properties: ['openDirectory'] }); return r.canceled ? null : r.filePaths[0] ?? null; } });
 // knowledge bases: KBs, folders, readers and note placement (handlers and the IPC API in ee/knowledgeBases.js)
 if (EDITION === 'cloud') (await loadEE('knowledgeBases.js')).registerKnowledgeBases({ ipcMain, account, log });
 // teams inside a workspace: members, leads and each team's meetings knowledge base (ee/teams.js)
@@ -3223,11 +3240,28 @@ if (EDITION === 'cloud') (await loadEE('billing.js')).registerBilling({ ipcMain,
 // a sign-in window with a session nothing else has touched: the browser's cookies cannot answer for the person, so
 // they pick the account themselves. The window closes once the loopback callback has been reached
 function openFreshSignIn(url, name) {
-  const win = new BrowserWindow({ width: 520, height: 720, title: `Sign in to ${name}`, autoHideMenuBar: true, webPreferences: { partition: `fresh-${Date.now()}`, sandbox: true, contextIsolation: true, nodeIntegration: false } });
-  win.webContents.setUserAgent(session.defaultSession.getUserAgent().replace(/ ?Quorum[^ ]*/g, '').replace(/ ?Electron\/[^ ]+/, ''));
+  const partition = `fresh-${Date.now()}`;
+  const prefs = { partition, sandbox: true, contextIsolation: true, nodeIntegration: false };
+  const win = new BrowserWindow({ width: 520, height: 720, title: `Sign in to ${name}`, autoHideMenuBar: true, webPreferences: prefs });
+  const agent = session.defaultSession.getUserAgent().replace(/ ?Quorum[^ ]*/g, '').replace(/ ?Electron\/[^ ]+/, '');
   const done = (_e, target) => { if (String(target).startsWith('http://127.0.0.1:') && !win.isDestroyed()) win.close(); };
-  win.webContents.on('did-navigate', done);
-  win.webContents.on('will-redirect', done);
+  // the sign-in window and every popup it opens (a provider's own sign-in popup) stay on https pages and the
+  // 127.0.0.1 callback; popups share the throwaway partition, whose permissions are refused (permissions.js), and
+  // close with the sign-in window
+  const guard = (contents) => {
+    contents.setUserAgent(agent);
+    const stay = (e, target) => { if (!signInNavigationAllowed(target)) e.preventDefault(); };
+    contents.on('will-navigate', stay);
+    contents.on('will-redirect', stay);
+    contents.on('did-navigate', done);
+    contents.on('will-redirect', done);
+    contents.setWindowOpenHandler(({ url: target }) => (signInPopupAllowed(target) ? { action: 'allow', overrideBrowserWindowOptions: { parent: win, autoHideMenuBar: true, webPreferences: prefs } } : { action: 'deny' }));
+    contents.on('did-create-window', (child) => {
+      guard(child.webContents);
+      win.once('closed', () => { if (!child.isDestroyed()) child.close(); });
+    });
+  };
+  guard(win.webContents);
   win.loadURL(url);
   return Promise.resolve();
 }
@@ -3242,7 +3276,7 @@ function importWrite(file, prev, next) {
 }
 // a vault with no meetings folder yet gets 08-meetings, the same folder a first recording makes, so a first import
 // from Granola has somewhere to go
-const sourcesApi = registerSources({ ipcMain: connectIpc, settings, saveSettings, toUI, log, meetingsDir: () => meetingsDir() ?? (brain()?.vault ? path.join(brain().vault, '08-meetings') : null), keepKeys: (prev, next) => carryKeys(prev, next, keptKeys()), openExternal: (u) => shell.openExternal(u), openFresh: openFreshSignIn, afterWrite: (file) => { account.sync.pushMeetingNote(file); keeper.schedule('import'); }, onNoteWrite: importWrite, linkNote: linkPrepNote, version: app.getVersion(), agentRuntime: { runtime: RUNTIME, cli: CLI, env: RUNTIME_ENV },
+const sourcesApi = registerSources({ ipcMain: connectIpc, settings, saveSettings, toUI, log, meetingsDir: () => meetingsDir() ?? (brain()?.vault ? path.join(brain().vault, '08-meetings') : null), keepKeys: (prev, next) => carryKeys(prev, next, keptKeys()), openExternal: (u) => shell.openExternal(u), openFresh: openFreshSignIn, audit, afterWrite: (file) => { account.sync.pushMeetingNote(file); keeper.schedule('import'); }, onNoteWrite: importWrite, linkNote: linkPrepNote, version: app.getVersion(), agentRuntime: { runtime: RUNTIME, cli: CLI, env: RUNTIME_ENV },
   // the calls that ended in the last two hours, for the after-calls import (sources/index.js watchCalls); a call whose title
   // names an opted-out company or whose invite has someone on the never-listen list is not offered to the agent
   recentCalls: async () => { const out = []; for (const e of await recentCalendarEvents(2)) { if (await withheldMeeting({ title: e.title, start: e.start })) continue; out.push({ title: e.title, start: e.start, end: e.end, attendees: (e.attendees ?? []).map((a) => ({ name: a.name ?? null, email: a.email ?? null })), platform: callLink(e).platform }); } return out; } });
@@ -5373,12 +5407,18 @@ ipcMain.handle('open-brain', (_e, what) => {
 
 // chat works on or off a call: the agent always has the Agent OS, plus the transcript when there is one
 // attachments are copied into Quorum's own folder so the agent only ever gets read access to the copies
+// only files picked in that dialog can be staged (filePicks.js); the composer has no other way to attach a file
+const filePicks = createFilePicks();
 ipcMain.handle('pick-files', async () => {
   const r = await dialog.showOpenDialog(win, { properties: ['openFile', 'multiSelections'] });
-  return r.canceled ? [] : r.filePaths.map((p) => ({ path: p, name: path.basename(p) }));
+  if (r.canceled) return [];
+  filePicks.add(r.filePaths);
+  return r.filePaths.map((p) => ({ path: p, name: path.basename(p) }));
 });
 ipcMain.handle('stage-file', async (_e, src) => {
-  const to = store.attachments.stage(String(src));
+  const picked = filePicks.take(src);
+  if (!picked) throw new Error('Choose the file with Attach first.');
+  const to = store.attachments.stage(picked);
   let thumb = null;
   if (/\.(png|jpe?g|gif|webp|heic|tiff?|bmp)$/i.test(to)) {
     try { thumb = (await nativeImage.createThumbnailFromPath(to, { width: 64, height: 64 })).toDataURL(); } catch {}
@@ -5614,8 +5654,12 @@ const accountCall = async (fn) => { try { return await fn(); } catch (err) { ret
 ipcMain.handle('oauth-accounts', () => accounts.list());
 ipcMain.handle('oauth-check', (_e, id) => accountCall(() => accounts.check(String(id ?? ''))));
 ipcMain.handle('oauth-github-installations', () => accountCall(() => accounts.githubInstallations()));
-connectIpc.handle('oauth-connect', (_e, id) => accountCall(() => accounts.connect(String(id ?? ''))));
-ipcMain.handle('oauth-disconnect', (_e, id) => accountCall(async () => { const r = await accounts.disconnect(String(id ?? '')); await kbSync?.disconnected(String(id ?? '')); return r; }));
+connectIpc.handle('oauth-connect', (_e, id) => accountCall(async () => { const r = await accounts.connect(String(id ?? '')); if (!r?.error) audit('ui', 'connector-connect', String(id ?? ''), { outcome: 'ok' }); return r; }));
+ipcMain.handle('oauth-disconnect', async (_e, id) => {
+  const r = await accountCall(async () => { const out = await accounts.disconnect(String(id ?? '')); await kbSync?.disconnected(String(id ?? '')); return out; });
+  audit('ui', 'connector-disconnect', String(id ?? ''), { outcome: r?.error ? 'error' : 'ok' });
+  return r;
+});
 // Google Drive files attached to a knowledge base folder through the Google Picker (handlers and the IPC API in
 // ee/kbDrive.js; the picker page and the Drive reads in sources/drive.js)
 if (EDITION === 'cloud') (await loadEE('kbDrive.js')).registerKbDrive({ ipcMain, account, accounts, picker: oauthApps.googlePicker, open: (u) => shell.openExternal(u), log });
@@ -5751,7 +5795,7 @@ ipcMain.handle('pick-meetings-dir', async () => {
 });
 // the first-run wizard shares the connect step with Settings, so both end up in the same state
 // a connect starts the guardrails review of the folder in the background; the Guardrails page shows it when it lands
-const connectBrain = (b) => { const taken = devTaken(b.root) ?? devTaken(b.vault); if (taken) throw new Error(devBlockedText(taken)); Object.assign(settings, { brainRoot: b.root, vaultPath: b.vault, brainMade: null }); store.settings.save(); log('connected Agent OS', b.root); suggester.reset(); openIndex(); guardrails.scan().then(() => vindex?.rebuild()).catch(() => {}); brainChanged(); return b; };
+const connectBrain = (b) => { const taken = devTaken(b.root) ?? devTaken(b.vault); if (taken) throw new Error(devBlockedText(taken)); Object.assign(settings, { brainRoot: b.root, vaultPath: b.vault, brainMade: null }); store.settings.save(); log('connected Agent OS', b.root); audit('ui', 'vault-connect', b.root); suggester.reset(); openIndex(); guardrails.scan().then(() => vindex?.rebuild()).catch(() => {}); brainChanged(); return b; };
 agentOs = createAgentOs({
   settings, saveSettings, meetings: () => meetingIndex(), log,
   decisionsFor: (name) => {
@@ -5835,7 +5879,7 @@ async function pickNotesFolder(root) {
 ipcMain.handle('pick-notes-folder', () => (settings.brainRoot ? pickNotesFolder(settings.brainRoot) : brain()));
 ipcMain.handle('reveal-brain', () => { if (settings.brainRoot) shell.openPath(settings.brainRoot); });
 // forgetting the Agent OS leaves every file where it is; Quorum stops reading it, and a meetings folder found inside it is no longer found
-ipcMain.handle('disconnect-brain', () => { Object.assign(settings, { brainRoot: null, vaultPath: null, brainMade: null }); store.settings.save(); log('disconnected Agent OS'); suggester.reset(); openIndex(); brainChanged(); return null; });
+ipcMain.handle('disconnect-brain', () => { Object.assign(settings, { brainRoot: null, vaultPath: null, brainMade: null }); store.settings.save(); log('disconnected Agent OS'); audit('ui', 'vault-disconnect'); suggester.reset(); openIndex(); brainChanged(); return null; });
 // Delete my data (Settings, Preferences, Danger zone; dataReset.js). Signed in to Cloud, the typed value is the email
 // and the hosted data goes (ee/account.js, migration 0047; the account that runs Quorum keeps its hosted data and only
 // signs out); otherwise it is the phrase. deleteMyData keeps the order: every local refusal and a live recording first,
@@ -5872,6 +5916,8 @@ ipcMain.handle('data-delete', async (_e, typed) => {
     wipe: () => resetData({ dataDir: DATA_DIR, home: homedir(), protect }),
   });
   if (r.error) return { error: r.error };
+  // written after the wipe, so this one line is what the new data folder starts with
+  audit('ui', 'data-delete', hosted ? 'this Mac and the hosted data' : 'this Mac');
   console.log(`delete my data: ${r.removed.length} removed, ${r.kept.length} kept, ${keys.length} Keychain items`);
   app.relaunch();
   app.exit(0);
@@ -5893,6 +5939,7 @@ ipcMain.handle('export-notes', async () => {
     let last = 0;
     const out = await writeZip(entries, r.filePath, { onProgress: (p) => { const now = Date.now(); if (p.done === p.total || now - last > 150) { last = now; toUI('export-progress', p); } } });
     log('export', `${out.files} files`, out.skipped ? `${out.skipped} skipped` : '');
+    audit('ui', 'export', r.filePath);
     return { ok: true, path: r.filePath, ...out };
   } catch (err) {
     log('export failed', err?.message ?? err);
@@ -5900,6 +5947,8 @@ ipcMain.handle('export-notes', async () => {
   } finally { exporting = false; }
 });
 ipcMain.handle('export-reveal', (_e, file) => { if (typeof file === 'string' && file.endsWith('.zip') && existsSync(file)) shell.showItemInFolder(file); });
+// Settings, Audit log: the file of sign-ins, connector changes, AI tool writes and exports (auditLog.js) in Finder
+ipcMain.handle('audit-reveal', () => { if (existsSync(AUDIT_FILE)) shell.showItemInFolder(AUDIT_FILE); else shell.openPath(DATA_DIR); });
 
 ipcMain.handle('end', () => endMeeting());
 // pause keeps everything so far; nothing new is recorded until resume
@@ -6407,7 +6456,7 @@ if (!account.handlers?.['env-status']) {
 const appActions = createAppActions({
   call: (name, ...a) => { const fn = actionHandlers.get(name); if (!fn) throw new Error(`Quorum has no ${name} here.`); return fn(null, ...a); },
   settings: () => settings, kbHosted: () => kbHostedApi, kbSync: () => kbSync, accounts: () => accounts.list(), readTools: () => connectorTools.available(),
-  toast: (text, key) => toUI('agent-action', { text, key }), isExcluded: (t) => suggester.isExcluded(t), redact: (t) => suggester.redactLines(t), withheld: (rel) => !!rel && excludedPath(rel), log,
+  toast: (text, key) => toUI('agent-action', { text, key }), isExcluded: (t) => suggester.isExcluded(t), redact: (t) => suggester.redactLines(t), withheld: (rel) => !!rel && excludedPath(rel), log, audit,
 });
 const CONTROL_WRITES = new Set(['start', 'stop', 'go', 'end', 'ask', 'note-new', 'note-append', 'note-edit', 'settings-set']);
 const CLI_SETTINGS = { model: ['opus', 'sonnet', 'haiku'], autoListen: [true, false], suggestions: [true, false] };
@@ -6428,7 +6477,20 @@ function cliVersion(rel, before, reason) {
 }
 const posixRel = (rel) => String(rel).split(path.sep).join('/');
 const NO_SESSION = 'No session is running. Start one in Quorum; quorum end closes it.';
-async function control({ cmd, args = {} }) {
+// every control-socket write goes to the audit log once it has run, with whether it worked (control.js controlAudit)
+async function control(req) {
+  const entry = controlAudit(req?.cmd, req?.args ?? {}, CONTROL_WRITES, CLI_SETTINGS);
+  if (!entry) return runControl(req);
+  try {
+    const r = await runControl(req);
+    audit('cli', entry.action, entry.target, { outcome: 'ok' });
+    return r;
+  } catch (err) {
+    audit('cli', entry.action, entry.target, { outcome: 'error' });
+    throw err;
+  }
+}
+async function runControl({ cmd, args = {} }) {
   if (CONTROL_WRITES.has(cmd) && settings.access === 'read') throw new Error('Quorum is set to read only. Change Access to Read and write in Quorum under Settings > AI tools.');
   const b = brain();
   switch (cmd) {
@@ -6528,6 +6590,8 @@ async function control({ cmd, args = {} }) {
       if (value === 'true' || value === 'on') value = true;
       if (value === 'false' || value === 'off') value = false;
       if (!(key in CLI_SETTINGS) || !CLI_SETTINGS[key].includes(value)) throw new Error(`You can set: ${Object.entries(CLI_SETTINGS).map(([k, v]) => `${k} (${v.join(', ')})`).join('; ')}`);
+      const refused = cliSettingRefusal(key, value);
+      if (refused) throw new Error(refused);
       handlers['set-settings'](null, { [key]: value });
       toUI('settings', settings);
       return { [key]: value };
@@ -6546,6 +6610,7 @@ app.on('will-quit', () => {
 });
 app.whenReady().then(() => {
   if (!app.hasSingleInstanceLock()) return;
+  lockPermissions(session.defaultSession, APP_PAGE);
   // installed builds check their feed on launch, every six hours and when the window comes back after an hour; the
   // window shows an Update button once a version is downloaded (updater.js). A development copy has nothing to update
   updater.autoUpdater.logger = { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} };

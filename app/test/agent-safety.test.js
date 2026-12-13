@@ -65,4 +65,19 @@ describe('the agent command line', () => {
     const a = agentArgs({ ...base, extra: { dirs: ['/notes/a', '/notes/b'] } });
     expect(a.slice(-4)).toEqual(['--add-dir', '/notes/a', '--add-dir', '/notes/b']);
   });
+  it('passes the attachment and included folders to the read guard as its only folders outside root', () => {
+    const a = agentArgs({ ...base, files: ['/tmp/att/1111/report.pdf'], extra: { dirs: ['/notes/a'] } });
+    const guard = JSON.parse(flag(a, '--settings')).hooks.PreToolUse[0].hooks[0].command;
+    expect(guard).toContain("--allow '/tmp/att/1111'");
+    expect(guard).toContain("--allow '/notes/a'");
+    expect(guard).toMatch(/--data-dir '[^']+'/);
+    expect(a.slice(-4)).toEqual(['--add-dir', '/tmp/att/1111', '--add-dir', '/notes/a']);
+  });
+  it('lets the guard read the vault and meeting folders that sit outside root', () => {
+    const a = agentArgs({ ...base, extra: { dirs: [], readRoots: ['/Volumes/Notes/vault', '/Volumes/Notes/meetings'] } });
+    const guard = JSON.parse(flag(a, '--settings')).hooks.PreToolUse[0].hooks[0].command;
+    expect(guard).toContain("--allow '/Volumes/Notes/vault'");
+    expect(guard).toContain("--allow '/Volumes/Notes/meetings'");
+    expect(a.slice(-4)).toEqual(['--add-dir', '/Volumes/Notes/vault', '--add-dir', '/Volumes/Notes/meetings']);
+  });
 });

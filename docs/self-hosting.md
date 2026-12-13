@@ -59,7 +59,7 @@ npm run package:cloud      # signed release build and DMG
 
 A copy started from a checkout (`npm run start` or `npm run start:cloud`) runs in the development environment; the installed build runs in production. `QUORUM_ENV=production` or `QUORUM_ENV=development` in the shell overrides that (`app/edition.js`).
 
-**Where data lives.** The development copy keeps everything under `~/Library/Application Support/Quorum Dev`: `settings.json`, `auth.json`, `sync-ids.json`, `sessions/`, `chats/`, `attachments/` and the control socket `quorum.sock`. The installed app keeps the same files under `~/Library/Application Support/Quorum`. The single-instance lock follows the data folder, so the two copies run side by side. While the installed app runs, the development copy leaves auto-listen and the call prompt to it. The `quorum` command reads the installed app's folder; set `QUORUM_ENV=development` to point it at the development copy.
+**Where data lives.** The development copy keeps everything under `~/Library/Application Support/Quorum Dev`: `settings.json`, `secrets.json` (encrypted; it holds the Cloud session and connector tokens), `audit.jsonl`, `sync-ids.json`, `sessions/`, `chats/`, `attachments/` and the control socket `quorum.sock`. The installed app keeps the same files under `~/Library/Application Support/Quorum`. The single-instance lock follows the data folder, so the two copies run side by side. While the installed app runs, the development copy leaves auto-listen and the call prompt to it. The `quorum` command reads the installed app's folder; set `QUORUM_ENV=development` to point it at the development copy.
 
 **Real data in the installed app, demo data in development.** The development copy never opens or writes a folder the installed app has connected (its memory, notes and meetings folders, read from its `settings.json`; `app/cli/devGuard.mjs`). `QUORUM_DEV_REAL_VAULT=1` lifts that for a check that needs a real folder. It works on a demo vault instead:
 
@@ -86,7 +86,7 @@ npm run start:cloud             # the development copy, signed in against the lo
 
 Production never falls back to the local stack. Without `.env` it runs with hosted accounts unconfigured.
 
-**Production data in a development copy.** Launch a development copy with `QUORUM_USE_PRODUCTION=1`, or set `devUseProduction` in its `settings.json`. It then loads `.env` instead of its own config and keeps a separate session file (`auth-production.json`) and sync id map (`sync-ids-production.json`). Settings, Admin, General shows "Connected to production" while it is on, with a button that switches back to development data. Installed builds ignore both.
+**Production data in a development copy.** Launch a development copy with `QUORUM_USE_PRODUCTION=1`, or set `devUseProduction` in its `settings.json`. It then loads `.env` instead of its own config and keeps a separate session (the `quorum-auth-production` entry in `secrets.json`) and sync id map (`sync-ids-production.json`). Settings, Admin, General shows "Connected to production" while it is on, with a button that switches back to development data. Installed builds ignore both.
 
 ## Platform owner
 

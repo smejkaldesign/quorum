@@ -46,7 +46,7 @@ export function scanExisting(root) {
   return ids;
 }
 
-export function createSources({ settings, saveSettings, toUI = () => {}, log = () => {}, meetingsDir, openExternal, openFresh = null, afterWrite = () => {}, onNoteWrite = () => {}, linkNote = (text) => text, keepKeys = (_prev, next) => next, store = createTokenStore(), version = '0', agentRuntime = null, detect = detectRunners, recentCalls = async () => [], now = () => Date.now(), importer = runImport }) {
+export function createSources({ settings, saveSettings, toUI = () => {}, log = () => {}, meetingsDir, openExternal, openFresh = null, afterWrite = () => {}, onNoteWrite = () => {}, linkNote = (text) => text, keepKeys = (_prev, next) => next, store = createTokenStore(), version = '0', agentRuntime = null, detect = detectRunners, recentCalls = async () => [], now = () => Date.now(), importer = runImport, audit = () => {} }) {
   const conf = () => (settings.sources ??= {});
   const stateOf = (id) => (conf()[id] ??= { method: BY_ID[id]?.recommended ?? 'connect', connected: false, syncNotes: true, syncTranscripts: false, lastSyncAt: null, imported: 0 });
   // 0.4.9 kept a Zoom import on a schedule without marking it connected; such a source now reads as connected, since that
@@ -232,6 +232,7 @@ export function createSources({ settings, saveSettings, toUI = () => {}, log = (
         if (!folderFor(id)) return { error: 'Pick a meeting notes folder in Settings › Memory first.' };
         const st = stateOf(id);
         st.connected = true; st.method = 'agent'; st.agentRunner = r.id;
+        audit('ui', 'connector-connect', id);
         if (!SCHEDULES.includes(st.agentSchedule) || st.agentSchedule === 'off') st.agentSchedule = src.calls ? 'after-calls' : 'daily';
         saveSettings();
         if (!jobs.running(id)) Promise.resolve(runAgentImport(id, r.id)).catch(() => {});
@@ -248,6 +249,7 @@ export function createSources({ settings, saveSettings, toUI = () => {}, log = (
         metaCache[src.url] = meta;
         await store.tokens.set(id, tokens);
         s.connected = true; s.method = 'connect'; s.connectedAt = new Date().toISOString(); s.freshNext = false; s.account = tokens.email ?? null; saveSettings();
+        audit('ui', 'connector-connect', id);
         delete clients[id];
         runSync(id, 'Importing').catch(() => {});
         return { ok: true };
@@ -258,6 +260,7 @@ export function createSources({ settings, saveSettings, toUI = () => {}, log = (
       await store.tokens.set(id, null);
       delete clients[id];
       const s = stateOf(id); s.connected = false; if (!BY_ID[id].methods.includes('connect')) s.agentSchedule = 'off'; saveSettings();
+      audit('ui', 'connector-disconnect', id, { outcome: 'ok' });
       return { ok: true };
     },
     'source-sync': async (id) => {
