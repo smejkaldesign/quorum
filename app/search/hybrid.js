@@ -30,23 +30,27 @@ const words = (q) => (String(q).toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).sl
 // an FTS5 query that ranks any of the words, each quoted so no word reads as syntax
 export const ftsQuery = (q) => [...new Set(words(q))].map((w) => `"${w}"`).join(' OR ');
 
-// the indexes of the n highest scores, highest first, without sorting every score
-export function topIndexes(scores, n) {
+// the indexes of the n highest scores, highest first, without sorting every score. Equal scores keep index order, or
+// with key the lower key first (the vector list passes the chunk id, so a patched matrix ranks as a fresh one does)
+export function topIndexes(scores, n, key = null) {
+  const before = key ? (a, b) => scores[a] > scores[b] || (scores[a] === scores[b] && key(a) < key(b)) : (a, b) => scores[a] > scores[b];
   const idx = [];
   for (let i = 0; i < scores.length; i++) {
-    const s = scores[i];
-    if (idx.length >= n && s <= scores[idx[idx.length - 1]]) continue;
+    if (idx.length >= n && !before(i, idx[idx.length - 1])) continue;
     let at = idx.length;
-    while (at > 0 && scores[idx[at - 1]] < s) at--;
+    while (at > 0 && before(i, idx[at - 1])) at--;
     idx.splice(at, 0, i);
     if (idx.length > n) idx.pop();
   }
   return idx;
 }
 
-// version(): bumps when chunks change; appended(): { v, ids } the chunk ids the embed queue wrote vectors for since
-// that version, in order. New vectors are added to the matrix in place; a chunk change reads it again
-export function createHybridSearch({ db, embedder = null, graph = () => null, version = () => 0, appended = null, weights = WEIGHTS, now = () => Date.now() }) {
+// version(): bumps when chunks change. vectorLog(): { epoch, events } from the search index, every vector change in
+// order ([id, true] written, [id, false] gone). With the log the matrix is patched in place: a written vector replaces
+// its row or joins at the end, a gone one leaves a dead row, and the matrix is read in full again when the epoch
+// changes or dead rows pass DEAD_SHARE. Without it, any chunk change reads the matrix again
+export const DEAD_SHARE = 0.2;
+export function createHybridSearch({ db, embedder = null, graph = () => null, version = () => 0, vectorLog = null, weights = WEIGHTS, now = () => Date.now() }) {
   const q = {
     fts: db.prepare('SELECT rowid AS id, bm25(chunks_fts, 2.0, 1.0) AS s FROM chunks_fts WHERE chunks_fts MATCH ? ORDER BY s LIMIT ?'),
     chunk: db.prepare('SELECT c.id AS id, c.rel AS rel, c.heading AS heading, c.start_line AS start_line, c.end_line AS end_line, c.text AS text, c.tokens AS tokens, f.kind AS kind, f.date AS date FROM chunks c JOIN search_files f ON f.rel = c.rel WHERE c.id = ?'),
@@ -55,7 +59,7 @@ export function createHybridSearch({ db, embedder = null, graph = () => null, ve
     vecOf: db.prepare('SELECT vec FROM vectors WHERE chunk = ? AND model = ?'),
     total: db.prepare('SELECT COUNT(*) AS n FROM chunks'),
   };
-  // every vector of the model in one matrix, read in full after chunks changed and grown in place as vectors arrive
+  // every vector of the model in one matrix: ids[i] is row i's chunk, -1 for a dead row; at maps a chunk to its row
   let mat = null;
   const put = (m, i, b) => m.data.set(new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)).subarray(0, m.dim), i * m.dim);
   function grow(m, n) {
@@ -64,30 +68,52 @@ export function createHybridSearch({ db, embedder = null, graph = () => null, ve
     data.set(m.data.subarray(0, m.ids.length * m.dim));
     m.data = data;
   }
+  // the share of chunks with a vector: while the queue still runs, the vector list ranks only some of them
+  const cover = (m) => { const total = q.total.get().n; m.coverage = total ? Math.min(1, (m.ids.length - m.dead) / total) : 0; };
+  function readAll(log) {
+    const rows = q.vecs.all(embedder.id);
+    const dim = embedder.dim;
+    const m = { v: version(), epoch: log?.epoch ?? null, seen: log?.events.length ?? 0, ids: [], at: new Map(), dead: 0, data: new Float32Array(Math.max(rows.length, 1) * dim), dim, coverage: 0 };
+    for (const r of rows) { m.at.set(r.chunk, m.ids.length); put(m, m.ids.length, r.vec); m.ids.push(r.chunk); }
+    cover(m);
+    return m;
+  }
+  function patch(m, events) {
+    for (let k = m.seen; k < events.length; k++) {
+      const [id, on] = events[k];
+      const row = m.at.get(id);
+      if (on) {
+        // the vector as it is now; a later entry says if it went again
+        const r = q.vecOf.get(id, embedder.id);
+        if (!r) continue;
+        if (row !== undefined) { put(m, row, r.vec); continue; }
+        grow(m, m.ids.length + 1);
+        m.at.set(id, m.ids.length);
+        put(m, m.ids.length, r.vec);
+        m.ids.push(id);
+      } else if (row !== undefined) {
+        m.at.delete(id);
+        m.ids[row] = -1;
+        m.data.fill(0, row * m.dim, (row + 1) * m.dim);
+        m.dead++;
+      }
+    }
+    m.seen = events.length;
+  }
   function matrix() {
     if (!embedder) return null;
     const v = version();
-    const log = appended?.();
-    if (mat?.v === v && log && log.v === mat.logV) {
-      if (log.ids.length > mat.seen) {
-        const fresh = log.ids.slice(mat.seen);
-        grow(mat, mat.ids.length + fresh.length);
-        for (const id of fresh) { const r = q.vecOf.get(id, embedder.id); if (r) { put(mat, mat.ids.length, r.vec); mat.ids.push(id); } }
-        mat.seen = log.ids.length;
-        const total = q.total.get().n;
-        mat.coverage = total ? Math.min(1, mat.ids.length / total) : 0;
-      }
+    const log = vectorLog?.();
+    if (!log) {
+      if (mat?.v !== v) mat = readAll(null);
       return mat;
     }
-    if (mat?.v === v && !log) return mat;
-    const rows = q.vecs.all(embedder.id);
-    const dim = embedder.dim;
-    const m = { v, logV: log?.v ?? null, seen: log?.ids.length ?? 0, ids: [], data: new Float32Array(Math.max(rows.length, 1) * dim), dim, coverage: 0 };
-    for (const r of rows) { put(m, m.ids.length, r.vec); m.ids.push(r.chunk); }
-    // the share of chunks with a vector: while the queue still runs, the vector list ranks only some of them
-    const total = q.total.get().n;
-    m.coverage = total ? Math.min(1, rows.length / total) : 0;
-    mat = m;
+    if (mat?.epoch !== log.epoch) { mat = readAll(log); return mat; }
+    if (mat.seen === log.events.length && mat.v === v) return mat;
+    patch(mat, log.events);
+    if (mat.dead > mat.ids.length * DEAD_SHARE) { mat = readAll(log); return mat; }
+    mat.v = v;
+    cover(mat);
     return mat;
   }
 
@@ -109,8 +135,11 @@ export function createHybridSearch({ db, embedder = null, graph = () => null, ve
     if (!qv) return [];
     const { data, dim, ids } = m;
     const scores = new Float32Array(ids.length);
-    for (let i = 0; i < ids.length; i++) { let s = 0; const o = i * dim; for (let j = 0; j < dim; j++) s += data[o + j] * qv[j]; scores[i] = s; }
-    return topIndexes(scores, pool).map((i) => ids[i]);
+    for (let i = 0; i < ids.length; i++) {
+      if (ids[i] < 0) { scores[i] = -Infinity; continue; }
+      let s = 0; const o = i * dim; for (let j = 0; j < dim; j++) s += data[o + j] * qv[j]; scores[i] = s;
+    }
+    return topIndexes(scores, pool, (i) => ids[i]).filter((i) => ids[i] >= 0).map((i) => ids[i]);
   }
 
   // rel -> score from the graph: seeds are nodes the query names (weight 1) and the notes of the top hits (0.5);

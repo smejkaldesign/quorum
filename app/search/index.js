@@ -19,6 +19,8 @@ export const PAUSE_MS = 5000;
 export const RETRY_MS = 60000;
 // a failing embedder is tried again later each time, up to this long between tries
 export const RETRY_MAX_MS = 30 * 60000;
+// the vector log starts over past this many entries, and search then reads every vector once
+export const VEC_LOG_MAX = 100000;
 
 const sha = (t) => createHash('sha256').update(String(t)).digest('hex');
 const tick = () => new Promise((r) => setImmediate(r));
@@ -54,9 +56,15 @@ export function createSearchIndex({ db, embedder = null, paused = () => false, l
   };
   const st = { state: 'idle', building: false, error: null, lastBuildMs: null, built: false, embedRate: null };
   let version = 0;
-  // the chunks the embed queue gave vectors since the last chunk change, so search adds them without reading every vector
-  let vecLog = { v: 0, ids: [] };
-  const bump = () => { version++; vecLog = { v: version, ids: [] }; };
+  const bump = () => { version++; };
+  // every vector change in order, so search keeps its matrix up to date without reading every vector: [id, true] a
+  // vector was written for chunk id, [id, false] chunk id and its vector are gone. A new epoch (the log grew past
+  // VEC_LOG_MAX, or a transaction rolled back) tells search to read every vector again
+  let vecLog = { epoch: 0, events: [] };
+  const logVec = (id, on) => {
+    if (vecLog.events.length >= VEC_LOG_MAX) vecLog = { epoch: vecLog.epoch + 1, events: [] };
+    vecLog.events.push([Number(id), on]);
+  };
   let stopped = false;
   let draining = null;
   // waiting after a failure: the delay doubles each time, and resume() ends the wait
@@ -66,7 +74,7 @@ export function createSearchIndex({ db, embedder = null, paused = () => false, l
 
   function tx(fn) {
     db.exec('BEGIN');
-    try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; }
+    try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); vecLog = { epoch: vecLog.epoch + 1, events: [] }; throw e; }
   }
 
   // one note in; false when its text is the same as last time
@@ -82,14 +90,14 @@ export function createSearchIndex({ db, embedder = null, paused = () => false, l
       if (id != null) { q.lines.run(c.start_line, c.end_line, id); continue; }
       const got = embedder ? q.reuse.get(c.hash, embedder.id) : null;
       const { lastInsertRowid } = q.insert.run(rel, c.heading, c.start_line, c.end_line, c.text, c.hash, c.tokens);
-      if (got) q.putVec.run(lastInsertRowid, embedder.id, got.dim, got.vec);
+      if (got) { q.putVec.run(lastInsertRowid, embedder.id, got.dim, got.vec); logVec(lastInsertRowid, true); }
     }
-    for (const ids of old.values()) for (const id of ids) q.drop.run(id);
+    for (const ids of old.values()) for (const id of ids) { q.drop.run(id); logVec(id, false); }
     q.putFile.run(rel, h, title, kindOf(rel, note), dateOf(rel, note, mtime), Number(mtime) || 0);
     bump();
     return true;
   }
-  function remove(rel) { q.dropRel.run(rel); q.dropFile.run(rel); bump(); }
+  function remove(rel) { for (const r of q.chunksOf.all(rel)) logVec(r.id, false); q.dropRel.run(rel); q.dropFile.run(rel); bump(); }
 
   // notes: [{ rel, text, note, mtime }] that changed; removed: rels that left the vault. New text goes in before the
   // removals, so a renamed note's chunks find their vectors
@@ -144,13 +152,12 @@ export function createSearchIndex({ db, embedder = null, paused = () => false, l
             continue;
           }
           if (stopped) break;
-          const log0 = vecLog;
           tx(() => rows.forEach((r, i) => {
             const v = vecs[i];
             // a chunk edited while its batch ran is embedded again on the next pass
             if (!v || q.hashOf.get(r.id)?.hash !== r.hash) return;
             q.putVec.run(r.id, embedder.id, v.length, new Uint8Array(v.buffer, v.byteOffset, v.byteLength));
-            log0.ids.push(r.id);
+            logVec(r.id, true);
           }));
           done += rows.length;
           await tick();
@@ -176,7 +183,7 @@ export function createSearchIndex({ db, embedder = null, paused = () => false, l
   // the model became ready (or came back): try the queue again now
   function resume() { backoff = 0; if (wake) wake(); else drain(); }
 
-  return { build, update, apply, remove, drain, resume, status, idle: () => draining ?? Promise.resolve(), version: () => version, appended: () => vecLog, stop: () => { stopped = true; wake?.(); } };
+  return { build, update, apply, remove, drain, resume, status, idle: () => draining ?? Promise.resolve(), version: () => version, vectorLog: () => vecLog, stop: () => { stopped = true; wake?.(); } };
 }
 
 // Main's side: one index per vault, opened once the vault index has finished its first read and built from its
@@ -198,7 +205,7 @@ export function createMemorySearch({ dataDir, vault, vindex, embedder = null, gr
     close();
     const { db, own } = openMemoryDb({ dataDir, vault: v, store });
     const index = createSearchIndex({ db, embedder, paused, log });
-    const hybrid = createHybridSearch({ db, embedder, graph: () => store, version: index.version, appended: index.appended });
+    const hybrid = createHybridSearch({ db, embedder, graph: () => store, version: index.version, vectorLog: index.vectorLog });
     cur = { vault: v, ix, store, db, own, index, hybrid, ready: null };
     cur.ready = index.build(ix.snapshot()).catch((e) => log('search', 'build failed', e?.message));
     return cur;

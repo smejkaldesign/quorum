@@ -5,7 +5,7 @@
 // the agent role stays with Claude Code, whose hooks carry Quorum's read guard (docs/parity-gaps.md).
 import { execFile, spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
-import { agentEnv, resolveBin } from './agentEnv.js';
+import { agentEnv, resolveBin, whenPathReady } from './agentEnv.js';
 
 export const TEXT_RUNNERS = {
   codex: { id: 'codex', name: 'Codex', bin: 'codex' },
@@ -52,7 +52,7 @@ export function parseAgyJson(text) {
   return typeof j.response === 'string' ? j.response.trim() : null;
 }
 
-const run = ({ bin, args, stdin, spawnImpl, cwd, timeoutMs = TIMEOUT_MS }) => new Promise((resolve, reject) => {
+const run = ({ bin, args, stdin, spawnImpl, cwd, timeoutMs = TIMEOUT_MS }) => whenPathReady().then(() => new Promise((resolve, reject) => {
   const env = agentEnv();
   delete env.ANTHROPIC_API_KEY; delete env.OPENAI_API_KEY;
   const proc = spawnImpl(resolveBin(bin), args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
@@ -65,7 +65,7 @@ const run = ({ bin, args, stdin, spawnImpl, cwd, timeoutMs = TIMEOUT_MS }) => ne
   // a runner that exits before reading its input (not logged in) closes the pipe; the exit code carries the error
   proc.stdin.on?.('error', () => {});
   if (stdin != null) proc.stdin.end(stdin); else proc.stdin.end();
-});
+}));
 
 export const codexArgs = () => ['exec', '--json', '--ephemeral', '--skip-git-repo-check', '-s', 'read-only', '-'];
 export const agyArgs = (prompt) => ['-p', prompt, '--output-format', 'json', '--disable-slash-commands', '--sandbox'];

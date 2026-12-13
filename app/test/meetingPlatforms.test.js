@@ -43,4 +43,12 @@ describe('meeting platform matching', () => {
     expect(again.get('a')?.platform).toBe('zoom');
     expect(again.has('b')).toBe(true);
   });
+  it('counts merges, so a list built from it knows to build again', () => {
+    const file = path.join(mkdtempSync(path.join(tmpdir(), 'qplat-')), 'meeting-events.json');
+    const c = createPlatformCache(file);
+    expect(c.version()).toBe(0);
+    c.merge({ a: { platform: 'zoom' } });
+    c.merge({ b: null });
+    expect(c.version()).toBe(2);
+  });
 });

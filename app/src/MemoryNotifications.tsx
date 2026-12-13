@@ -19,7 +19,8 @@ const textOf = (v: MemoryVersion) => {
   return `Agent ${v.created ? 'created it' : v.removed ? 'removed it' : 'updated it'}${why}`;
 };
 
-// a memory's changes and when Notifications were last opened, read again whenever the vault changes
+// a memory's changes and when Notifications were last opened, read again when this note changes in the vault or its
+// versions store records a change to it
 function useMemoryActivity(rel: string) {
   const [versions, setVersions] = useState<MemoryVersion[]>([]);
   const [seenAt, setSeenAt] = useState<string | null>(null);
@@ -29,11 +30,12 @@ function useMemoryActivity(rel: string) {
     let live = true;
     Promise.all([window.quorum.memoryVersions(rel).catch(() => []), window.quorum.memorySeen(rel, false).catch(() => null)])
       .then(([v, s]) => { if (live) { setVersions(v); setSeenAt(s); setLoaded(true); } });
-    const off = window.quorum.onVaultChanged?.(() => setN((x) => x + 1));
+    const off = window.quorum.onVaultChanged?.((rels) => { if (rels.includes(rel)) setN((x) => x + 1); });
+    const offVersions = window.quorum.onMemoryUpdates?.((rels) => { if (rels?.includes(rel)) setN((x) => x + 1); });
     // the bell and the list read the same mark: one opening the list tells the other
     const seen = () => setN((x) => x + 1);
     window.addEventListener('quorum:memory-seen', seen);
-    return () => { live = false; off?.(); window.removeEventListener('quorum:memory-seen', seen); };
+    return () => { live = false; off?.(); offVersions?.(); window.removeEventListener('quorum:memory-seen', seen); };
   }, [rel, n]);
   const since = seenAt ? new Date(seenAt).getTime() : 0;
   const unseen = versions.filter((v) => !byYou(v) && new Date(v.at).getTime() > since).length;

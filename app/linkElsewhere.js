@@ -11,6 +11,7 @@
 // async git, a few branches at a time, and only for branches whose head moved (a commit's tree never changes); find()
 // answers from the last read and onChange hears when a read changed the answer. refresh() waits for a current read.
 import { execFile, execFileSync } from 'node:child_process';
+import { whenPathReady } from './agentEnv.js';
 import { readdirSync, realpathSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import os from 'node:os';
@@ -29,10 +30,10 @@ export const nameOf = (t) => String(t ?? '').trim().replace(/\/+$/, '').replace(
 
 const GIT_OPTS = { encoding: 'utf8', timeout: 5000, maxBuffer: 64 * 1024 * 1024 };
 const git = (cwd, args) => execFileSync('git', ['-C', cwd, ...args], { ...GIT_OPTS, stdio: ['ignore', 'pipe', 'ignore'] });
-const gitAsync = (cwd, args) => new Promise((resolve, reject) => {
+const gitAsync = (cwd, args) => whenPathReady().then(() => new Promise((resolve, reject) => {
   const child = execFile('git', ['-C', cwd, ...args], GIT_OPTS, (err, out) => (err ? reject(err) : resolve(out)));
   child.stdin?.end();
-});
+}));
 // runs fn over items, at most jobs at a time
 async function eachLimited(items, jobs, fn) {
   let next = 0;

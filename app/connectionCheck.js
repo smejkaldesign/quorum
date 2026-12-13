@@ -7,6 +7,7 @@
 // (ignore files, hidden folders, Claude Code's Read deny rules, the exclude lists of search scripts); nothing here knows
 // any one vault's layout.
 import { execFile } from 'node:child_process';
+import { whenPathReady } from './agentEnv.js';
 import { randomUUID } from 'node:crypto';
 import { accessSync, constants, existsSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -138,13 +139,13 @@ export function scriptExcludes(root, file, { maxFiles = 40 } = {}) {
 
 // the folder a git work tree starts in, when `dir` is inside one
 const gitRoot = (dir) => { for (let d = dir; ; d = path.dirname(d)) { if (existsSync(path.join(d, '.git'))) return d; if (path.dirname(d) === d) return null; } };
-const gitCheckIgnore = (cwd, file) => new Promise((resolve) => {
+const gitCheckIgnore = (cwd, file) => whenPathReady().then(() => new Promise((resolve) => {
   execFile('git', ['check-ignore', '-v', file], { cwd, timeout: 5000, encoding: 'utf8' }, (err, out) => {
     if (err) { resolve(null); return; }
     const m = String(out).match(/^(.*?):\d+:(.*?)\t/);
     resolve(m ? { file: path.resolve(cwd, m[1]), pattern: m[2] } : null);
   });
-});
+}));
 
 // why the agent's own search would miss `file`, read only: hidden folders, ignore files (and git's own when the folder
 // is a work tree), Claude Code Read deny rules and search scripts that exclude the folder

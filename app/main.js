@@ -1,6 +1,8 @@
 import './startup-flags.js';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, net, powerMonitor, screen, session, shell, systemPreferences, Tray, utilityProcess } from 'electron';
 import { NEEDS_SOURCE, NEEDS_TOOLS, SOURCES, claudeText, modelLabel, runModel, sourceStatus, stopClaudeText } from './models.js';
+import { borrowLoginPath, pathSettled, whenPathReady } from './agentEnv.js';
+import { createMacApps } from './macApps.js';
 import { BY_ID, cleanConnectors, cleanProviders, needsKey, providerFor, providersFromSource, sourceFromProviders } from './connectors/catalog.js';
 import { waitingCalls, callNoteFile } from './todayCalls.js';
 import { connectorKey, removeConnectorKey, setConnectorKey, testSavedConnector } from './connectors/keys.js';
@@ -163,7 +165,16 @@ const treeCache = createTreeCache({
   skip: (rel) => rel.split('/').some((seg) => seg.startsWith('.') || TREE_SKIP.has(seg)),
 });
 function dropTree() { treeCache.drop(); }
-function treePaths(rels) { treeCache.paths(rels); }
+function treePaths(rels) { treeCache.paths(rels); dropGoneHeads(rels); }
+// a note the watcher saw go (deleted, or renamed away) leaves the head and title caches, so they hold only live files
+function dropGoneHeads(rels) {
+  const vault = brain()?.vault;
+  if (!vault || !rels) return;
+  for (const rel of rels) {
+    const abs = path.join(vault, rel);
+    if ((headCache.has(abs) || titleCache.has(abs)) && !existsSync(abs)) { headCache.delete(abs); titleCache.delete(abs); }
+  }
+}
 // one feed-changed event to the window for a burst of changes it would not otherwise hear of: an action an AI tool ran
 // over the control socket, or a block the guardrail hook process wrote (feedEvents.ts listens)
 let feedChangedTimer = null;
@@ -288,13 +299,8 @@ const HELPER = app.isPackaged ? path.join(process.resourcesPath, 'QuorumHelper')
 // dev and eval hooks (QUORUM_EVAL, QUORUM_SHOT, ...) stay out of release builds entirely
 const devHooks = app.isPackaged ? null : await import('./dev-hooks.js');
 
-// an app opened from Finder gets a bare PATH, so borrow the login shell's to find claude and python3
-if (app.isPackaged) {
-  try {
-    const shellPath = execFileSync(process.env.SHELL || '/bin/zsh', ['-lc', 'printf %s "$PATH"'], { encoding: 'utf8', timeout: 5000 });
-    if (shellPath) process.env.PATH = shellPath;
-  } catch {}
-}
+// an app opened from Finder gets a bare PATH; the login shell's arrives in the background (agentEnv.js)
+if (app.isPackaged) borrowLoginPath();
 const SESSIONS = store.meetings.root;
 const settings = store.settings.get();
 // meeting platforms used to share settings.providers with the AI provider roles; older files move once
@@ -1431,7 +1437,7 @@ ipcMain.handle('user', async () => {
 });
 function claudeUser() {
   if (userCache) return Promise.resolve(userCache);
-  return new Promise((resolve) => {
+  return whenPathReady().then(() => new Promise((resolve) => {
     const env = { ...process.env };
     delete env.ANTHROPIC_API_KEY;
     const p = spawn('claude', ['auth', 'status'], { env });
@@ -1442,12 +1448,12 @@ function claudeUser() {
       userCache = { name: USER_NAME, email: (out.match(/[\w.%+-]+@[\w.-]+\.[a-z]{2,}/i) ?? [''])[0] };
       resolve(userCache);
     });
-  });
+  }));
 }
 // which Claude Quorum runs on: the signed-in Claude Code on this Mac, never an API key; only these fields leave this function
 ipcMain.handle('claude-status', () => claudeStatus());
 function claudeStatus() {
-  return new Promise((resolve) => {
+  return whenPathReady().then(() => new Promise((resolve) => {
   const env = { ...process.env };
   delete env.ANTHROPIC_API_KEY;
   const run = (args) => new Promise((done) => {
@@ -1465,7 +1471,7 @@ function claudeStatus() {
       method: a.authMethod ?? '', version: (ver.match(/[\d.]+/) ?? [''])[0],
     });
   });
-  });
+  }));
 }
 // the quorum CLI ships beside the app; Claude Code runs it as a local MCP server over stdio, nothing listens on a port
 const CLI = app.isPackaged ? path.join(process.resourcesPath, 'cli/quorum.mjs') : path.join(here, 'cli/quorum.mjs');
@@ -1834,7 +1840,8 @@ function statFor(file) {
 }
 const existsFor = (file) => { if (!feedStats) return existsSync(file); try { statFor(file); return true; } catch { return false; } };
 function noteHead(file) {
-  const st = statFor(file);
+  let st;
+  try { st = statFor(file); } catch (e) { headCache.delete(file); throw e; }
   const kept = headCache.get(file);
   if (kept && kept.mtimeMs === st.mtimeMs && kept.size === st.size) return kept.fm;
   const buf = Buffer.alloc(Math.min(st.size, HEAD_BYTES));
@@ -1844,41 +1851,63 @@ function noteHead(file) {
   headCache.set(file, { mtimeMs: st.mtimeMs, size: st.size, fm });
   return fm;
 }
+// The list is built again only when something it reads changed: the folders, any note's time or size (one stat per
+// note, as before), the opt-out terms, the owner's name or the calendar matches (platformCache). The heads, the opt-out
+// checks and dropping copies are skipped when nothing did. Callers get their own copy of the array; rows are shared
+// and never changed by callers
+let meetingsKept = null; // { sig, terms, list }
 function meetingIndex() {
   const root = meetingsDir();
   const vault = brain()?.vault ?? root ?? DATA_DIR;
-  const out = [], seen = new Set();
   // notes saved before the quorum subfolder existed still sit at the top level
   const dirs = [...(root ? [{ path: quorumNotesDir(), key: 'quorum' }, { path: root, key: 'quorum' }, ...meetingSources()] : []), { path: UNFILED, key: 'quorum' }];
+  const listed = [];
+  const sig = [vault, USER_NAME, platformCache.version()];
   for (const { path: dir, key: folder } of dirs) {
     if (!dir || !existsSync(dir)) continue;
-    const app = noteLink(path.join(dir, 'index.md')).app;
+    sig.push(`${folder}>${dir}`);
     for (const f of store.notes.list(dir)) {
       const file = path.join(dir, f);
-      try {
-        const fm = noteHead(file);
-        if (suggester.isExcluded(`${fm.title} ${fm.participants.join(' ')}`)) continue;
-        // a backfilled copy of a meeting Quorum already has shows once
-        const key = fm.granola_id || fm.quorum_id;
-        if (key) { if (seen.has(key)) continue; seen.add(key); }
-        out.push({
-          ids: idsOfProps(fm), recorder: (fm.participants.find((p) => /\((creator|recorder)\)/.test(p)) ? personName(fm.participants.find((p) => /\((creator|recorder)\)/.test(p))).toLowerCase() : null), size: headCache.get(file)?.size ?? 0,
-          // written: a note typed by hand, with nothing recorded into it; a recording or a notetaker's note is transcribed
-          written: fm.type === 'note' && !(fm.recorded === true || fm.recorded === 'true'),
-          id: f, file, cacheKey: key ?? file, kind: fm.type === 'note' ? 'note' : 'meeting', source: fm.source || folder, title: fm.title || f.replace(/\.md$/, ''), date: fm.date || null,
-          people: fm.participants.filter((p) => !isSelf(p)).map(personName),
-          orgs: fm.participants.map(orgOf).filter(Boolean),
-          count: Number(fm.participant_count) || fm.participants.length,
-          visibility: fm.visibility === 'public' ? 'public' : 'private',
-          url: [fm.granola_url, fm.source_url].find((u) => /^https:\/\//.test(String(u ?? ''))) ?? null,
-          platform: /zoom/i.test(fm.platform ?? '') ? 'zoom' : /meet/i.test(fm.platform ?? '') ? 'meet' : /teams/i.test(fm.platform ?? '') ? 'teams' : platformCache.get(key ?? file)?.platform ?? null,
-          calendar: platformCache.get(key ?? file) ? platformCache.get(key ?? file).calendar ?? 'apple-calendar' : null,
-          event: platformCache.get(key ?? file)?.event ?? null,
-          meetingUrl: [fm.meeting_url, platformCache.get(key ?? file)?.url].find((u) => /^https:\/\//.test(String(u ?? ''))) ?? null,
-          app, rel: path.relative(vault, file), link: `quorum://note/${encodeURIComponent(fm.granola_id || path.relative(vault, file))}`,
-        });
-      } catch {}
+      let st = null;
+      try { st = statFor(file); } catch { /* gone since the listing */ }
+      listed.push({ dir, folder, f, file });
+      sig.push(st ? `${f}:${st.mtimeMs}:${st.size}` : f);
     }
+  }
+  const terms = suggester.terms();
+  const key = sig.join('\n');
+  if (meetingsKept?.sig === key && meetingsKept.terms === terms) return [...meetingsKept.list];
+  const list = buildMeetingIndex(vault, listed);
+  meetingsKept = { sig: key, terms, list };
+  return [...list];
+}
+function buildMeetingIndex(vault, listed) {
+  const out = [], seen = new Set();
+  for (const { dir, folder, f, file } of listed) {
+    const app = noteLink(path.join(dir, 'index.md')).app;
+    try {
+      const fm = noteHead(file);
+      if (suggester.isExcluded(`${fm.title} ${fm.participants.join(' ')}`)) continue;
+      // a backfilled copy of a meeting Quorum already has shows once
+      const key = fm.granola_id || fm.quorum_id;
+      if (key) { if (seen.has(key)) continue; seen.add(key); }
+      out.push({
+        ids: idsOfProps(fm), recorder: (fm.participants.find((p) => /\((creator|recorder)\)/.test(p)) ? personName(fm.participants.find((p) => /\((creator|recorder)\)/.test(p))).toLowerCase() : null), size: headCache.get(file)?.size ?? 0,
+        // written: a note typed by hand, with nothing recorded into it; a recording or a notetaker's note is transcribed
+        written: fm.type === 'note' && !(fm.recorded === true || fm.recorded === 'true'),
+        id: f, file, cacheKey: key ?? file, kind: fm.type === 'note' ? 'note' : 'meeting', source: fm.source || folder, title: fm.title || f.replace(/\.md$/, ''), date: fm.date || null,
+        people: fm.participants.filter((p) => !isSelf(p)).map(personName),
+        orgs: fm.participants.map(orgOf).filter(Boolean),
+        count: Number(fm.participant_count) || fm.participants.length,
+        visibility: fm.visibility === 'public' ? 'public' : 'private',
+        url: [fm.granola_url, fm.source_url].find((u) => /^https:\/\//.test(String(u ?? ''))) ?? null,
+        platform: /zoom/i.test(fm.platform ?? '') ? 'zoom' : /meet/i.test(fm.platform ?? '') ? 'meet' : /teams/i.test(fm.platform ?? '') ? 'teams' : platformCache.get(key ?? file)?.platform ?? null,
+        calendar: platformCache.get(key ?? file) ? platformCache.get(key ?? file).calendar ?? 'apple-calendar' : null,
+        event: platformCache.get(key ?? file)?.event ?? null,
+        meetingUrl: [fm.meeting_url, platformCache.get(key ?? file)?.url].find((u) => /^https:\/\//.test(String(u ?? ''))) ?? null,
+        app, rel: path.relative(vault, file), link: `quorum://note/${encodeURIComponent(fm.granola_id || path.relative(vault, file))}`,
+      });
+    } catch {}
   }
   // the copy with a link back to its app, else the longer one, stands for the meeting. Only a notetaker's notes are
   // copies: Quorum's own notes and hand notes are each their own
@@ -1887,8 +1916,8 @@ function meetingIndex() {
   return kept.sort((a, b2) => String(b2.date).localeCompare(String(a.date)));
 }
 
-function chatIndex() {
-  return allChats().map((c) => ({
+function chatIndex(all = allChats()) {
+  return all.map((c) => ({
     id: c.id, title: c.title, date: c.updatedAt || c.createdAt, turns: c.turns.length,
     meetingFile: c.meetingFile ?? null, meetingTitle: c.meetingTitle ?? null, eventId: c.eventId ?? null, eventEnd: c.eventEnd ?? null,
   })).sort((a, b2) => String(b2.date).localeCompare(String(a.date)));
@@ -1925,13 +1954,14 @@ function folderAppOf(abs) {
   return folderApps().find((f) => r.startsWith(`${f.rel}/`))?.app ?? null;
 }
 
-ipcMain.handle('history', () => { matchMeetingApps(); attachLooseChats(); return { meetings: meetingIndex(), chats: chatIndex() }; });
+// the chat list is read once per call: attachLooseChats updates the same objects chatIndex then summarizes
+ipcMain.handle('history', () => { matchMeetingApps(); const all = allChats(); attachLooseChats(all); return { meetings: meetingIndex(), chats: chatIndex(all) }; });
 
 // A chat is never a thing of its own: it adds on to a note, a meeting or a memory file. A chat saved before that rule
 // (asked from Home with no parent) gets a note made for it once, with the chat attached below the note
-function attachLooseChats() {
+function attachLooseChats(all = allChats()) {
   if (!brain()) return;
-  for (const c of allChats()) {
+  for (const c of all) {
     if (c.meetingFile || c.eventId || c.meetingId || !c.turns?.length) continue;
     const at = new Date(c.createdAt || Date.now());
     const abs = path.join(handNoteDir(), noteFileName({ date: localIso(at).slice(0, 10), title: c.title, id: c.id }));
@@ -2223,7 +2253,7 @@ function titleFrom(head, rel) {
 }
 function fileTitle(abs, rel) {
   let st;
-  try { st = statFor(abs); } catch { return titleOf({ rel }); }
+  try { st = statFor(abs); } catch { titleCache.delete(abs); return titleOf({ rel }); }
   const kept = titleCache.get(abs);
   if (kept && kept.mtimeMs === st.mtimeMs && kept.rel === rel) return kept.title;
   let head = '';
@@ -2302,7 +2332,7 @@ async function feedPrefetch(files) {
       let st = null;
       try { st = await statAsync(file); } catch { /* gone */ }
       stats.set(file, st);
-      if (!st?.isFile()) continue;
+      if (!st?.isFile()) { headCache.delete(file); titleCache.delete(file); continue; }
       const head = headCache.get(file);
       const title = titleCache.get(file);
       const headOld = head && !(head.mtimeMs === st.mtimeMs && head.size === st.size);
@@ -3356,7 +3386,9 @@ let elsewhere = null;
 function elsewhereFinder() {
   const v = brain()?.vault;
   if (!v) return null;
-  if (elsewhere?.vault !== v) elsewhere = { vault: v, finder: createElsewhere({ vault: v, log, onChange: () => toUI('memory-updates', null) }) };
+  // the finder keeps the repo root git answered, so until the login shell's PATH is in it reads without git
+  const git = pathSettled();
+  if (elsewhere?.vault !== v || elsewhere.git !== git) elsewhere = { vault: v, git, finder: createElsewhere({ vault: v, useGit: git, log, onChange: () => toUI('memory-updates', null) }) };
   return elsewhere.finder;
 }
 // the missing links Memory health reports: the ones whose note is truly not in the vault, each marked with what its
@@ -3933,6 +3965,8 @@ function retroDraft(run, r, retro) {
 // git history of a vault, read only (reviewApprove.js gitReader); one reader per vault keeps what it read
 const gitReaders = new Map();
 function gitOf(vault) {
+  // the reader keeps what git answered, so it is made only once the login shell's PATH is in (agentEnv.js)
+  if (!pathSettled()) return () => null;
   if (!gitReaders.has(vault)) gitReaders.set(vault, gitReader(vault));
   return gitReaders.get(vault);
 }
@@ -4632,6 +4666,7 @@ async function runOp(item, o, { step, keep, written, vault }) {
   if (o.op === 'commit') {
     await step(`Committing ${o.paths.length.toLocaleString('en-US')} ${o.paths.length === 1 ? 'note' : 'notes'} on ${o.branch}`);
     const indexed = new Set(vindex.rels());
+    await whenPathReady();
     commitNotes(vault, o.paths, o.message, { allow: (rel) => indexed.has(rel) });
     return;
   }
@@ -5666,30 +5701,17 @@ ipcMain.handle('meetings-dir', () => {
 });
 // icons for notes made by other apps come from that app's own install on this Mac, so Quorum ships none of their artwork
 const SOURCE_APPS = { calendar: '/System/Applications/Calendar.app', granola: '/Applications/Granola.app', zoom: '/Applications/zoom.us.app', teams: '/Applications/Microsoft Teams.app', meet: MEET_PWA };
-const sourceIcons = {};
-const loadSourceIcons = () => {
-  for (const [k, appPath] of Object.entries(SOURCE_APPS)) {
-    if (sourceIcons[k] !== undefined) continue;
-    sourceIcons[k] = null;
-    try {
-      const plist = readFileSync(path.join(appPath, 'Contents/Info.plist'), 'utf8');
-      const name = (plist.match(/<key>CFBundleIconFile<\/key>\s*<string>([^<]+)<\/string>/) ?? [])[1] ?? 'icon';
-      const icns = path.join(appPath, 'Contents/Resources', name.endsWith('.icns') ? name : `${name}.icns`);
-      const out = path.join(app.getPath('temp'), `quorum-src-${k}.png`);
-      execFileSync('/usr/bin/sips', ['-s', 'format', 'png', '-Z', '64', icns, '--out', out], { stdio: 'ignore' });
-      sourceIcons[k] = `data:image/png;base64,${readFileSync(out).toString('base64')}`;
-    } catch {}
-  }
-  return sourceIcons;
-};
-ipcMain.handle('source-icons', loadSourceIcons);
 // logos for the connector library: the installed app's icon when there is one, else the site's favicon, fetched once
 // and kept under the data folder so the sheet opens offline after the first time
 const LIBRARY_ICON_DIR = path.join(DATA_DIR, 'icons');
+// each meeting app's icon and version, read in the background and kept (macApps.js)
+const macApps = createMacApps({ iconDir: LIBRARY_ICON_DIR });
+const loadSourceIcons = () => macApps.icons(SOURCE_APPS);
+ipcMain.handle('source-icons', loadSourceIcons);
 const views = createViews(path.join(DATA_DIR, 'views.jsonl'));
 ipcMain.handle('library-icons', async () => {
   const { CONNECTORS } = await import('./connectors/library.js');
-  const apps = loadSourceIcons();
+  const apps = await loadSourceIcons();
   const out = {};
   mkdirSync(LIBRARY_ICON_DIR, { recursive: true });
   await Promise.all(CONNECTORS.map(async (c) => {
@@ -6318,12 +6340,11 @@ const LAUNCH_ID = String(Date.now());
 ipcMain.handle('meeting-providers', async () => {
   if (!gate().meetingCapture) return [];
   const ax = (await new Promise((resolve) => { axWaiters.push(resolve); helperSend({ cmd: 'axStatus', prompt: false }); setTimeout(() => resolve(null), 3000); })) ?? lastAx;
-  return Object.entries(PROVIDERS).map(([id, p]) => {
+  return Promise.all(Object.entries(PROVIDERS).map(async ([id, p]) => {
     const appPath = p.apps.find((a) => existsSync(a)) ?? null;
-    let version = null;
-    try { if (appPath) version = execFileSync('/usr/bin/defaults', ['read', `${appPath}/Contents/Info`, 'CFBundleShortVersionString'], { encoding: 'utf8' }).trim(); } catch {}
+    const version = appPath ? await macApps.version(appPath) : null;
     return { id, name: p.name, installed: !!appPath, access: ax ? ax.trusted : null, enabled: providerOn(id), version, path: appPath ?? p.apps[0], inCall: meetingActive && meetingProvider === id, chat: p.chat, running: ax?.providers?.[id] ?? null };
-  });
+  }));
 });
 // removing a provider stops Quorum from noticing its calls; the app itself is untouched
 ipcMain.handle('meeting-provider-set', (_e, id, on) => {

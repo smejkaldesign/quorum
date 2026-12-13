@@ -4,7 +4,8 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { agentEnv, dotenvNames, forgetBins, resolveBin } from '../agentEnv.js';
+import { agentEnv, borrowLoginPath, dotenvNames, forgetBins, pathSettled, resolveBin, whenPathReady } from '../agentEnv.js';
+import { forkEngine } from '../memoryWiring.js';
 import { codexText } from '../runners.js';
 
 const dir = mkdtempSync(path.join(tmpdir(), 'qenv-'));
@@ -81,5 +82,62 @@ describe('resolveBin', () => {
     writeFileSync(file, 'x');
     chmodSync(file, 0o644);
     expect(resolveBin('plain-cli', { pathVar: dir })).toBe('plain-cli');
+  });
+});
+
+describe('borrowLoginPath', () => {
+  it('sets PATH from the login shell in the background, and the CLIs start only once it is set', async () => {
+    let answer = null, asked = null;
+    const exec = (shell, args, opts, cb) => { asked = { shell, args, opts }; answer = cb; };
+    const env = { PATH: '/usr/bin:/bin' };
+    const ready = borrowLoginPath({ exec, shell: '/bin/zsh', env });
+    expect(asked.shell).toBe('/bin/zsh');
+    expect(asked.args).toEqual(['-lc', 'printf %s "$PATH"']);
+    expect(asked.opts.timeout).toBe(5000);
+    let started = false;
+    const spawnImpl = () => {
+      started = true;
+      const proc = new EventEmitter();
+      proc.stdout = new EventEmitter(); proc.stderr = new EventEmitter();
+      proc.stdin = { end: () => {} }; proc.kill = () => {};
+      setTimeout(() => { proc.stdout.emit('data', '{"type":"item.completed","item":{"type":"agent_message","text":"ok"}}'); proc.emit('close', 0); }, 0);
+      return proc;
+    };
+    const text = codexText({ prompt: 'x', spawnImpl });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(started).toBe(false);
+    expect(env.PATH).toBe('/usr/bin:/bin');
+    answer(null, '/opt/homebrew/bin:/usr/bin:/bin');
+    await ready;
+    expect(env.PATH).toBe('/opt/homebrew/bin:/usr/bin:/bin');
+    expect(await text).toBe('ok');
+    expect(started).toBe(true);
+  });
+  it('says when the PATH has settled', async () => {
+    let answer = null;
+    const ready = borrowLoginPath({ exec: (_s, _a, _o, cb) => { answer = cb; }, env: {} });
+    expect(pathSettled()).toBe(false);
+    answer(null, '/opt/homebrew/bin:/usr/bin');
+    await ready;
+    expect(pathSettled()).toBe(true);
+  });
+  it('sends the PATH to a memory engine started before it arrived, and not to one started after', async () => {
+    const sent = [];
+    const fork = () => ({ postMessage: (m) => sent.push(m) });
+    let release = null;
+    const ready = new Promise((r) => { release = r; });
+    forkEngine({ fork }, '/tmp/app', '/tmp/data', { settled: () => false, ready: () => ready })();
+    forkEngine({ fork }, '/tmp/app', '/tmp/data', { settled: () => true, ready: () => Promise.resolve() })();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(sent).toEqual([]);
+    release();
+    await ready; await new Promise((r) => setTimeout(r, 0));
+    expect(sent).toEqual([{ env: { PATH: process.env.PATH } }]);
+  });
+  it('keeps the PATH it had when the shell fails', async () => {
+    const env = { PATH: '/usr/bin:/bin' };
+    await borrowLoginPath({ exec: (_s, _a, _o, cb) => cb(new Error('timed out'), ''), env });
+    expect(env.PATH).toBe('/usr/bin:/bin');
+    await whenPathReady();
   });
 });
