@@ -5,7 +5,7 @@ import { RelayError } from '../lib/auth.js';
 import { betaDecision, betaStore, missingColumn, cleanCheck, cleanHeartbeat, cleanSignedHeartbeat, handleBetaCheck, handleBetaHeartbeat, heartbeatDecision } from '../beta.js';
 
 const now = Date.parse('2026-11-12T00:00:00Z');
-const row = (over = {}) => ({ id: 'c1', email: 'x@example.com', plan: 'free', expires_at: '2099-12-31T00:00:00Z', revoked_at: null, redeemed_at: null, redeemed_machine_id: null, ...over });
+const row = (over = {}) => ({ id: 'c1', email: 'x@example.com', plan: 'free', expires_at: '2099-12-12T00:00:00Z', revoked_at: null, redeemed_at: null, redeemed_machine_id: null, ...over });
 const expired = { expires_at: '2026-11-11T00:00:00Z' };
 
 describe('the beta requests', () => {
@@ -326,7 +326,7 @@ function preMigrationDb() {
       const text = JSON.stringify([q.cols, arg ?? null, q.filters]);
       calls.push({ table, op, text });
       if (/environment|development_machine_id|user_id/.test(text)) return { data: null, error: { code: '42703', message: `column ${table}.environment does not exist` } };
-      if (table === 'access_codes') return { data: { id: 'c1', email: 'x@example.com', plan: 'free', expires_at: '2099-12-31T00:00:00Z', revoked_at: null, redeemed_at: '2026-11-10T00:00:00Z', redeemed_machine_id: 'mac-1' }, error: null };
+      if (table === 'access_codes') return { data: { id: 'c1', email: 'x@example.com', plan: 'free', expires_at: '2099-12-12T00:00:00Z', revoked_at: null, redeemed_at: '2026-11-10T00:00:00Z', redeemed_machine_id: 'mac-1' }, error: null };
       if (op === 'select') return { data: [{ machine_id: 'mac-1', edition: 'local' }], error: null };
       return { data: [{ id: 'i1' }], error: null };
     };
