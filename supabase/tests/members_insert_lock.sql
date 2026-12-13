@@ -20,35 +20,35 @@ insert into auth.users (id, email, aud, role) values
   ('00000000-0000-4000-8000-0000000000e2', 'invited-lock@example.com', 'authenticated', 'authenticated'),
   ('00000000-0000-4000-8000-0000000000e3', 'joiner-lock@quorum.watch', 'authenticated', 'authenticated'),
   ('00000000-0000-4000-8000-0000000000e4', 'stranger-lock@example.com', 'authenticated', 'authenticated');
-insert into public.workspaces (id, user_id, name) values ('01LK00000000000000000000WA', '00000000-0000-4000-8000-0000000000e1', 'Lock');
-update public.workspaces set domain = 'quorum.watch', domain_join = true where id = '01LK00000000000000000000WA';
+insert into public.workspaces (id, user_id, name) values ('01MK00000000000000000000WA', '00000000-0000-4000-8000-0000000000e1', 'Lock');
+update public.workspaces set domain = 'quorum.watch', domain_join = true where id = '01MK00000000000000000000WA';
 insert into public.invites (id, user_id, workspace_id, email, role) values
-  ('01LK00000000000000000000I1', '00000000-0000-4000-8000-0000000000e1', '01LK00000000000000000000WA', 'invited-lock@example.com', 'member');
+  ('01MK00000000000000000000N1', '00000000-0000-4000-8000-0000000000e1', '01MK00000000000000000000WA', 'invited-lock@example.com', 'member');
 
 select pg_temp.as_user('00000000-0000-4000-8000-0000000000e1', 'owner-lock@example.com');
-select throws_ok($$insert into public.members (id, user_id, workspace_id, role) values ('01LK00000000000000000000M4', '00000000-0000-4000-8000-0000000000e4', '01LK00000000000000000000WA', 'admin')$$,
+select throws_ok($$insert into public.members (id, user_id, workspace_id, role) values ('01MK00000000000000000000M4', '00000000-0000-4000-8000-0000000000e4', '01MK00000000000000000000WA', 'admin')$$,
   '42501', null, 'an owner cannot insert a member directly');
 
 select pg_temp.as_user('00000000-0000-4000-8000-0000000000e2', 'invited-lock@example.com');
-select is(public.accept_invite('01LK00000000000000000000I1')::text, '01LK00000000000000000000WA', 'accepting an invite still adds the member');
+select is(public.accept_invite('01MK00000000000000000000N1')::text, '01MK00000000000000000000WA', 'accepting an invite still adds the member');
 
 select pg_temp.as_user('00000000-0000-4000-8000-0000000000e3', 'joiner-lock@quorum.watch');
-select is(public.join_by_domain('01LK00000000000000000000WA')::text, '01LK00000000000000000000WA', 'joining by domain still adds the member');
+select is(public.join_by_domain('01MK00000000000000000000WA')::text, '01MK00000000000000000000WA', 'joining by domain still adds the member');
 
 select pg_temp.as_postgres();
-select is((select count(*)::int from public.members where workspace_id = '01LK00000000000000000000WA' and deleted_at is null), 3, 'owner, invitee and domain joiner are members; the stranger is not');
+select is((select count(*)::int from public.members where workspace_id = '01MK00000000000000000000WA' and deleted_at is null), 3, 'owner, invitee and domain joiner are members; the stranger is not');
 
 select pg_temp.as_user('00000000-0000-4000-8000-0000000000e1', 'owner-lock@example.com');
-select lives_ok($$update public.members set role = 'admin' where workspace_id = '01LK00000000000000000000WA' and user_id = '00000000-0000-4000-8000-0000000000e2'$$,
+select lives_ok($$update public.members set role = 'admin' where workspace_id = '01MK00000000000000000000WA' and user_id = '00000000-0000-4000-8000-0000000000e2'$$,
   'an owner can still change a role');
-select throws_ok($$update public.members set user_id = '00000000-0000-4000-8000-0000000000e4' where workspace_id = '01LK00000000000000000000WA' and user_id = '00000000-0000-4000-8000-0000000000e3'$$,
+select throws_ok($$update public.members set user_id = '00000000-0000-4000-8000-0000000000e4' where workspace_id = '01MK00000000000000000000WA' and user_id = '00000000-0000-4000-8000-0000000000e3'$$,
   '42501', 'A membership cannot move to another person or workspace', 'an owner cannot move a membership to another person');
 
 select pg_temp.as_postgres();
-insert into public.workspaces (id, user_id, name) values ('01LK00000000000000000000WB', '00000000-0000-4000-8000-0000000000e4', 'Other lock');
-select throws_ok($$update public.members set workspace_id = '01LK00000000000000000000WB' where workspace_id = '01LK00000000000000000000WA' and user_id = '00000000-0000-4000-8000-0000000000e2'$$,
+insert into public.workspaces (id, user_id, name) values ('01MK00000000000000000000WB', '00000000-0000-4000-8000-0000000000e4', 'Other lock');
+select throws_ok($$update public.members set workspace_id = '01MK00000000000000000000WB' where workspace_id = '01MK00000000000000000000WA' and user_id = '00000000-0000-4000-8000-0000000000e2'$$,
   '42501', 'A membership cannot move to another person or workspace', 'no caller can move a membership to another workspace');
-select is((select role from public.members where workspace_id = '01LK00000000000000000000WA' and user_id = '00000000-0000-4000-8000-0000000000e2'), 'admin', 'the role change stuck');
+select is((select role from public.members where workspace_id = '01MK00000000000000000000WA' and user_id = '00000000-0000-4000-8000-0000000000e2'), 'admin', 'the role change stuck');
 
 select * from finish();
 rollback;
