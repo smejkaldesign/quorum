@@ -17,10 +17,13 @@ export function cleanDraft(draft = {}) {
   const provider = String(draft.provider ?? '');
   if (!KEY_PROVIDER_IDS.includes(provider)) return { error: 'That provider is not supported.' };
   const roles = [...new Set((Array.isArray(draft.roles) ? draft.roles : []).map(String).filter((r) => ROLES.has(r)))];
+  const baseUrl = provider === 'openai_compatible' ? String(draft.baseUrl ?? '').trim() || null : null;
+  // the relay calls a workspace connector from the cloud, so it takes only a public https:// address
+  if (baseUrl && !/^https:\/\/\S+$/i.test(baseUrl)) return { error: 'The base URL must start with https://.' };
   return {
     provider,
     label: String(draft.label ?? '').trim().slice(0, 80),
-    base_url: provider === 'openai_compatible' ? String(draft.baseUrl ?? '').trim() || null : null,
+    base_url: baseUrl,
     roles,
     secret: String(draft.secret ?? '').trim(),
   };

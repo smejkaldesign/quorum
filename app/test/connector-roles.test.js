@@ -41,6 +41,7 @@ describe('the main-process side', () => {
     const d = cleanDraft({ provider: 'openai', label: '  Team key ', baseUrl: 'https://x', roles: ['notes', 'nope', 'notes'], secret: ' sk-1 ' });
     expect(d).toEqual({ provider: 'openai', label: 'Team key', base_url: null, roles: ['notes'], secret: 'sk-1' });
     expect(cleanDraft({ provider: 'openai_compatible', baseUrl: ' https://llm.example.com/v1 ' }).base_url).toBe('https://llm.example.com/v1');
+    expect(cleanDraft({ provider: 'openai_compatible', baseUrl: 'http://llm.example.com/v1' })).toEqual({ error: 'The base URL must start with https://.' });
     expect(cleanDraft({ provider: 'mystery' })).toEqual({ error: 'That provider is not supported.' });
   });
 

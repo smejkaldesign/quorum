@@ -5,7 +5,7 @@ import { RelayError } from '../lib/auth.js';
 import { betaDecision, betaStore, missingColumn, cleanCheck, cleanHeartbeat, cleanSignedHeartbeat, handleBetaCheck, handleBetaHeartbeat, heartbeatDecision } from '../beta.js';
 
 const now = Date.parse('2026-11-12T00:00:00Z');
-const row = (over = {}) => ({ id: 'c1', email: 'x@example.com', plan: 'free', expires_at: '2026-12-12T00:00:00Z', revoked_at: null, redeemed_at: null, redeemed_machine_id: null, ...over });
+const row = (over = {}) => ({ id: 'c1', email: 'x@example.com', plan: 'free', expires_at: '2099-12-12T00:00:00Z', revoked_at: null, redeemed_at: null, redeemed_machine_id: null, ...over });
 const expired = { expires_at: '2026-11-11T00:00:00Z' };
 
 describe('the beta requests', () => {
@@ -326,7 +326,7 @@ function preMigrationDb() {
       const text = JSON.stringify([q.cols, arg ?? null, q.filters]);
       calls.push({ table, op, text });
       if (/environment|development_machine_id|user_id/.test(text)) return { data: null, error: { code: '42703', message: `column ${table}.environment does not exist` } };
-      if (table === 'access_codes') return { data: { id: 'c1', email: 'x@example.com', plan: 'free', expires_at: '2026-12-12T00:00:00Z', revoked_at: null, redeemed_at: '2026-11-10T00:00:00Z', redeemed_machine_id: 'mac-1' }, error: null };
+      if (table === 'access_codes') return { data: { id: 'c1', email: 'x@example.com', plan: 'free', expires_at: '2099-12-12T00:00:00Z', revoked_at: null, redeemed_at: '2026-11-10T00:00:00Z', redeemed_machine_id: 'mac-1' }, error: null };
       if (op === 'select') return { data: [{ machine_id: 'mac-1', edition: 'local' }], error: null };
       return { data: [{ id: 'i1' }], error: null };
     };
@@ -367,5 +367,25 @@ describe('a relay deployed before migration 0051', () => {
     const db = preMigrationDb();
     const r = await call(handleBetaCheck, { code: 'K7PQ2MX9', machineId: 'mac-1', edition: 'local', environment: 'development' }, { clients: { db }, config: { corsOrigins: [] }, store: betaStore(db) });
     assert.equal(r.body.reason, 'wrong_environment');
+  });
+});
+
+describe('beta install records purge', () => {
+  it('deletes rows last seen more than 12 months ago and logs the count', async () => {
+    const { createBetaInstallsPurge } = await import('../beta.js');
+    const calls = [];
+    const db = { from: (table) => ({ delete: (opts) => ({ lt: async (col, value) => { calls.push({ table, opts, col, value }); return { count: 2, error: null }; } }) }) };
+    const logs = [];
+    const purge = createBetaInstallsPurge({ db, log: (k, d) => logs.push([k, d]), now: () => new Date('2026-12-12T10:00:00Z') });
+    assert.deepEqual(await purge.run(), { deleted: 2 });
+    assert.deepEqual(calls, [{ table: 'beta_installs', opts: { count: 'exact' }, col: 'last_seen', value: '2025-12-12T10:00:00.000Z' }]);
+    assert.deepEqual(logs, [['beta_installs_purged', { deleted: 2 }]]);
+  });
+  it('logs a failure and keeps going', async () => {
+    const { createBetaInstallsPurge } = await import('../beta.js');
+    const db = { from: () => ({ delete: () => ({ lt: async () => ({ count: null, error: { message: 'permission denied' } }) }) }) };
+    const logs = [];
+    assert.equal(await createBetaInstallsPurge({ db, log: (k, d) => logs.push([k, d]) }).run(), null);
+    assert.deepEqual(logs, [['beta_installs_purge_failed', { message: 'permission denied' }]]);
   });
 });

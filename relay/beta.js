@@ -249,3 +249,25 @@ export async function handleBetaHeartbeat(req, res, { clients, config, log = () 
     json(res, 200, seen ? { ok: true } : { ok: false, reason: 'unknown' }, cors);
   } catch (err) { refuse(res, err, cors, log, 'beta_heartbeat'); }
 }
+
+// the privacy policy keeps each install's record for 12 months after its last report (last_seen); this deletes older
+// rows. createBetaInstallsPurge runs it daily, the same way the error and issue report purges run
+export const INSTALLS_PURGE_EVERY_MS = 24 * 60 * 60 * 1000;
+export const installsCutoff = (now = new Date()) => { const d = new Date(now); d.setUTCMonth(d.getUTCMonth() - 12); return d.toISOString(); };
+
+export function createBetaInstallsPurge({ db, log = () => {}, everyMs = INSTALLS_PURGE_EVERY_MS, now = () => new Date() }) {
+  let timer = null;
+  async function run() {
+    try {
+      const { count, error } = await db.from('beta_installs').delete({ count: 'exact' }).lt('last_seen', installsCutoff(now()));
+      if (error) throw new Error(error.message || 'beta_installs purge failed');
+      if (count) log('beta_installs_purged', { deleted: count });
+      return { deleted: count ?? 0 };
+    } catch (err) { log('beta_installs_purge_failed', { message: err.message }); return null; }
+  }
+  return {
+    run,
+    start() { if (timer) return; run(); timer = setInterval(run, everyMs); timer.unref?.(); },
+    stop() { clearInterval(timer); timer = null; },
+  };
+}

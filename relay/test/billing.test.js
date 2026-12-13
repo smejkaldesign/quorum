@@ -29,7 +29,7 @@ function dbWithUpdate(tables) {
   const from = db.from;
   db.from = (table) => {
     const b = from(table);
-    b.update = (patch) => { const u = { table, patch, where: {} }; updates.push(u); const q = { eq(k, v) { u.where[k] = v; return q; }, then: (res, rej) => Promise.resolve({ data: null, error: null }).then(res, rej) }; return q; };
+    b.update = (patch) => { const u = { table, patch, where: {} }; updates.push(u); const q = { eq(k, v) { u.where[k] = v; return q; }, or(v) { u.where.or = v; return q; }, then: (res, rej) => Promise.resolve({ data: null, error: null }).then(res, rej) }; return q; };
     const sel = b.select; b.select = (...a) => { sel(...a); b.count = (tables[table] ?? []).length; return b; };
     return b;
   };
@@ -118,25 +118,79 @@ describe('checkout', () => {
 
 describe('the webhook', () => {
   const config = { stripe: { key: 'sk', webhookSecret: 'whsec_1', seatPrice: 'price_seat', packPrice: 'price_pack' } };
+  // Stripe's answer to GET /v1/subscriptions/:id, recorded so a test can check the relay asked for the right one
+  const stripeHas = (current, calls = []) => async (url, init) => { calls.push({ url, method: init.method }); return new Response(JSON.stringify(current), { status: 200 }); };
   it('applies a signed subscription update to the workspace row', async () => {
     const db = dbWithUpdate(baseTables());
     const payload = JSON.stringify({ type: 'customer.subscription.updated', data: { object: sub() } });
     const res = fakeRes();
-    await handleWebhook(fakeReq({ body: payload, headers: { 'stripe-signature': sign(payload, 'whsec_1') } }), res, { clients: { db }, config });
+    const calls = [];
+    await handleWebhook(fakeReq({ body: payload, headers: { 'stripe-signature': sign(payload, 'whsec_1') } }), res, { clients: { db }, config, fetchImpl: stripeHas(sub(), calls) });
     await res.finished;
     assert.equal(res.status, 200);
+    assert.deepEqual(calls, [{ url: 'https://api.stripe.com/v1/subscriptions/sub_1', method: 'GET' }]);
     assert.equal(db.updates.length, 1);
-    assert.deepEqual(db.updates[0].where, { id: WS });
+    assert.deepEqual(db.updates[0].where, { id: WS, or: 'stripe_subscription_id.is.null,stripe_subscription_id.eq.sub_1' }, 'only a row with no subscription or this one');
     assert.equal(db.updates[0].patch.plan, 'paid'); assert.equal(db.updates[0].patch.seats, 3); assert.equal(db.updates[0].patch.hour_packs, 2);
   });
   it('leaves a hand-set plan alone and still writes seats and packs', async () => {
     const db = dbWithUpdate({ ...baseTables(), workspaces: [{ id: WS, plan: 'internal', seats: 1, hour_packs: 0, deleted_at: null }] });
     const payload = JSON.stringify({ type: 'customer.subscription.deleted', data: { object: sub({ status: 'canceled' }) } });
     const res = fakeRes();
-    await handleWebhook(fakeReq({ body: payload, headers: { 'stripe-signature': sign(payload, 'whsec_1') } }), res, { clients: { db }, config });
+    await handleWebhook(fakeReq({ body: payload, headers: { 'stripe-signature': sign(payload, 'whsec_1') } }), res, { clients: { db }, config, fetchImpl: stripeHas(sub({ status: 'canceled' })) });
     await res.finished;
     assert.equal(res.status, 200);
     assert.equal('plan' in db.updates[0].patch, false); assert.equal(db.updates[0].patch.seats, 1); assert.equal(db.updates[0].patch.hour_packs, 0);
+  });
+  it('applies the subscription as Stripe has it now when a stale update arrives after the cancellation', async () => {
+    const db = dbWithUpdate(baseTables());
+    // the retried event still carries the old active snapshot; the subscription was canceled since
+    const payload = JSON.stringify({ type: 'customer.subscription.updated', created: 1700000000, data: { object: sub({ status: 'active' }) } });
+    const res = fakeRes();
+    await handleWebhook(fakeReq({ body: payload, headers: { 'stripe-signature': sign(payload, 'whsec_1') } }), res, { clients: { db }, config, fetchImpl: stripeHas(sub({ status: 'canceled' })) });
+    await res.finished;
+    assert.equal(res.status, 200);
+    assert.equal(db.updates.length, 1);
+    assert.deepEqual(db.updates[0].patch, { plan: 'free', seats: 1, seats_included: 0, hour_packs: 0, billing_status: 'canceled', current_period_end: '2027-01-15T08:00:00.000Z', stripe_subscription_id: null, stripe_customer_id: 'cus_1' });
+    assert.deepEqual(db.updates[0].where, { id: WS, or: 'stripe_subscription_id.is.null,stripe_subscription_id.eq.sub_1' });
+  });
+  const deliver = async (db, event, fetchImpl) => {
+    const payload = JSON.stringify(event);
+    const res = fakeRes();
+    await handleWebhook(fakeReq({ body: payload, headers: { 'stripe-signature': sign(payload, 'whsec_1') } }), res, { clients: { db }, config, fetchImpl });
+    await res.finished;
+    return res;
+  };
+  const stripeAnswers = (status) => async () => new Response(JSON.stringify({ error: { message: `status ${status}` } }), { status });
+  it('answers 500 so Stripe retries when the read back fails with a 5xx, a 429 or a network error', async () => {
+    for (const fetchImpl of [stripeAnswers(503), stripeAnswers(429), async () => { throw new TypeError('fetch failed'); }]) {
+      const db = dbWithUpdate(baseTables());
+      const res = await deliver(db, { type: 'customer.subscription.updated', data: { object: sub() } }, fetchImpl);
+      assert.equal(res.status, 500); assert.equal(db.updates.length, 0);
+    }
+  });
+  it('acknowledges with 200 and changes nothing when the read back fails with another 4xx', async () => {
+    for (const status of [404, 401]) {
+      const db = dbWithUpdate(baseTables());
+      const res = await deliver(db, { type: 'customer.subscription.updated', data: { object: sub() } }, stripeAnswers(status));
+      assert.equal(res.status, 200); assert.equal(db.updates.length, 0);
+    }
+  });
+  it('ignores an event for a subscription that is not the workspace\'s current one', async () => {
+    const db = dbWithUpdate({ ...baseTables(), workspaces: [{ id: WS, plan: 'paid', seats: 3, hour_packs: 0, stripe_subscription_id: 'sub_1', deleted_at: null }] });
+    const second = sub({ id: 'sub_2', status: 'incomplete' });
+    const res = await deliver(db, { type: 'customer.subscription.updated', data: { object: second } }, stripeHas(second));
+    assert.equal(res.status, 200);
+    assert.equal(db.updates.length, 0);
+  });
+  it('clears the workspace when a deleted event is read back as canceled for its current subscription', async () => {
+    const db = dbWithUpdate({ ...baseTables(), workspaces: [{ id: WS, plan: 'paid', seats: 3, hour_packs: 2, stripe_subscription_id: 'sub_1', deleted_at: null }] });
+    const calls = [];
+    const res = await deliver(db, { type: 'customer.subscription.deleted', data: { object: sub({ status: 'canceled' }) } }, stripeHas(sub({ status: 'canceled' }), calls));
+    assert.equal(res.status, 200);
+    assert.equal(calls.length, 1);
+    assert.deepEqual([db.updates[0].patch.plan, db.updates[0].patch.stripe_subscription_id, db.updates[0].patch.hour_packs], ['free', null, 0]);
+    assert.deepEqual(db.updates[0].where, { id: WS, or: 'stripe_subscription_id.is.null,stripe_subscription_id.eq.sub_1' });
   });
   it('rejects a bad signature without touching the database', async () => {
     const db = dbWithUpdate(baseTables());

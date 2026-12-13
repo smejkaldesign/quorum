@@ -5,6 +5,7 @@ import { createLimiter } from '../platform.js';
 import { buildPrompt, cleanNotesRequest, handleNotes } from '../summary.js';
 import { baseTables, fakeAnon, fakeDb, relayConfig, TOKEN, USER, WS } from './helpers.js';
 
+const publicLookup = async () => [{ address: '93.184.215.14', family: 4 }];
 const sseBody = (lines) => new Response(lines.map((l) => `${l}\n`).join('')).body;
 
 describe('notes request to the shared prompt builders', () => {
@@ -64,11 +65,20 @@ describe('streamed replies', () => {
   });
   it('collects OpenAI chat deltas up to [DONE] and honours the base URL', async () => {
     const calls = [];
-    const fetchImpl = async (url, init) => { calls.push({ url, init }); return new Response(sseBody(['data: {"choices":[{"delta":{"role":"assistant"}}]}', 'data: {"choices":[{"delta":{"content":"Hel"}}]}', 'data: {"choices":[{"delta":{"content":"lo"}}]}', 'data: [DONE]']), { status: 200 }); };
-    const text = await streamOpenAI({ key: 'k', baseUrl: 'https://llm.example.com/v1/', model: 'm', system: 's', prompt: 'p', onDelta: () => {}, fetchImpl });
+    const connect = async (url, init, pin) => { calls.push({ url, init, pin }); return new Response(sseBody(['data: {"choices":[{"delta":{"role":"assistant"}}]}', 'data: {"choices":[{"delta":{"content":"Hel"}}]}', 'data: {"choices":[{"delta":{"content":"lo"}}]}', 'data: [DONE]']), { status: 200 }); };
+    const text = await streamOpenAI({ key: 'k', baseUrl: 'https://llm.example.com/v1/', model: 'm', system: 's', prompt: 'p', onDelta: () => {}, connect, lookup: publicLookup });
     assert.equal(text, 'Hello');
     assert.equal(calls[0].url, 'https://llm.example.com/v1/chat/completions');
     assert.equal(calls[0].init.headers.authorization, 'Bearer k');
+    assert.equal(calls[0].pin.address, '93.184.215.14', 'the request goes to the address the check approved');
+  });
+  it('refuses a connector base URL on a private address before sending the key', async () => {
+    let called = false;
+    const connect = async () => { called = true; return new Response('', { status: 200 }); };
+    const privateLookup = async () => [{ address: '10.0.0.5', family: 4 }];
+    await assert.rejects(streamOpenAI({ key: 'k', baseUrl: 'https://llm.example.com/v1', model: 'm', system: 's', prompt: 'p', onDelta: () => {}, connect, lookup: privateLookup }), { code: 'connector_url', message: 'The connector base URL is not allowed. Use a public https:// address.' });
+    await assert.rejects(streamOpenAI({ key: 'k', baseUrl: 'http://llm.example.com/v1', model: 'm', system: 's', prompt: 'p', onDelta: () => {}, connect, lookup: publicLookup }), { code: 'connector_url' });
+    assert.equal(called, false);
   });
 });
 
@@ -91,6 +101,42 @@ describe('notes route limits', () => {
     assert.equal(res.status, 429);
     assert.equal(JSON.parse(res.body).code, 'rate_limit');
     assert.equal(called, false);
+  });
+  it('answers a fixed sentence when the step cannot use a model, and logs why', async () => {
+    const logged = [];
+    const res = fakeRes();
+    await handleNotes(fakeReq(body()), res, deps({ config: relayConfig({ keys: {} }), log: (event, data) => logged.push({ event, data }) }));
+    assert.equal(res.status, 400);
+    assert.equal(JSON.parse(res.body).error, 'This step has no model it can use. Check the connectors in Settings, Admin.');
+    assert.match(logged.find((l) => l.event === 'notes_connector_unusable').data.message, /not set up/);
+  });
+  describe('an openai_compatible connector URL', () => {
+    const connectorDb = () => fakeDb({ tables: baseTables({ voice: { summary: 'CON1' } }), rpcs: { relay_connector_secret: () => ({ data: [{ workspace_id: WS, provider: 'openai_compatible', base_url: 'https://llm.example.com/v1', roles: ['summary'], secret: 'org-key' }], error: null }) } });
+    const run = async (lookup) => {
+      let connected = false;
+      const res = fakeRes();
+      await handleNotes(fakeReq(body()), res, deps({ clients: { anon, db: connectorDb() }, lookup, connect: async () => { connected = true; return new Response('', { status: 200 }); } }));
+      return { res, connected };
+    };
+    it('on a private address is refused before the stream starts, with the connector code', async () => {
+      const { res, connected } = await run(async () => [{ address: '10.0.0.7', family: 4 }]);
+      assert.equal(res.status, 400);
+      assert.deepEqual(JSON.parse(res.body), { error: 'The connector base URL is not allowed. Use a public https:// address.', code: 'connector' });
+      assert.equal(connected, false);
+    });
+    it('that DNS cannot resolve right now answers a temporary 503', async () => {
+      const { res, connected } = await run(async () => { throw Object.assign(new Error('getaddrinfo EAI_AGAIN'), { code: 'EAI_AGAIN' }); });
+      assert.equal(res.status, 503);
+      assert.deepEqual(JSON.parse(res.body), { error: 'The connector address could not be looked up right now. Try again shortly.', code: 'connector_dns' });
+      assert.equal(connected, false);
+    });
+    it('on a public address streams through the approved address', async () => {
+      let pinned = null;
+      const res = fakeRes();
+      await handleNotes(fakeReq(body()), res, deps({ clients: { anon, db: connectorDb() }, lookup: publicLookup, connect: async (_u, _i, pin) => { pinned = pin.address; return new Response(sseBody(['data: {"choices":[{"delta":{"content":"ok"}}]}', 'data: [DONE]']), { status: 200 }); } }));
+      assert.equal(res.status, 200);
+      assert.equal(pinned, '93.184.215.14');
+    });
   });
   it('refuses a body over 1 MB', async () => {
     const res = fakeRes();

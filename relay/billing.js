@@ -142,33 +142,66 @@ export function eventPatch(event, prices) {
     if (!workspaceId) return null;
     return { workspaceId, patch: { stripe_customer_id: typeof obj.customer === 'string' ? obj.customer : obj.customer?.id ?? null, stripe_subscription_id: typeof obj.subscription === 'string' ? obj.subscription : obj.subscription?.id ?? null } };
   }
-  if (/^customer\.subscription\.(created|updated|deleted)$/.test(type)) {
-    const patch = subscriptionPatch(obj, prices);
-    if (type === 'customer.subscription.deleted') Object.assign(patch, { plan: 'free', seats: 1, seats_included: 0, hour_packs: 0, stripe_subscription_id: null });
-    return { workspaceId: subscriptionWorkspace(obj), subscriptionId: obj.id, patch };
-  }
+  if (SUBSCRIPTION_EVENT.test(type)) return subscriptionChange(obj, prices, type === 'customer.subscription.deleted');
   return null;
 }
 
-export async function handleWebhook(req, res, { clients, config, log = () => {} }) {
+const SUBSCRIPTION_EVENT = /^customer\.subscription\.(created|updated|deleted)$/;
+const ENDED = new Set(['canceled', 'incomplete_expired']);
+
+// the workspace patch for one subscription object. An ended subscription clears the workspace back to free, and only
+// on the row that still points at it, so an old subscription's late event cannot clear a newer one
+export function subscriptionChange(sub, prices, deleted = false) {
+  const patch = subscriptionPatch(sub, prices);
+  const ended = deleted || ENDED.has(sub?.status);
+  if (ended) Object.assign(patch, { plan: 'free', seats: 1, seats_included: 0, hour_packs: 0, stripe_subscription_id: null });
+  return { workspaceId: subscriptionWorkspace(sub), subscriptionId: sub?.id ?? null, ended, patch };
+}
+
+export async function handleWebhook(req, res, { clients, config, log = () => {}, fetchImpl = fetch }) {
   try {
     if (req.method !== 'POST') throw new RelayError('bad_request', 'POST only.', 405);
     if (!config.stripe?.webhookSecret) throw new RelayError('billing', 'Billing is not set up on this relay.', 503);
     const raw = await readRaw(req);
     if (!verifyStripeSignature(raw, req.headers['stripe-signature'], config.stripe.webhookSecret)) throw new RelayError('unauthorized', 'Bad signature.', 400);
     let event; try { event = JSON.parse(raw); } catch { throw new RelayError('bad_request', 'The body must be JSON.', 400); }
-    const change = eventPatch(event, config.stripe);
+    let change = eventPatch(event, config.stripe);
     if (!change) { log('webhook_ignored', { type: event?.type }); return json(res, 200, { received: true }); }
-    // a plan the platform owner set by hand (cloud, internal) stays whatever Stripe says
-    if (change.patch.plan) {
-      let sel = clients.db.from('workspaces').select('plan');
-      sel = change.workspaceId ? sel.eq('id', change.workspaceId) : sel.eq('stripe_subscription_id', change.subscriptionId);
-      const { data: cur } = await sel.maybeSingle();
-      if (cur && ['cloud', 'internal'].includes(cur.plan)) delete change.patch.plan;
+    // Stripe can deliver subscription events late and out of order, so the row follows the subscription as it is now,
+    // read back from Stripe, and the snapshot inside the event is only used to find it
+    if (SUBSCRIPTION_EVENT.test(event.type) && change.subscriptionId) {
+      requireStripe(config);
+      let current;
+      try { current = await stripeFetch(`/v1/subscriptions/${encodeURIComponent(change.subscriptionId)}`, { key: config.stripe.key, method: 'GET', fetchImpl }); }
+      catch (err) {
+        // a network error, a 429 or a 5xx can pass, so Stripe retries; any other 4xx (a missing object, a rotated key)
+        // will fail again on every retry, so it is logged and acknowledged
+        const retry = !err.status || err.status === 429 || err.status >= 500;
+        log('webhook_refetch_failed', { type: event.type, status: err.status ?? null, retry, message: err.message });
+        if (retry) throw new RelayError('server', 'The subscription could not be read.', 500);
+        return json(res, 200, { received: true });
+      }
+      change = subscriptionChange(current, config.stripe);
     }
+    const subscription = SUBSCRIPTION_EVENT.test(event.type);
+    let sel = clients.db.from('workspaces').select('plan, stripe_subscription_id');
+    sel = change.workspaceId ? sel.eq('id', change.workspaceId) : sel.eq('stripe_subscription_id', change.subscriptionId);
+    const { data: cur } = await sel.maybeSingle();
+    // a workspace follows one subscription: an event for another one is ignored unless the workspace has none yet
+    if (subscription && cur?.stripe_subscription_id && cur.stripe_subscription_id !== change.subscriptionId) {
+      log('webhook_other_subscription', { type: event.type, workspaceId: change.workspaceId ?? null });
+      return json(res, 200, { received: true });
+    }
+    // a plan the platform owner set by hand (cloud, internal) stays whatever Stripe says
+    if (change.patch.plan && cur && ['cloud', 'internal'].includes(cur.plan)) delete change.patch.plan;
     // a subscription without workspace metadata is matched by the id checkout already stored
     let q = clients.db.from('workspaces').update(change.patch);
     q = change.workspaceId ? q.eq('id', change.workspaceId) : q.eq('stripe_subscription_id', change.subscriptionId);
+    // the same rule in the update itself, so a checkout that lands between the read and the write is not overwritten
+    if (subscription && change.workspaceId) {
+      if (!/^sub_[A-Za-z0-9]+$/.test(change.subscriptionId ?? '')) { log('webhook_bad_subscription_id', { type: event.type }); return json(res, 200, { received: true }); }
+      q = q.or(`stripe_subscription_id.is.null,stripe_subscription_id.eq.${change.subscriptionId}`);
+    }
     const { error } = await q;
     if (error) throw new RelayError('server', 'The workspace could not be updated.', 500);
     log('webhook_applied', { type: event.type, workspaceId: change.workspaceId ?? null, plan: change.patch.plan ?? null, seats: change.patch.seats ?? null, packs: change.patch.hour_packs ?? null });
