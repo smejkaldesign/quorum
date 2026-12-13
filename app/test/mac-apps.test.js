@@ -1,5 +1,5 @@
 // macApps.js: meeting app icons and versions, read with sips and defaults in the background and kept.
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -39,7 +39,18 @@ describe('createMacApps', () => {
     expect(calls).toHaveLength(1);
   });
 
-  it('reuses the PNG a past launch converted until the app icon is newer', async () => {
+  it('converts again when an update brings an icon with an older time, and removes the old PNG', async () => {
+    const zoom = makeApp('zoom');
+    await createMacApps({ iconDir, exec }).icons({ zoom });
+    const older = new Date(Date.now() - 86400000);
+    writeFileSync(path.join(zoom, 'Contents/Resources/AppIcon.icns'), 'icns, version two');
+    utimesSync(path.join(zoom, 'Contents/Resources/AppIcon.icns'), older, older);
+    await createMacApps({ iconDir, exec }).icons({ zoom });
+    expect(calls).toHaveLength(2);
+    expect(readdirSync(iconDir)).toHaveLength(1);
+  });
+
+  it('reuses the PNG a past launch converted until the app icon changes', async () => {
     const zoom = makeApp('zoom');
     await createMacApps({ iconDir, exec }).icons({ zoom });
     expect(calls).toHaveLength(1);

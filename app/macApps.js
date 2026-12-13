@@ -1,9 +1,9 @@
 // What the Sources and Connectors sheets show about the Mac's meeting apps: each app's icon as a PNG data URL and its
 // version. Both shell out (sips, defaults), so both run asynchronously and keep their answers: an icon converted once
-// stays as a PNG in iconDir and converts again only when the app's icon file is newer (an update), and a version is
+// stays as a PNG in iconDir and converts again only when the app's icon file changed size or time (an update), and a version is
 // read again only when the app's Info.plist changed. exec: node's execFile, or a stand-in for tests
 import { execFile } from 'node:child_process';
-import { mkdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 
 export function createMacApps({ iconDir, exec = execFile }) {
@@ -13,12 +13,14 @@ export function createMacApps({ iconDir, exec = execFile }) {
       const plist = readFileSync(path.join(appPath, 'Contents/Info.plist'), 'utf8');
       const name = (plist.match(/<key>CFBundleIconFile<\/key>\s*<string>([^<]+)<\/string>/) ?? [])[1] ?? 'icon';
       const icns = path.join(appPath, 'Contents/Resources', name.endsWith('.icns') ? name : `${name}.icns`);
-      const out = path.join(iconDir, `app-${key}.png`);
-      let fresh = false;
-      try { fresh = statSync(out).mtimeMs >= statSync(icns).mtimeMs; } catch { /* not converted yet */ }
-      if (!fresh) {
+      // the PNG's name carries the icon file's size and time, so any change (an update can keep an older build time)
+      // converts again, and the PNG from before is removed
+      const src = statSync(icns);
+      const out = path.join(iconDir, `app-${key}-${src.size}-${String(src.mtimeMs).replace('.', '_')}.png`);
+      if (!existsSync(out)) {
         mkdirSync(iconDir, { recursive: true });
         await run('/usr/bin/sips', ['-s', 'format', 'png', '-Z', '64', icns, '--out', out]);
+        for (const f of readdirSync(iconDir)) if (f.startsWith(`app-${key}-`) && f !== path.basename(out)) rmSync(path.join(iconDir, f), { force: true });
       }
       return `data:image/png;base64,${readFileSync(out).toString('base64')}`;
     } catch { return null; }
