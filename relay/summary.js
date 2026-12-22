@@ -3,7 +3,8 @@
 // The app redacts the turns before they leave the Mac, so the relay sees what the model sees and nothing more.
 import { notesPrompt, notesSystem, summaryPrompt } from '../app/notes.js';
 import { allowance, authorize, bearer, connectorSecret, RelayError } from './lib/auth.js';
-import { pickModel, streamAnthropic, streamOpenAI } from './lib/models.js';
+import { OPENAI_BASE, pickModel, streamAnthropic, streamOpenAI } from './lib/models.js';
+import { checkConnectorUrl } from './lib/safeUrl.js';
 import { usageEvent, writeUsage } from './lib/usage.js';
 import { createLimiter } from './platform.js';
 
@@ -41,7 +42,7 @@ export function buildPrompt(r) {
 
 const sse = (res, obj) => res.write(`data: ${JSON.stringify(obj)}\n\n`);
 
-export async function handleNotes(req, res, { clients, config, log = () => {}, fetchImpl = fetch, notesLimit = notesLimiter }) {
+export async function handleNotes(req, res, { clients, config, log = () => {}, fetchImpl = fetch, lookup, connect, notesLimit = notesLimiter }) {
   const t0 = Date.now();
   let r, model;
   try {
@@ -53,17 +54,27 @@ export async function handleNotes(req, res, { clients, config, log = () => {}, f
     if (!notesLimit.allow(user.userId)) throw new RelayError('rate_limit', 'Too many notes requests in the last minute. Try again shortly.', 429);
     const connector = user.voice[r.kind] ? await connectorSecret(clients.db, user.voice[r.kind], r.kind) : null;
     try { model = pickModel({ step: r.kind, connector, quorumKey: config.keys.anthropic, openaiModel: config.openaiModel }); }
-    catch (err) { throw new RelayError('connector', err.message, 400); }
+    catch (err) { log('notes_connector_unusable', { kind: r.kind, message: err.message }); throw new RelayError('connector', 'This step has no model it can use. Check the connectors in Settings, Admin.', 400); }
     if (model.counted) {
       const a = await allowance(clients.db, r.workspaceId);
       if (a.remaining <= 0) throw new RelayError('allowance', 'This workspace has used its managed hours for the month.', 402);
+    }
+    // an OpenAI-shaped call goes to an admin-set URL: check it before the stream starts, so a refusal is a normal error
+    // answer with its code, and a resolver outage reads as temporary
+    let pin = null;
+    if (model.kind === 'openai') {
+      try { pin = await checkConnectorUrl(model.baseUrl ?? OPENAI_BASE, { lookup }); }
+      catch (err) {
+        log('notes_connector_url', { kind: r.kind, code: err.code ?? null, detail: err.detail ?? err.message });
+        throw err.code === 'connector_dns' ? new RelayError('connector_dns', err.message, 503) : new RelayError('connector', err.message, 400);
+      }
     }
     const { system, prompt } = buildPrompt(r);
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
     const ac = new AbortController();
     req.on('close', () => ac.abort());
     const call = model.kind === 'anthropic' ? streamAnthropic : streamOpenAI;
-    const text = await call({ ...model, system, prompt, onDelta: (d) => sse(res, { delta: d }), signal: ac.signal, fetchImpl });
+    const text = await call({ ...model, system, prompt, onDelta: (d) => sse(res, { delta: d }), signal: ac.signal, fetchImpl, pin, ...(connect ? { connect } : {}) });
     sse(res, { done: true, chars: text.length });
     res.end();
     const row = usageEvent({ workspaceId: r.workspaceId, userId: user.userId, role: r.kind, seconds: 0, engine: model.model, connectorId: connector ? user.voice[r.kind] : null, meetingId: r.meetingId });

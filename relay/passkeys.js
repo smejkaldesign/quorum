@@ -95,7 +95,7 @@ export function passkeyRoutes({ clients, config, log = () => {} }) {
       const expectedChallenge = challenges.take(user.userId, 'register');
       if (!expectedChallenge) throw new RelayError('bad_request', 'The registration took too long. Start again.', 400);
       let v;
-      try { v = await verifyRegistrationResponse({ response: body.response, expectedChallenge, expectedOrigin: origins, expectedRPID: rpID, requireUserVerification: true }); } catch (err) { throw new RelayError('bad_request', `The passkey could not be verified: ${err.message}`, 400); }
+      try { v = await verifyRegistrationResponse({ response: body.response, expectedChallenge, expectedOrigin: origins, expectedRPID: rpID, requireUserVerification: true }); } catch (err) { log('passkey_verify_error', { step: 'register', message: err.message }); throw new RelayError('bad_request', 'The passkey could not be verified.', 400); }
       if (!v.verified || !v.registrationInfo) throw new RelayError('bad_request', 'The passkey could not be verified.', 400);
       const c = v.registrationInfo.credential;
       const { error } = await clients.db.from('platform_passkeys').insert({ user_id: user.userId, credential_id: c.id, public_key: Buffer.from(c.publicKey).toString('base64url'), counter: c.counter, transports: c.transports ?? [], label: String(body.label ?? '').trim().slice(0, 80) || null });
@@ -120,7 +120,7 @@ export function passkeyRoutes({ clients, config, log = () => {} }) {
       try {
         v = await verifyAuthenticationResponse({ response: body.response, expectedChallenge, expectedOrigin: origins, expectedRPID: rpID, requireUserVerification: true,
           credential: { id: stored.credential_id, publicKey: new Uint8Array(Buffer.from(stored.public_key, 'base64url')), counter: Number(stored.counter), transports: stored.transports ?? [] } });
-      } catch (err) { throw new RelayError('forbidden', `The passkey could not be verified: ${err.message}`, 403); }
+      } catch (err) { log('passkey_verify_error', { step: 'login', message: err.message }); throw new RelayError('forbidden', 'The passkey could not be verified.', 403); }
       if (!v.verified) throw new RelayError('forbidden', 'The passkey could not be verified.', 403);
       const token = newToken();
       const expiresAt = new Date(Date.now() + SESSION_HOURS * 3600 * 1000).toISOString();

@@ -369,3 +369,23 @@ describe('a relay deployed before migration 0051', () => {
     assert.equal(r.body.reason, 'wrong_environment');
   });
 });
+
+describe('beta install records purge', () => {
+  it('deletes rows last seen more than 12 months ago and logs the count', async () => {
+    const { createBetaInstallsPurge } = await import('../beta.js');
+    const calls = [];
+    const db = { from: (table) => ({ delete: (opts) => ({ lt: async (col, value) => { calls.push({ table, opts, col, value }); return { count: 2, error: null }; } }) }) };
+    const logs = [];
+    const purge = createBetaInstallsPurge({ db, log: (k, d) => logs.push([k, d]), now: () => new Date('2026-12-12T10:00:00Z') });
+    assert.deepEqual(await purge.run(), { deleted: 2 });
+    assert.deepEqual(calls, [{ table: 'beta_installs', opts: { count: 'exact' }, col: 'last_seen', value: '2025-12-12T10:00:00.000Z' }]);
+    assert.deepEqual(logs, [['beta_installs_purged', { deleted: 2 }]]);
+  });
+  it('logs a failure and keeps going', async () => {
+    const { createBetaInstallsPurge } = await import('../beta.js');
+    const db = { from: () => ({ delete: () => ({ lt: async () => ({ count: null, error: { message: 'permission denied' } }) }) }) };
+    const logs = [];
+    assert.equal(await createBetaInstallsPurge({ db, log: (k, d) => logs.push([k, d]) }).run(), null);
+    assert.deepEqual(logs, [['beta_installs_purge_failed', { message: 'permission denied' }]]);
+  });
+});
