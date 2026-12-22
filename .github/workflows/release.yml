@@ -87,6 +87,8 @@ jobs:
         if: env.SKIP != '1'
         with:
           node-version: 22
+          # a signed release builds from a clean install; no shared cache another workflow could have written
+          package-manager-cache: false
 
       - name: The tag names the version in app/package.json
         if: env.SKIP != '1' && startsWith(github.ref, 'refs/tags/v')
