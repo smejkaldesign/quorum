@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import fuses from '@electron/fuses';
+import * as fuses from '@electron/fuses';
 
 const appDir = process.argv[2] ?? 'release/mac-arm64/Quorum.app';
 const asar = path.resolve(appDir, 'Contents/Resources/app.asar');
