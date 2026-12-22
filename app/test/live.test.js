@@ -5,7 +5,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterAll, afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 
 const home = mkdtempSync(path.join(tmpdir(), 'quorum-live-home-'));
 process.env.HOME = home;
@@ -18,6 +18,9 @@ const ID = '01JC0000000000000000000001';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // past the pull debounce (1s) and past the push debounce (1.5s) with room for the file system event to land
 const AFTER_PULL = 1400, AFTER_PUSH = 2600;
+// a check for something that should happen polls for it: under a loaded machine a timer or an FSEvents delivery can run
+// late, and a fixed sleep then fails a correct build. A check that something did not happen still waits a fixed time
+const eventually = (check) => vi.waitFor(check, { timeout: 10000, interval: 50 });
 const vaults = [], syncs = [];
 
 // a PostgREST-shaped builder plus a Realtime channel stub: on() records each listener, subscribe() answers SUBSCRIBED
@@ -100,9 +103,8 @@ describe('realtime pull', () => {
     ch.fire('meetings');
     ch.fire('notes');
     expect(h.fake.pulls()).toBe(0);
-    await sleep(AFTER_PULL);
+    await eventually(() => expect(h.state.lastPullAt).toBeTruthy());
     expect(h.fake.pulls()).toBe(1);
-    expect(h.state.lastPullAt).toBeTruthy();
     // the pull wrote the remote note into the vault
     expect(readFile(h.vault, 'notes/hello.md')).toBe(REMOTE);
     await sleep(AFTER_PULL);
@@ -133,15 +135,13 @@ describe('realtime pull', () => {
     const h = harness();
     h.sync.live();
     const ch = h.fake.channels[0];
-    await sleep(AFTER_PULL);
-    expect(h.fake.pulls()).toBe(1);
+    await eventually(() => expect(h.fake.pulls()).toBe(1));
     ch.status('CHANNEL_ERROR', new Error('socket closed'));
     expect(h.sync.status().live).toBe(false);
     expect(h.state.live).toBe(false);
     ch.status('SUBSCRIBED');
     expect(h.sync.status().live).toBe(true);
-    await sleep(AFTER_PULL);
-    expect(h.fake.pulls()).toBe(2);
+    await eventually(() => expect(h.fake.pulls()).toBe(2));
   });
 });
 
@@ -156,7 +156,7 @@ describe('vault watcher push', () => {
     await sleep(200);
     h.write('notes/new.md', `${NOTE}More.\n`);
     expect(h.fake.pushes()).toHaveLength(0);
-    await sleep(AFTER_PUSH);
+    await eventually(() => expect(h.fake.pushes().at(-1)?.body).toBe(`${NOTE}More.\n`));
     const rows = h.fake.pushes();
     expect(rows).toHaveLength(1);
     expect(rows[0].path).toBe('notes/new.md');
@@ -176,7 +176,7 @@ describe('vault watcher push', () => {
     expect(h.fake.pushes()).toHaveLength(0);
     // an edit after the pull goes up with the id the row carried
     h.write('notes/hello.md', `${REMOTE}Local edit.\n`);
-    await sleep(AFTER_PUSH);
+    await eventually(() => expect(h.fake.pushes()).toHaveLength(1));
     const rows = h.fake.pushes();
     expect(rows).toHaveLength(1);
     expect(rows[0].id).toBe(ID);
