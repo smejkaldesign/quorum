@@ -9,7 +9,8 @@ import { fileURLToPath } from 'node:url';
 const APP = fileURLToPath(new URL('..', import.meta.url));
 
 const ACCEPTED = new Set(['tar', 'glob', 'minimatch', 'rimraf', 'temp', '@electron/asar', '@electron/universal',
-  'app-builder-lib', 'dmg-builder', 'electron-builder', 'electron-builder-squirrel-windows', 'electron-winstaller']);
+  'app-builder-lib', 'dmg-builder', 'electron-builder', 'electron-builder-squirrel-windows', 'electron-winstaller',
+  'plist', '@electron/osx-sign']);
 const BLOCKING = new Set(['high', 'critical']);
 
 let out;
