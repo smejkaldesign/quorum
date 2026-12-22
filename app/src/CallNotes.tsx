@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CalendarEvent, TodayCall } from './quorum';
 import { callNotesText } from '../todayCalls.js';
+import { settle } from './settle';
 
 const EVERY_MS = 30000;
+// a burst of vault writes (a sync pull, the keeper filing notes) reads once, this long after the last one
+const SETTLE_MS = 500;
 
 // The notes of a call that has ended, on the call's own page, while no note is filed for it: which tool files them and
 // whether they are still on the way (todayCalls.js), with Check now, which asks those tools again. The page reads
-// again every 30 seconds and on every vault change; once the call's note is filed it opens in place of the page
+// again every 30 seconds and after vault changes settle; once the call's note is filed it opens in place of the page
 export function CallNotes({ event, onNote }: { event: CalendarEvent; onNote: (file: string) => void }) {
   const [call, setCall] = useState<TodayCall | null>(null);
   const [checking, setChecking] = useState(false);
@@ -25,8 +28,9 @@ export function CallNotes({ event, onNote }: { event: CalendarEvent; onNote: (fi
     };
     read.current();
     const t = window.setInterval(() => read.current(), EVERY_MS);
-    const off = window.quorum.onVaultChanged(() => { read.current(); });
-    return () => { live = false; window.clearInterval(t); off(); };
+    const later = settle(() => read.current(), SETTLE_MS);
+    const off = window.quorum.onVaultChanged(later.poke);
+    return () => { live = false; window.clearInterval(t); later.cancel(); off(); };
   }, [event.id, event.start, event.end]);
   if (!call) return null;
   const text = callNotesText(call);

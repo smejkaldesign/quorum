@@ -7,6 +7,7 @@
 // Which provider runs which step comes from settings.providers (connectors/catalog.js); the legacy single switch
 // settings.modelSource (SOURCES) still works and is derived both ways in main.js
 import { spawn } from 'node:child_process';
+import { whenPathReady } from './agentEnv.js';
 import { createInterface } from 'node:readline';
 import { runAgent } from './agent.js';
 import { agyText, codexText, runnersStatus } from './runners.js';
@@ -59,7 +60,7 @@ const liveClaude = new Set();
 export function stopClaudeText() { for (const p of liveClaude) { try { p.kill(); } catch {} } liveClaude.clear(); }
 // signal: an AbortSignal that stops the call; it rejects with an error whose cancelled is true
 export function claudeText({ prompt, system, model, cwd, onDelta = null, timeoutMs = null, signal = null }) {
-  return new Promise((resolve, reject) => {
+  return whenPathReady().then(() => new Promise((resolve, reject) => {
     const env = { ...process.env };
     delete env.ANTHROPIC_API_KEY;
     const proc = spawn('claude', [
@@ -95,7 +96,7 @@ export function claudeText({ prompt, system, model, cwd, onDelta = null, timeout
       return code === 0 ? resolve(out.trim()) : reject(new Error(err || `claude exited ${code}`));
     });
     proc.stdin.end(prompt);
-  });
+  }));
 }
 
 // reads a streamed HTTP body line by line (server-sent events or newline-delimited JSON)

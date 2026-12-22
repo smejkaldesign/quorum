@@ -3,8 +3,9 @@
 // server registration), agentLink.js and connectors/mcpOverlap.js (`claude mcp list`). missing is true when the
 // command is not on PATH.
 import { spawn } from 'node:child_process';
+import { whenPathReady } from './agentEnv.js';
 
-export const cliRun = (bin, args, { timeout = 0, spawnImpl = spawn } = {}) => new Promise((resolve) => {
+export const cliRun = (bin, args, { timeout = 0, spawnImpl = spawn } = {}) => whenPathReady().then(() => new Promise((resolve) => {
   const env = { ...process.env };
   delete env.ANTHROPIC_API_KEY;
   const missing = { ok: false, out: `${bin} not found`, missing: true };
@@ -18,6 +19,6 @@ export const cliRun = (bin, args, { timeout = 0, spawnImpl = spawn } = {}) => ne
   p.stderr.on('data', (d) => { out += d; });
   p.on('error', () => finish(missing));
   p.on('close', (code) => finish({ ok: code === 0, out }));
-});
+}));
 
 export const claudeRun = (args, opts) => cliRun('claude', args, opts).then((r) => (r.missing ? { ...r, out: 'Claude Code not found' } : r));

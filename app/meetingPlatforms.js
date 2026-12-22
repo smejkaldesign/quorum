@@ -53,11 +53,15 @@ export function matchPlatforms(notes, events, callLink, isMe) {
 export function createPlatformCache(file) {
   let data = {};
   try { if (existsSync(file)) data = JSON.parse(readFileSync(file, 'utf8')) ?? {}; } catch { data = {}; }
+  // counts merges, so a reader that keeps a list built from this cache (main's meeting list) knows to build it again
+  let version = 0;
   return {
     get: (key) => data[key],
     has: (key) => Object.prototype.hasOwnProperty.call(data, key),
+    version: () => version,
     // returns how many notes gained an app
     merge(found) {
+      version += 1;
       let added = 0;
       for (const [k, v] of Object.entries(found)) { if (v && !data[k]) added += 1; data[k] = v; }
       try { writeFileSync(file, JSON.stringify(data)); } catch {}

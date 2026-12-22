@@ -120,6 +120,10 @@ export function Graph({ data, view, query, focus, timelapse, onOpen, onTimelapse
     let userMoved = false;
     let raf = 0;
     let dirty = true;
+    // the frame loop stops once nothing moves (the layout settled, no glide, timelapse or pulse) and while the window
+    // is hidden; start() runs it again after anything that changes the picture
+    let start = () => {};
+    const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
     // timelapse: notes in the order they were written, switched on a few per frame
     let lapse: { order: number[]; next: number; start: number; dur: number } | null = null;
     // where each note sits in the settled layout; the timelapse glides notes there so it ends on the same graph
@@ -129,7 +133,7 @@ export function Graph({ data, view, query, focus, timelapse, onOpen, onTimelapse
       dpr = window.devicePixelRatio || 1;
       w = el.clientWidth; h = el.clientHeight;
       el.width = Math.round(w * dpr); el.height = Math.round(h * dpr);
-      dirty = true;
+      dirty = true; start();
     };
     resize();
     const ro = new ResizeObserver(resize);
@@ -237,7 +241,7 @@ export function Graph({ data, view, query, focus, timelapse, onOpen, onTimelapse
       // notes being written right now: their links in the note's color, a glow and a ring, pulsing unless reduced motion
       const lv = liveRef.current;
       if (lv && lv.size) {
-        const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const still = motion.matches;
         const pulse = still ? 0.7 : 0.5 + 0.5 * Math.sin(performance.now() / 260);
         const busy = nodes.map((n, i) => on[i] === 1 && lv.has(n.id));
         ctx.lineWidth = (1.4 * v.lineSizeMultiplier) / cam.k;
@@ -316,24 +320,31 @@ export function Graph({ data, view, query, focus, timelapse, onOpen, onTimelapse
       }
       if (glideStep()) dirty = true;
       // a run writing notes keeps the pulse moving; reduced motion draws it once per change
-      if (liveRef.current?.size && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) dirty = true;
+      const pulsing = !!liveRef.current?.size && !motion.matches;
+      if (pulsing) dirty = true;
       if (dirty) { draw(); dirty = false; }
-      raf = requestAnimationFrame(loop);
+      raf = !document.hidden && (lapse || home || sim.active || glide || pulsing) ? requestAnimationFrame(loop) : 0;
     };
+    start = () => { if (!raf && !document.hidden) raf = requestAnimationFrame(loop); };
+    const onVisible = () => { if (!document.hidden) { dirty = true; start(); } };
+    document.addEventListener('visibilitychange', onVisible);
+    // reduced motion turned off while notes are being written: the pulse moves again
+    const onMotion = () => { dirty = true; start(); };
+    motion.addEventListener('change', onMotion);
     // settle a little before the first paint so it doesn't open as a hairball
     if (!warm) for (let i = 0; i < 60; i++) sim.tick();
     if (focused() >= 0) { const f = focusRef.current; focusRef.current = null; focusId = null; focusAt = -1; fit(); focusRef.current = f; fit(true); } else fit();
     if (warm && lastCam?.moved && focused() < 0) { cam.k = lastCam.k; cam.x = lastCam.x; cam.y = lastCam.y; userMoved = true; }
     raf = requestAnimationFrame(loop);
     showCluster();
-    kick.current = () => { dirty = true; };
+    kick.current = () => { dirty = true; start(); };
 
     api.current = {
       configure: (v) => {
         sim.configure(v);
         nodes.forEach((n) => { n.r = radius(n.deg, v); });
         sim.reheat(0.3);
-        dirty = true;
+        dirty = true; start();
       },
       timelapse: () => {
         const order = nodes.map((_, i) => i).sort((a, b) => nodes[a].t - nodes[b].t);
@@ -343,9 +354,9 @@ export function Graph({ data, view, query, focus, timelapse, onOpen, onTimelapse
         on.fill(0);
         userMoved = false;
         lapse = { order, next: 0, start: performance.now(), dur: Math.max(5000, Math.min(16000, order.length * 9)) };
-        dirty = true;
+        dirty = true; start();
       },
-      refit: () => { userMoved = false; fit(true); dirty = true; showCluster(); },
+      refit: () => { userMoved = false; fit(true); dirty = true; start(); showCluster(); },
       clusterNames: (key) => new Map(nodes.filter((n) => n.clusterKey === key && n.cluster).map((n) => [n.id, n.cluster!])),
       setClusterNames: (byId) => {
         for (const n of nodes) { const name = byId.get(n.id); if (name !== undefined) n.cluster = name; }
@@ -355,7 +366,7 @@ export function Graph({ data, view, query, focus, timelapse, onOpen, onTimelapse
         if (!lapse) return;
         while (lapse.next < lapse.order.length) reveal(lapse.order[lapse.next++]);
         lapse = null;
-        dirty = true;
+        dirty = true; start();
       },
     };
 
@@ -392,14 +403,14 @@ export function Graph({ data, view, query, focus, timelapse, onOpen, onTimelapse
         } else {
           cam.x = drag.vx + (sx - drag.sx); cam.y = drag.vy + (sy - drag.sy);
         }
-        dirty = true;
+        dirty = true; start();
         return;
       }
       // the pointer on the badge keeps the cluster it names, so a click there renames that one
       if (onBadge(e.target)) return;
       // only hover when the pointer is on the graph itself, not on a menu or panel floating above it
       const hit = e.target === el ? nodeAt(sx, sy) : -1;
-      if (hit !== hover) { hover = hit; el.style.cursor = hit >= 0 ? 'pointer' : 'grab'; dirty = true; showCluster(); }
+      if (hit !== hover) { hover = hit; el.style.cursor = hit >= 0 ? 'pointer' : 'grab'; dirty = true; start(); showCluster(); }
     };
     const onUp = () => {
       if (drag && drag.node >= 0) {
@@ -417,9 +428,9 @@ export function Graph({ data, view, query, focus, timelapse, onOpen, onTimelapse
       cam.k = wheelZoom(cam.k, e.deltaY, viewRef.current.zoomSpeed, e.ctrlKey);
       cam.x = sx - w / 2 - before.x * cam.k;
       cam.y = sy - h / 2 - before.y * cam.k;
-      dirty = true;
+      dirty = true; start();
     };
-    const onLeave = (e: MouseEvent) => { if (!onBadge(e.relatedTarget) && hover >= 0) { hover = -1; dirty = true; showCluster(); } };
+    const onLeave = (e: MouseEvent) => { if (!onBadge(e.relatedTarget) && hover >= 0) { hover = -1; dirty = true; start(); showCluster(); } };
 
     el.addEventListener('mousedown', onDown);
     window.addEventListener('mousemove', onMove);
@@ -428,6 +439,8 @@ export function Graph({ data, view, query, focus, timelapse, onOpen, onTimelapse
     el.addEventListener('mouseleave', onLeave);
     return () => {
       cancelAnimationFrame(raf);
+      document.removeEventListener('visibilitychange', onVisible);
+      motion.removeEventListener('change', onMotion);
       ro.disconnect();
       api.current = null;
       const ends = home;

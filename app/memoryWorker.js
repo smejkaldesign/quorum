@@ -6,6 +6,7 @@
 // Messages from main: { id, method, payload } -> { id, ok, result, agent } or { id, ok: false, error }.
 // Questions to main: { ask, method, payload } -> { answer, ok, result } or { answer, ok: false, error, cancelled }.
 // Events to main: { event, payload }.
+// The PATH from main: { env: { PATH } }, once the login shell answered, for an engine started before that.
 import { parentPort as threadPort, workerData } from 'node:worker_threads';
 import { createMemoryEngine } from './memoryEngine.js';
 import path from 'node:path';
@@ -49,6 +50,8 @@ port.on('message', (e) => {
     if (msg.ok) w.resolve(msg.result); else w.reject(Object.assign(new Error(msg.error ?? 'Failed'), msg.cancelled ? { cancelled: true } : {}));
     return;
   }
+  // the login shell's PATH, sent once main has it (memoryWiring.js forkEngine)
+  if (msg?.env) { if (typeof msg.env.PATH === 'string' && msg.env.PATH) process.env.PATH = msg.env.PATH; return; }
   if (msg?.id == null) return;
   const run = () => engine.handle(msg.method, msg.payload).then(
     (r) => send({ id: msg.id, ok: true, result: r.result, agent: r.agent }),

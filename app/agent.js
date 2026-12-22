@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { agentEnv, resolveBin } from './agentEnv.js';
+import { agentEnv, resolveBin, whenPathReady } from './agentEnv.js';
 import { ACCOUNT_NAMES, CONNECTOR_SERVER, connectorTool } from './cli/connectorTools.mjs';
 import { DATA_DIR } from './edition.js';
 
@@ -91,7 +91,7 @@ export function runAgent({ question, history, transcript, root, model, owner, on
     `${owner} asks: ${question}`,
   ].filter(Boolean).join('\n\n');
 
-  return new Promise((resolve, reject) => {
+  return whenPathReady().then(() => new Promise((resolve, reject) => {
     const env = agentEnv();
     delete env.ANTHROPIC_API_KEY;
     const proc = spawn(resolveBin('claude'), agentArgs({ model, system, root, guards: guards ?? { denyDirs: privateDirs }, files, extra }), { cwd: root, env });
@@ -138,7 +138,7 @@ export function runAgent({ question, history, transcript, root, model, owner, on
       resolve(splitSources(redact(String(result.result)), root));
     });
     proc.stdin.end(context);
-  });
+  }));
 }
 
 // "Sources:" block at the end becomes source cards; only files that exist in the brain count

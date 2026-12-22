@@ -72,7 +72,9 @@ try {
   utimesSync(touched, new Date(), new Date());
   time('index.sync() after one edit', () => index.sync());
   if (index.syncPaths) { writeFileSync(touched, '# Note 17 again\n'); time('index.syncPaths([one file])', () => index.syncPaths([rels[17]])); }
-  time('index.graph()', () => index.graph(), 3);
+  // the first call after a change works the graph out; later calls with no change reuse it
+  time('index.graph() after a change', () => index.graph());
+  time('index.graph() again, nothing changed', () => index.graph(), 3);
   time('index.search("meeting project 7")', () => index.search('meeting project 7', 30), 5);
   time('index.linkHealth()', () => index.linkHealth());
   index.stop();
