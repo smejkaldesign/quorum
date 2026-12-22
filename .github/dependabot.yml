@@ -1,0 +1,47 @@
+# Weekly dependency updates. Security advisories open PRs as soon as GitHub publishes them, outside this schedule,
+# once Dependabot security updates are turned on in the repository settings.
+# Minor and patch bumps are grouped per directory so each week brings one PR per ecosystem.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /app
+    schedule: { interval: weekly, day: monday }
+    # matches the 7-day minimum release age the maintainer's npm config enforces
+    cooldown: { default-days: 7 }
+    open-pull-requests-limit: 5
+    groups:
+      app-minor:
+        update-types: [minor, patch]
+  - package-ecosystem: npm
+    directory: /app/lint
+    schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 7 }
+    groups:
+      lint-minor:
+        update-types: [minor, patch]
+  - package-ecosystem: npm
+    directory: /relay
+    schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 7 }
+    groups:
+      relay-minor:
+        update-types: [minor, patch]
+  - package-ecosystem: npm
+    directory: /site
+    schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 7 }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 7 }
+    groups:
+      actions:
+        patterns: ['*']
+  - package-ecosystem: docker
+    directory: /
+    schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 7 }
+  - package-ecosystem: swift
+    directory: /helper
+    schedule: { interval: monthly }
+    cooldown: { default-days: 7 }

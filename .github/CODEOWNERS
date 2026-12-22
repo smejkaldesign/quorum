@@ -1,0 +1,13 @@
+# Changes to these paths need the code owner's review once branch protection requires it (docs/security/change-management-policy.md).
+# The database schema and policies, the hosted relay, CI and release workflows, and the security docs carry the most risk.
+*                         @smejkaldesign
+/supabase/                @smejkaldesign
+/relay/                   @smejkaldesign
+/.github/                 @smejkaldesign
+/Dockerfile               @smejkaldesign
+/railway.json             @smejkaldesign
+/app/after-pack.cjs       @smejkaldesign
+/app/build/               @smejkaldesign
+/app/guards/              @smejkaldesign
+/docs/security/           @smejkaldesign
+/SECURITY.md              @smejkaldesign
