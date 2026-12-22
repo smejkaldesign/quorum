@@ -14,8 +14,8 @@
     "check:image": "node scripts/check-image.mjs"
   },
   "dependencies": {
-    "@simplewebauthn/server": "^14.1.0",
-    "@supabase/supabase-js": "^2.119.0",
-    "ws": "^8.23.1"
+    "@simplewebauthn/server": "^14.2.1",
+    "@supabase/supabase-js": "^2.120.1",
+    "ws": "^8.23.2"
   }
 }
