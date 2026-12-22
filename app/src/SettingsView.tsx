@@ -498,6 +498,9 @@ function ProfilePage({ settings, email, emailLabel, name, onSettings, children, 
         <div className="set-line"><strong>Job title</strong><Field value={p.title ?? ''} onSave={(v) => save({ title: v })} /></div>
         <div className="set-line"><strong>LinkedIn URL</strong><Field value={p.linkedin ? `linkedin.com/in/${p.linkedin}` : ''} placeholder="linkedin.com/in/username" onSave={(v) => save({ linkedin: v.trim().replace(/^.*linkedin\.com\/in\//, '').replace(/[/?#].*$/, '') })} /></div>
         <ExportLine />
+        <div className="set-line"><div className="set-label"><strong>Audit log</strong><span>Sign-ins, connector changes, AI tool writes and exports on this Mac</span></div>
+          <button className="pill small-pill" onClick={() => window.quorum.auditReveal()}>Show in Finder</button>
+        </div>
         {info}
       </div>
       {children}

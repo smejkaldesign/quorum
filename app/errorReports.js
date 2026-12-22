@@ -14,8 +14,36 @@ export const LIMITS = { message: 500, stack: 8000, componentStack: 4000, view: 8
 
 const clip = (s, n) => (String(s ?? '').length > n ? `${String(s).slice(0, n - 1)}…` : String(s ?? ''));
 
-// paths outside the app become ~ or <path>, emails and long tokens become placeholders, and quoted text longer than a
-// few words (which can be a note's own words) is cut to its first characters
+// Credential pairs. A key always holding a credential (password, secret, API key, cookie) has its value masked
+// whatever it is. A key that sometimes holds one (code, token, session, auth, key) has its value masked only when the
+// value looks like a credential, so statusCode: 500, code: 'ENOENT' or session: timed out stay readable. Keys match
+// whole, so keyboard, author or barcode never match.
+const ALWAYS_KEYS = String.raw`password|passwd|pwd|passphrase|secret|client[_-]?secret|api[_-]?key|private[_-]?key|access[_-]?key|set-cookie|cookie`;
+const CHECKED_KEYS = String.raw`(?:access|refresh|id|auth|session|csrf|xsrf)?[_-]?token|code|auth|session(?:[_-]?id)?|key`;
+const ALWAYS_RE = new RegExp(`(?:^|[_-])(?:${ALWAYS_KEYS})$`, 'i');
+const credentialLike = (v) => v.length >= 20 || (v.length >= 4 && /\d/.test(v) && /[A-Za-z]/.test(v));
+const PAIR = new RegExp(String.raw`(?<![\w-])((?:[A-Za-z0-9]+[_-])*(?:${ALWAYS_KEYS}|${CHECKED_KEYS}))(["']?\s*[=:]\s*)(?:(["'])([^\n]*?)\3|([^\s&,;)}\]"']+))`, 'gi');
+const ENCODED = new RegExp(String.raw`(?<![\w-])((?:[A-Za-z0-9]+[_-])*(?:${ALWAYS_KEYS}|${CHECKED_KEYS}))(%3D)([^&\s"']+?)(?=%26|&|\s|["']|$)`, 'gi');
+const COOKIE = /(?<![\w-])((?:set-)?cookie["']?\s*:\s*)([^\n"']+)/gi;
+const AUTH_HEADER = /(?<![\w-])((?:proxy-)?authorization["']?\s*[=:]\s*["']?)(?:(bearer|basic|digest|negotiate|token)\s+)?([^\s"',;]+)/gi;
+
+export function maskCredentials(text) {
+  let s = String(text ?? '');
+  s = s.replace(AUTH_HEADER, (_m, head, scheme) => `${head}${scheme ? `${scheme} ` : ''}<token>`);
+  s = s.replace(/\b(bearer)\s+[A-Za-z0-9._~+/=-]+/gi, '$1 <token>');
+  s = s.replace(COOKIE, '$1<redacted>');
+  s = s.replace(ENCODED, (m, key, sep, value) => (ALWAYS_RE.test(key) || credentialLike(value) ? `${key}${sep}<redacted>` : m));
+  s = s.replace(PAIR, (m, key, sep, quote, quoted, bare) => {
+    const value = quote ? quoted : bare;
+    if (value === '<token>' || value === '<redacted>' || value === '<email>' || value === '<path>') return m;
+    if (!ALWAYS_RE.test(key) && !credentialLike(value)) return m;
+    return quote ? `${key}${sep}${quote}<redacted>${quote}` : `${key}${sep}<redacted>`;
+  });
+  return s;
+}
+
+// paths outside the app become ~ or <path>, emails, credentials (maskCredentials above) and long tokens become
+// placeholders, and quoted text longer than a few words (which can be a note's own words) is cut to its first characters
 export function scrub(text, { home = '', appRoot = '' } = {}) {
   let s = String(text ?? '');
   if (appRoot) s = s.split(`file://${appRoot}/`).join('').split(`${appRoot}/`).join('');
@@ -23,6 +51,7 @@ export function scrub(text, { home = '', appRoot = '' } = {}) {
   s = s.replace(/file:\/\/\/[^\s)'"]+/g, '<path>');
   s = s.replace(/(?<![\w.])\/(?:Users|Volumes|private|var|tmp)\/[^\s)'"]+/g, '<path>');
   s = s.replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, '<email>');
+  s = maskCredentials(s);
   s = s.replace(/\b(?:sk|pk|rk|ghp|gho|xox[abp]|eyJ)[\w-]{12,}/g, '<token>');
   s = s.replace(/\b[A-Za-z0-9_-]{32,}\b/g, '<token>');
   return clipQuoted(s);

@@ -165,6 +165,12 @@ export function vaultTarget(vault, rel) {
   return abs && abs !== vault ? abs : null;
 }
 
+// whether abs is one of roots or sits inside one; each root may be a folder or a single file
+export function insideAny(abs, roots) {
+  const p = path.resolve(String(abs ?? ''));
+  return roots.some((r) => { if (!r) return false; const d = path.resolve(String(r)); return p === d || p.startsWith(d + path.sep); });
+}
+
 export function vaultPath(vault, rel) {
   const abs = inside(vault, rel);
   return abs && abs !== vault && existsSync(abs) ? abs : null;

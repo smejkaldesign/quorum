@@ -809,6 +809,7 @@ declare global {
       dataDelete(typed: string): Promise<Result>;
       exportNotes(): Promise<{ ok?: boolean; canceled?: boolean; error?: string; path?: string; files?: number; skipped?: number; bytes?: number }>;
       exportReveal(file: string): Promise<void>;
+      auditReveal(): Promise<void>;
       onExportProgress(cb: (p: { done: number; total: number }) => void): Unsub;
       onAccountOAuth(cb: (r: Result) => void): Unsub;
       orgCreate(name: string, domain: string | null, domainJoin: boolean): Promise<Result>;

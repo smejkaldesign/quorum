@@ -1,7 +1,7 @@
 // Runs guards/read-guard.py the way Claude Code does: a PreToolUse payload on stdin, a deny decision on stdout or
 // nothing at all. Files live in a temp root so every path check runs against the real filesystem.
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -136,5 +136,77 @@ describe('a frontmatter key set to an off value', () => {
     expect(at('notes/quoted.md')).toBeNull();
     expect(at('notes/personal.md')).toMatchObject({ permissionDecision: 'deny' });
     expect(at('notes/blank.md')).toMatchObject({ permissionDecision: 'deny' });
+  });
+});
+
+describe('read guard scope', () => {
+  let outside, data, allowed, staged;
+  beforeAll(() => {
+    outside = mkdtempSync(path.join(tmpdir(), 'quorum-guard-outside-'));
+    data = mkdtempSync(path.join(tmpdir(), 'quorum-guard-data-'));
+    allowed = mkdtempSync(path.join(tmpdir(), 'quorum-guard-allowed-'));
+    staged = path.join(data, 'attachments', '0b7c2d6e-1111-4c4c-9d9d-123456789abc');
+    mkdirSync(staged, { recursive: true });
+    writeFileSync(path.join(outside, 'config'), 'Host *\n');
+    writeFileSync(path.join(data, 'settings.json'), '{}');
+    writeFileSync(path.join(staged, 'report.md'), '# Report\n');
+    writeFileSync(path.join(allowed, 'notes.md'), '# Added folder\n');
+  });
+  afterAll(() => { for (const d of [outside, data, allowed]) rmSync(d, { recursive: true, force: true }); });
+  const scoped = (payload) => runWith(['--data-dir', data, '--allow', staged, '--allow', allowed], payload);
+
+  it('denies a Read, Grep or Glob outside the root and the allowed folders', () => {
+    expect(scoped({ tool_name: 'Read', tool_input: { file_path: path.join(outside, 'config') } })).toMatchObject({ permissionDecision: 'deny', permissionDecisionReason: expect.stringContaining('outside this Agent OS') });
+    expect(scoped({ tool_name: 'Grep', tool_input: { pattern: 'Host', path: outside } })).toMatchObject({ permissionDecision: 'deny' });
+    expect(scoped({ tool_name: 'Glob', tool_input: { pattern: '*', path: outside } })).toMatchObject({ permissionDecision: 'deny' });
+    expect(scoped({ tool_name: 'Glob', tool_input: { pattern: `${outside}/**/*` } })).toMatchObject({ permissionDecision: 'deny' });
+    expect(scoped({ tool_name: 'Read', tool_input: { file_path: path.join(root, '../', path.basename(outside), 'config') } })).toMatchObject({ permissionDecision: 'deny' });
+  });
+
+  it('denies a symlink inside the root that points outside it', () => {
+    const link = path.join(root, 'notes/escape.md');
+    symlinkSync(path.join(outside, 'config'), link);
+    expect(scoped({ tool_name: 'Read', tool_input: { file_path: link } })).toMatchObject({ permissionDecision: 'deny' });
+  });
+
+  it('allows the root, an added folder and a staged attachment', () => {
+    expect(scoped({ tool_name: 'Read', tool_input: { file_path: path.join(root, 'notes/plain.md') } })).toBeNull();
+    expect(scoped({ tool_name: 'Read', tool_input: { file_path: path.join(allowed, 'notes.md') } })).toBeNull();
+    expect(scoped({ tool_name: 'Grep', tool_input: { pattern: 'x', path: allowed } })).toBeNull();
+    expect(scoped({ tool_name: 'Read', tool_input: { file_path: path.join(staged, 'report.md') } })).toBeNull();
+    expect(scoped({ tool_name: 'Glob', tool_input: { pattern: '**/*.md' } })).toBeNull();
+  });
+
+  it('reads a notes folder outside the root once it is allowed, and a vault symlinked out of the root', () => {
+    const notes = mkdtempSync(path.join(tmpdir(), 'quorum-guard-notes-'));
+    writeFileSync(path.join(notes, 'meeting.md'), '# Meeting\n');
+    const at = (flags) => runWith(flags, { tool_name: 'Read', tool_input: { file_path: path.join(notes, 'meeting.md') } });
+    expect(at(['--data-dir', data])).toMatchObject({ permissionDecision: 'deny' });
+    expect(at(['--data-dir', data, '--allow', notes])).toBeNull();
+    // the vault is a symlink inside root pointing at the notes folder; the agent reads it through root
+    const vault = path.join(root, 'vault-link');
+    symlinkSync(notes, vault);
+    const viaLink = (flags) => runWith(flags, { tool_name: 'Read', tool_input: { file_path: path.join(vault, 'meeting.md') } });
+    expect(viaLink(['--data-dir', data])).toMatchObject({ permissionDecision: 'deny' });
+    expect(viaLink(['--data-dir', data, '--allow', vault])).toBeNull();
+    rmSync(notes, { recursive: true, force: true });
+  });
+
+  it.runIf(process.platform === 'darwin')('denies the data folder through a path that changes its case', () => {
+    const home = mkdtempSync(path.join(tmpdir(), 'quorum-guard-case-'));
+    const inner = path.join(home, 'Library', 'Quorum');
+    mkdirSync(inner, { recursive: true });
+    writeFileSync(path.join(inner, 'settings.json'), '{}');
+    const variant = path.join(home, 'library', 'QUORUM', 'settings.json');
+    const out = runWith(['--data-dir', inner, '--allow', home], { tool_name: 'Read', tool_input: { file_path: variant } });
+    expect(out).toMatchObject({ permissionDecision: 'deny', permissionDecisionReason: expect.stringContaining('data folder') });
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  it('always denies the data folder, even when an allowed folder contains it', () => {
+    expect(scoped({ tool_name: 'Read', tool_input: { file_path: path.join(data, 'settings.json') } })).toMatchObject({ permissionDecision: 'deny', permissionDecisionReason: expect.stringContaining('data folder') });
+    expect(scoped({ tool_name: 'Glob', tool_input: { pattern: '*', path: data } })).toMatchObject({ permissionDecision: 'deny' });
+    const wide = runWith(['--data-dir', data, '--allow', path.dirname(data)], { tool_name: 'Read', tool_input: { file_path: path.join(data, 'settings.json') } });
+    expect(wide).toMatchObject({ permissionDecision: 'deny' });
   });
 });

@@ -445,7 +445,7 @@ Notes in your memory
 
 Settings
   quorum settings                   show what you can change
-  quorum set <name> <value>         model (opus, sonnet, haiku), autoListen, suggestions (on, off)
+  quorum set <name> <value>         model (opus, sonnet, haiku), suggestions (on, off), autoListen (off; turn it on in the app)
 
 Other
   quorum statusline                 one line for your Claude Code status line; blue while listening

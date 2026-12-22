@@ -25,7 +25,7 @@ const packaged = electronApp ? electronApp.isPackaged : true;
 export const ENV = process.env.QUORUM_ENV === 'production' ? 'production' : process.env.QUORUM_ENV === 'development' ? 'development' : packaged ? 'production' : 'development';
 export const isDevelopment = ENV === 'development';
 
-// The folder for settings.json, auth.json, sync-ids.json, sessions, chats, attachments and the control socket.
+// The folder for settings.json, secrets.json, sync-ids.json, sessions, chats, attachments and the control socket.
 // One per environment, so the development copy never reads or writes the installed app's data. main.js also points
 // Electron's own userData here.
 const appData = electronApp ? electronApp.getPath('appData') : path.join(homedir(), 'Library/Application Support');

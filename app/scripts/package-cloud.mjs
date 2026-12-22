@@ -28,6 +28,8 @@ if (!url || !key) { console.error('package-cloud: QUORUM_SUPABASE_URL and QUORUM
 const CLOUD_FEED = 'https://github.com/smejkaldesign/quorum/releases/latest/download';
 const CLOUD_ARTIFACT = 'Quorum-Cloud-${arch}.${ext}';
 const updates = (process.env.QUORUM_CLOUD_UPDATES_URL || vars.QUORUM_CLOUD_UPDATES_URL || CLOUD_FEED).replace(/\/+$/, '');
+// the installed app downloads and installs whatever this feed serves, so it must be https
+if (!/^https:\/\/[^/\s]+/i.test(updates)) { console.error('package-cloud: QUORUM_CLOUD_UPDATES_URL must be an https:// address'); process.exit(1); }
 // the whole build config goes through one file: -c.publish.* on the command line would merge into package.json's
 // GitHub publish block and leave its owner and repo behind, which the generic provider's schema rejects
 const build = JSON.parse(readFileSync(path.join(app, 'package.json'), 'utf8')).build;

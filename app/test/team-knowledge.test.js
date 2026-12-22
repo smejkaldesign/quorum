@@ -27,6 +27,11 @@ describe('the knowledge source an admin sets', () => {
     expect(shapeSource(null)).toEqual({ kind: 'sync', url: null, path: null, setAt: null, imported: null });
     expect(shapeSource({ kind: 'git', url: 'https://x.example/y', set_at: 't' })).toEqual({ kind: 'git', url: 'https://x.example/y', path: null, setAt: 't', imported: null });
     expect(shapeSource({ kind: 'what' }).kind).toBe('sync');
+    // a row that would fail the admin's own check reads as Quorum sync on every Mac
+    for (const bad of [{ kind: 'git', url: '--upload-pack=touch /tmp/x' }, { kind: 'git', url: 'file:///etc' }, { kind: 'git', url: 'ext::sh -c id' }, { kind: 'folder', path: 'relative/dir' }, { kind: 'folder', path: '/Volumes/../etc' }, { kind: 'folder' }]) {
+      expect(shapeSource({ ...bad, set_at: 't' })).toEqual({ kind: 'sync', url: null, path: null, setAt: null, imported: null });
+    }
+    expect(shapeSource({ kind: 'folder', path: '/Volumes/Shared/Team', set_at: 't' })).toEqual({ kind: 'folder', url: null, path: '/Volumes/Shared/Team', setAt: 't', imported: null });
     // an import source reads as Quorum sync and keeps where it came from, for the card
     const gh = shapeSource({ kind: 'github', url: 'https://github.com/example/handbook', name: 'handbook' });
     expect(gh).toEqual({ kind: 'sync', url: null, path: null, setAt: null, imported: { kind: 'github', url: 'https://github.com/example/handbook', name: 'handbook' } });
@@ -237,11 +242,16 @@ describe('the index over a team source', () => {
     writeFileSync(path.join(dir, 'old.md'), '# Old');
     const calls = [];
     let pulls = 0;
-    const git = async (args, cwd) => {
+    const git = async (full, cwd) => {
+      // the team source runs every network git command with only https and ssh allowed
+      let i = 0;
+      while (full[i] === '-c') i += 2;
+      const args = full.slice(i);
+      if (args[0] === 'clone' || args[0] === 'pull') expect(full.slice(0, i)).toEqual(['-c', 'protocol.allow=never', '-c', 'protocol.https.allow=always', '-c', 'protocol.ssh.allow=always']);
       calls.push(args[0]);
       if (args[0] === '--version') return 'git version 2.0';
       if (args[0] === 'remote') return 'https://x.example/other.git\n';
-      if (args[0] === 'clone') { const into = args[4]; expect(args[3]).toBe(url); mkdirSync(path.join(into, '.git'), { recursive: true }); writeFileSync(path.join(into, 'fresh.md'), '# Fresh\n\nNew text.'); expect(cwd).toBe(tmpdir()); return ''; }
+      if (args[0] === 'clone') { const into = args[5]; expect(args.slice(0, 5)).toEqual(['clone', '--depth', '1', '--', url]); mkdirSync(path.join(into, '.git'), { recursive: true }); writeFileSync(path.join(into, 'fresh.md'), '# Fresh\n\nNew text.'); expect(cwd).toBe(tmpdir()); return ''; }
       if (args[0] === 'pull') { pulls++; await new Promise((r) => setTimeout(r, 30)); return ''; }
       return '';
     };
