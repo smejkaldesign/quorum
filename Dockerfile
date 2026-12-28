@@ -1,7 +1,7 @@
 # Managed transcription relay (relay/). Lives at the repository root so Railway picks it up and so relay/ can import the
 # prompt builders in app/. The desktop app and the site do not use it.
 # pinned by digest so a rebuilt image is the same image; Dependabot proposes digest updates (.github/dependabot.yml)
-FROM node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33
 WORKDIR /srv
 COPY relay/package.json relay/package-lock.json relay/
 # no install scripts run: none of the relay's dependencies needs one, and CI installs the same way
